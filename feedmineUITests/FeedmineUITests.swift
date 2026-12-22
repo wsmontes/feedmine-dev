@@ -86,6 +86,13 @@ final class FeedmineUITests: XCTestCase {
         )
     }
 
+    /// The largest topic: thousands of sources to choose from must not keep the reader waiting longer.
+    func testTheLargestTopicShowsCards() {
+        selectTaxonomyCategory(
+            searchTerm: "News & Current Affairs", expectedKeywords: [], forbiddenSources: [], screenshotName: "news-topic"
+        )
+    }
+
     // MARK: - Video/YouTube category
 
     func testVideoCategoryShowsCards() {

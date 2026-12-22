@@ -178,7 +178,7 @@ enum CuratedPreferenceEngine {
     static func baseLanguage(_ raw: String?) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         let normalized = raw.lowercased().replacingOccurrences(of: "_", with: "-")
-        return normalized.split(separator: "-").first.map(String.init)
+        return normalized.split(separator: "-").first.map { FeedStore.currentLanguageCode(String($0)) }
     }
 
     static func editorialAssessment(for source: FeedSource) -> CuratedEditorialAssessment {

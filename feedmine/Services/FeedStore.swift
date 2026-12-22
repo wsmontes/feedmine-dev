@@ -416,13 +416,27 @@ final class FeedStore {
         // Use Foundation's Locale.Language to extract the primary language
         // subtag — handles arbitrary BCP 47 complexity correctly.
         if let code = Locale.Language(identifier: trimmed).languageCode?.identifier {
-            return code.lowercased()
+            return currentLanguageCode(code.lowercased())
         }
         // Fallback: split on first hyphen (covers codes Foundation may reject)
         return trimmed
             .split(separator: "-", maxSplits: 1)
             .first
-            .map { String($0).lowercased() }
+            .map { currentLanguageCode(String($0).lowercased()) }
+    }
+
+    /// Codes ISO 639 replaced, which feeds still write, and the two written forms of Norwegian: each is one
+    /// language to the reader, so it is one entry in the filter and one key everywhere.
+    nonisolated static func currentLanguageCode(_ code: String) -> String {
+        switch code {
+        case "in": "id"
+        case "iw": "he"
+        case "ji": "yi"
+        case "mo": "ro"
+        case "tl": "fil"
+        case "nb", "nn": "no"
+        default: code
+        }
     }
 
     /// Lightweight, Sendable input for off‑main‑actor language detection.

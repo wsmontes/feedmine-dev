@@ -686,6 +686,14 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(FeedStore.normalizedLanguageCode("zh-Hant"), "zh")
         XCTAssertEqual(FeedStore.normalizedLanguageCode("fr-CA"), "fr")
         XCTAssertEqual(FeedStore.normalizedLanguageCode("es-MX"), "es")
+        // One language, one entry: feeds still write codes ISO 639 replaced long ago, and the filter listed
+        // Indonesian twice, each row missing the other's sources.
+        for (written, language) in [
+            ("in", "id"), ("iw", "he"), ("ji", "yi"), ("mo", "ro"), ("tl", "fil"), ("nb-NO", "no"), ("nn", "no"),
+        ] {
+            XCTAssertEqual(FeedStore.normalizedLanguageCode(written), language)
+            XCTAssertEqual(CuratedPreferenceEngine.baseLanguage(written), language)
+        }
         XCTAssertNil(FeedStore.normalizedLanguageCode(""))
         XCTAssertNil(FeedStore.normalizedLanguageCode("   "))
         XCTAssertNil(FeedStore.normalizedLanguageCode(nil))
