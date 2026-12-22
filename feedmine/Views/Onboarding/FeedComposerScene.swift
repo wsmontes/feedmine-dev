@@ -83,25 +83,22 @@ struct FeedComposerScene: View {
     }
 
     private var previewCardsView: some View {
-        VStack(spacing: 8) {
-            ForEach(previewCards) { row in
-                FeedItemCardView(
-                    item: row.item,
-                    isRead: row.card.isRead,
-                    isBookmarked: row.card.isBookmarked,
-                    mediaSlot: row.mediaSlot,
-                    affordances: row.card.affordances
-                )
-                .padding(.horizontal, 16)
-            }
-
-            // Peek hint
-            if previewCards.count >= 2 {
-                Text(String(localized: "Scroll for more"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        // The cards keep the size they have in the feed: squeezed into the space left, a photo shrank to a stamp.
+        ScrollView {
+            VStack(spacing: 8) {
+                ForEach(previewCards) { row in
+                    FeedItemCardView(
+                        item: row.item,
+                        isRead: row.card.isRead,
+                        isBookmarked: row.card.isBookmarked,
+                        mediaSlot: row.mediaSlot,
+                        affordances: row.card.affordances
+                    )
+                    .padding(.horizontal, 16)
+                }
             }
         }
+        .scrollIndicators(.visible)
         .transition(.opacity)
     }
 

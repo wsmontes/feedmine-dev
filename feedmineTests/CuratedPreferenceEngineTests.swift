@@ -3,6 +3,22 @@ import XCTest
 
 @MainActor
 final class CuratedPreferenceEngineTests: XCTestCase {
+    /// A shaped feed weighs the whole catalogue, tens of thousands of sources, before its first card.
+    func testWeighingTheCatalogueDoesNotKeepTheReaderWaiting() {
+        let sources = (0..<8_000).map {
+            FeedSource(
+                title: "Notícias da região \($0)", url: "https://s\($0).example/feed", category: "Local",
+                region: "global", language: "pt",
+                sourceDescription: String(repeating: "Sobre a vida na região. ", count: 8), qualityScore: 90
+            )
+        }
+
+        let started = ContinuousClock.now
+        _ = CuratedPreferenceEngine.sourceMultipliers(sources: sources, profile: CuratedProfileDefinition(languages: ["pt"]))
+
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(1.5))
+    }
+
     func testProfileStartsWithoutIdentityOrDemographicInference() {
         let profile = CuratedProfileDefinition(languages: ["en", "pt-BR"])
 

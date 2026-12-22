@@ -53,6 +53,7 @@ struct CatalogExploreView: View {
                     .font(.subheadline)
 
                 TextField("Search catalog...", text: $viewModel.searchText)
+                    .autocorrectionDisabled()
                     .font(.subheadline)
 
                 if !viewModel.searchText.isEmpty {

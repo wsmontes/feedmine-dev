@@ -142,7 +142,8 @@ enum MainFeedLoadingStatement: Equatable {
             return .acquiring(
                 catalogueSources: sources,
                 watched: WatchedSources(
-                    count: report?.watched ?? 0,
+                    // The report is the last watch's, which a filter may have left larger than its own sources.
+                    count: min(report?.watched ?? 0, sources),
                     refused: report?.refused.count ?? 0
                 )
             )

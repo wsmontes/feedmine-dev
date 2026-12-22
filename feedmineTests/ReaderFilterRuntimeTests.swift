@@ -480,6 +480,21 @@ final class ReaderFilterRuntimeTests: XCTestCase {
 
     // MARK: - Fixtures
 
+    /// The sources are chosen by the kind the catalogue gives them. Judging the posts by address instead refused
+    /// every forum outside Reddit and every video outside YouTube: fetched, admitted, and never shown.
+    func testAPostHasTheKindTheCatalogueGivesItsSource() throws {
+        for (kind, type) in [(MediaKind.forum, "Forums"), (.video, "Videos")] {
+            let source = FeedSource(
+                title: "Source", url: "https://\(kind).test/feed", category: "News", region: "global", mediaKind: kind
+            )
+            let post = try candidate(source)
+            for asked in ["Articles", "Videos", "Podcasts", "Forums"] {
+                XCTAssertEqual(try rule(contentType: asked).admits(post, source: source), asked == type, "\(kind) under \(asked)")
+            }
+        }
+        XCTAssertTrue(try rule(contentType: "Forums").needsCatalogue, "only the catalogue knows a forum")
+    }
+
     private func rule(
         region: String = "", contentType: String = "All", languages: [String] = [],
         mood: String = "All", taxonomyURLs: [String] = []

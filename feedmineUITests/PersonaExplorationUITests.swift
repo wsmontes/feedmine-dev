@@ -565,9 +565,10 @@ final class PersonaExplorationUITests: XCTestCase {
                 return card.isHittable && frame.height > 44
                     && frame.minY >= headerBottom + 8 && frame.maxY <= windowBottom - 8
             }
-            guard let card = candidates.first(where: isFullyVisible) else {
+            // A podcast's tap plays it in the bar below; the reader is what an article opens.
+            guard let card = candidates.first(where: { isFullyVisible($0) && !$0.staticTexts["Podcast"].exists }) else {
                 print("READER card_none_fully_visible=1 attempt=\(attempt) header_bottom=\(Int(headerBottom)) candidates=\(candidates.count) frames=\(candidates.prefix(4).map { String(describing: $0.frame) })")
-                app.swipeDown()  // reveal earlier content rather than tapping a sliver under the header
+                app.swipeDown(velocity: .slow)  // reveal earlier content rather than tapping a sliver under the header
                 usleep(400_000)
                 continue
             }

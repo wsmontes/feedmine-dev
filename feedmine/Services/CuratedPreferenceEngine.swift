@@ -76,7 +76,22 @@ enum CuratedPreferenceEngine {
     /// The bundled catalogue's quality score is technical: recency, activity,
     /// and fetch health. These signals add an independent editorial gate for
     /// the high-stakes first-run showcase.
-    private static let recognizedPublisherSignals = [
+    /// Words looked for as bytes. Text and words are both lowercased beforehand and the words are ASCII, so
+    /// the answer is the one a Unicode comparison gives, without its cost for each of some hundreds of words.
+    private struct Words: ExpressibleByArrayLiteral, Sendable {
+        private let words: [ContiguousArray<CChar>]
+
+        init(_ words: [String]) { self.words = words.map(\.utf8CString) }
+        init(arrayLiteral elements: String...) { self.init(elements) }
+
+        func appear(in text: ContiguousArray<CChar>) -> Bool {
+            text.withUnsafeBufferPointer { text in
+                words.contains { $0.withUnsafeBufferPointer { strstr(text.baseAddress!, $0.baseAddress!) != nil } }
+            }
+        }
+    }
+
+    private static let recognizedPublisherSignals: Words = [
         "associated press", "ap news", "reuters", "bbc", "npr", "pbs",
         "cbc", "radio canada", "abc news", "abc australia", "sbs australia",
         "deutsche welle", "france 24", "radio france", "arte", "al jazeera",
@@ -97,7 +112,7 @@ enum CuratedPreferenceEngine {
         "daily maverick", "mail guardian", "premium times", "balkan insight",
     ]
 
-    private static let institutionalSignals = [
+    private static let institutionalSignals: Words = [
         "university", "universidade", "universidad", "universite", "universitat",
         "universita", "universiteit", "universitet", "college", "academy",
         "institute", "instituto", "institut", "research center", "research centre",
@@ -107,7 +122,7 @@ enum CuratedPreferenceEngine {
         "medical journal", "scientific journal", "fact check", "fact checking",
     ]
 
-    private static let specialistSignals = [
+    private static let specialistSignals: Words = [
         "research", "science", "scientific", "analysis", "in depth", "longform",
         "journal", "review", "criticism", "essays", "history", "literature",
         "architecture", "design", "medicine", "medical", "law", "economics",
@@ -115,26 +130,26 @@ enum CuratedPreferenceEngine {
         "data journalism", "expert", "scholar", "academic",
     ]
 
-    private static let publishingSignals = [
+    private static let publishingSignals: Words = [
         "news", "reporting", "journalism", "coverage", "stories", "interviews",
         "analysis", "explores", "magazine", "journal", "documentary", "reviews",
         "criticism", "essays", "research", "education", "history", "culture",
         "science", "music", "books", "literature", "sports", "cooking",
     ]
 
-    private static let commercialSignals = [
+    private static let commercialSignals: Words = [
         "coupon", "discount code", "affiliate", "buy now", "online store",
         "real estate listings", "marketing agency", "sales funnel", "casino",
         "betting tips", "forex signals", "product promotion", "distributor",
         "sponsored offers", "price alerts", "luxury products",
     ]
 
-    private static let aggregationSignals = [
+    private static let aggregationSignals: Words = [
         "news aggregator", "content aggregator", "feed aggregating all",
         "aggregates stories", "aggregates articles",
     ]
 
-    private static let genericSourceTitleSignals = [
+    private static let genericSourceTitleSignals: Words = [
         "latest newsfeed articles", "rss feed", "all articles",
         "top stories google news",
     ]
@@ -170,36 +185,24 @@ enum CuratedPreferenceEngine {
         let host = URL(string: source.url)?.host?
             .lowercased()
             .replacingOccurrences(of: "www.", with: "") ?? ""
-        let identity = editorialText("\(source.title) \(host)")
+        let identity = editorialText("\(source.title) \(host)").utf8CString
         let context = editorialText([
             source.title,
             source.sourceDescription ?? "",
             source.tags.joined(separator: " "),
-        ].joined(separator: " "))
+        ].joined(separator: " ")).utf8CString
 
-        let recognized = recognizedPublisherSignals.contains {
-            identity.contains($0)
-        }
+        let recognized = recognizedPublisherSignals.appear(in: identity)
         let institutionalDomain = [
             ".edu", ".ac.uk", ".gov", ".int",
         ].contains(where: host.hasSuffix)
-        let institutional = institutionalDomain || institutionalSignals.contains {
-            context.contains($0)
-        }
-        let specialist = specialistSignals.contains {
-            context.contains($0)
-        }
-        let hasPublishingPurpose = publishingSignals.contains {
-            context.contains($0)
-        }
-        let commercial = commercialSignals.contains {
-            context.contains($0)
-        }
+        let institutional = institutionalDomain || institutionalSignals.appear(in: context)
+        let specialist = specialistSignals.appear(in: context)
+        let hasPublishingPurpose = publishingSignals.appear(in: context)
+        let commercial = commercialSignals.appear(in: context)
         let aggregator = excludedShowcaseHosts.contains(host)
-            || aggregationSignals.contains(where: context.contains)
-        let genericTitle = genericSourceTitleSignals.contains {
-            editorialText(source.title).contains($0)
-        }
+            || aggregationSignals.appear(in: context)
+        let genericTitle = genericSourceTitleSignals.appear(in: editorialText(source.title).utf8CString)
         let genericHost = genericDistributionHosts.contains {
             host == $0 || host.hasSuffix(".\($0)")
         }
@@ -345,6 +348,17 @@ enum CuratedPreferenceEngine {
         return result
     }
 
+    /// The topics' names and words, normalized once. They were normalized again for every source: some
+    /// hundreds of string folds, tens of thousands of times, while a new reader waited for the first feed.
+    private static let vocabulary = CuratedTopic.allCases.map { topic in
+        (
+            topic: topic,
+            name: normalizedText(topic.displayName),
+            slug: normalizedText(topic.rawValue),
+            words: Words(topic.keywords.map(normalizedText))
+        )
+    }
+
     static func topic(for source: FeedSource) -> CuratedTopic? {
         if let exact = CuratedTopic.allCases.first(where: {
             source.category == $0.displayName || source.category == $0.rawValue
@@ -352,21 +366,17 @@ enum CuratedPreferenceEngine {
             return exact
         }
         let category = normalizedText(source.category)
-        if let direct = CuratedTopic.allCases.first(where: {
-            category == normalizedText($0.displayName)
-                || category == normalizedText($0.rawValue)
-        }) {
-            return direct
+        if let direct = vocabulary.first(where: { category == $0.name || category == $0.slug }) {
+            return direct.topic
         }
 
         let regionPath = normalizedText(
             source.region.replacingOccurrences(of: "_", with: " ")
         )
-        if let pathMatch = CuratedTopic.allCases.first(where: { topic in
-            regionPath.contains(normalizedText(topic.rawValue))
-                || regionPath.contains(normalizedText(topic.displayName))
+        if let pathMatch = vocabulary.first(where: {
+            regionPath.contains($0.slug) || regionPath.contains($0.name)
         }) {
-            return pathMatch
+            return pathMatch.topic
         }
 
         // Category is the most deliberate editorial signal, followed by tags
@@ -379,12 +389,9 @@ enum CuratedPreferenceEngine {
             normalizedText(source.title),
         ]
         for field in fields where !field.isEmpty {
-            if let match = CuratedTopic.allCases.first(where: { topic in
-                topic.keywords.contains(where: {
-                    field.contains(normalizedText($0))
-                })
-            }) {
-                return match
+            let text = field.utf8CString
+            if let match = vocabulary.first(where: { $0.words.appear(in: text) }) {
+                return match.topic
             }
         }
         return nil

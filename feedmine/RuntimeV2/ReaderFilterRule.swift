@@ -49,7 +49,9 @@ struct ReaderFilterRule: Hashable, Sendable {
     var isPreset: Bool { preset != nil }
 
     /// Whether an item can only be decided with its source's catalogue entry.
-    var needsCatalogue: Bool { region != nil || !languages.isEmpty || preset != nil }
+    var needsCatalogue: Bool {
+        region != nil || !languages.isEmpty || preset != nil || contentType == .forum
+    }
 
     /// Mirrors `FeedStore.applyFilters`. Language detection is the expensive test, so it runs last.
     func admits(_ candidate: SupplyCandidate, source: FeedSource?) -> Bool {
@@ -60,9 +62,11 @@ struct ReaderFilterRule: Hashable, Sendable {
             guard let source, source.region == region || source.region.hasPrefix(region + "/") else { return false }
         }
 
-        let isVideo = source?.isYouTube ?? key.contains("youtube.com/feeds/")
+        // The kind is the one the catalogue gives the source, as in `scope`: judged by address alone, a forum
+        // outside Reddit or a video outside YouTube was fetched and then refused.
+        let isVideo = source?.mediaKind == .video || source?.isYouTube ?? key.contains("youtube.com/feeds/")
         let isAudio = candidate.mediaRoles.contains(.audio)
-        let isForum = key.contains("reddit.com/r/")
+        let isForum = source?.mediaKind == .forum || key.contains("reddit.com/r/")
         switch contentType {
         case .all: break
         case .text: guard !isVideo, !isAudio, !isForum else { return false }

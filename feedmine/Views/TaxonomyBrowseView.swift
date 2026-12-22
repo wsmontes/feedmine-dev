@@ -46,6 +46,7 @@ private struct TaxonomyLevelView: View {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(.secondary)
                         TextField("Search topics...", text: $searchText)
+                            .autocorrectionDisabled()
                             .textFieldStyle(.plain)
                             .accessibilityIdentifier("search-topics")
                         if !searchText.isEmpty {

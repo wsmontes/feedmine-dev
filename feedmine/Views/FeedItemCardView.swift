@@ -375,6 +375,10 @@ struct FeedItemCardView: View, Equatable {
                         Image(systemName: "bookmark.fill")
                             .font(.caption)
                             .foregroundStyle(.yellow)
+                            // A finger's worth of target, without growing the line: a miss here opens the article.
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .padding(-14)
                     }
                     .buttonStyle(.plain)
                     // Inside a box the control is this menu, not the button below: the identifier and
@@ -393,6 +397,10 @@ struct FeedItemCardView: View, Equatable {
                             .font(.caption)
                             .foregroundStyle(isBookmarked ? .yellow : .secondary)
                             .contentTransition(.symbolEffect(.replace))
+                            // A finger's worth of target, without growing the line: a miss here opens the article.
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .padding(-14)
                     }
                     .buttonStyle(.plain)
                     // The identifier and the value are one contract: `card.bookmark` is what a test

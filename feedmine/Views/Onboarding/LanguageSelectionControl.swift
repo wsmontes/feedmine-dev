@@ -101,6 +101,7 @@ struct LanguageSelectionControl: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                 TextField(String(localized: "Find a language"), text: $languageSearch)
+                    .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
             }
             .padding(.horizontal, 14)

@@ -46,6 +46,9 @@ struct FeedScreen: View {
     @State private var toastMessage = ""
     @State private var toastIcon = "checkmark"
     @State private var headerHeight: CGFloat = 48
+    @State private var filterLensHeight: CGFloat = 38
+    /// The room the page leaves for the filter bar above its first card.
+    @State private var filterLensInset: CGFloat = 0
     @State private var searchControlsHeight: CGFloat = 92
     @State private var filterLensExpanded = true
     @State private var lastScrollOffset: CGFloat = 0
@@ -477,7 +480,18 @@ struct FeedScreen: View {
 
     private var feedTopPadding: CGFloat {
         max(48, headerHeight)
-            + (isSearching ? searchControlsHeight : (isFilterLensVisible ? 20 : 0))
+            + (isSearching ? searchControlsHeight : filterLensInset)
+    }
+
+    /// The bar comes and goes with the scroll's direction. Its room changes only while the page is at the
+    /// top: anywhere else, giving or taking it moved every card under the reader's finger.
+    private func fitFilterLens() {
+        guard lastScrollOffset <= 24 else { return }
+        let inset = isFilterLensVisible ? filterLensHeight : 0
+        guard inset != filterLensInset else { return }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.9)) {
+            filterLensInset = inset
+        }
     }
 
     private var filterLensSignature: String {
@@ -501,158 +515,162 @@ struct FeedScreen: View {
 
     private var compactHeader: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: 0)
-            CompactErrorBanner()
-            HStack(spacing: 8) {
-                if debugBarEnabled {
-                    CompactDebugInfo()
-                } else {
-                    // The chip is drawn for the whole screen, so on the page the session owns it is the
-                    // session's in every state of that surface — preparing, content and empty.
-                    CompactFeedStatus(session: runtime.sessionChipStatement)
-                }
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Button {
-                        if isSearching {
-                            closeSearch()
-                        } else {
-                            applySearchScopeToLoader()
-                            withAnimation(.easeInOut(duration: 0.3)) { isSearching = true }
-                            searchFocused = true
-                        }
-                    } label: {
-                        Image(systemName: isSearching ? "magnifyingglass.circle.fill" : "magnifyingglass")
-                            .headerButtonStyle(accent: engine.ink)
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .accessibilityLabel("Search")
-                    .accessibilityIdentifier("search-button")
-                    Button {
-                        let impact = UIImpactFeedbackGenerator(style: .light)
-                        impact.impactOccurred()
-                        showBookmarks = true
-                    } label: {
-                        Image(systemName: loader.selectedBookmarkListID != nil ? "bookmark.fill" : "bookmark")
-                            .headerButtonStyle(accent: engine.ink)
-                    }
-                    .accessibilityLabel("Bookmark Boxes")
-                    .accessibilityIdentifier("bookmark-boxes-button")
-                    .overlay(alignment: .topTrailing) {
-                        if loader.selectedBookmarkListID != nil {
-                            Circle().fill(engine.accent).frame(width: 6, height: 6)
-                        }
-                    }
-                    filterButton
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 0)
+                CompactErrorBanner()
+                HStack(spacing: 8) {
                     if debugBarEnabled {
+                        CompactDebugInfo()
+                    } else {
+                        // The chip is drawn for the whole screen, so on the page the session owns it is the
+                        // session's in every state of that surface — preparing, content and empty.
+                        CompactFeedStatus(session: runtime.sessionChipStatement)
+                    }
+
+                    Spacer()
+
+                    HStack(spacing: 4) {
                         Button {
-                            showCatalogExplore = true
+                            if isSearching {
+                                closeSearch()
+                            } else {
+                                applySearchScopeToLoader()
+                                withAnimation(.easeInOut(duration: 0.3)) { isSearching = true }
+                                searchFocused = true
+                            }
                         } label: {
-                            Image(systemName: "books.vertical")
+                            Image(systemName: isSearching ? "magnifyingglass.circle.fill" : "magnifyingglass")
+                                .headerButtonStyle(accent: engine.ink)
+                                .contentTransition(.symbolEffect(.replace))
+                        }
+                        .accessibilityLabel("Search")
+                        .accessibilityIdentifier("search-button")
+                        Button {
+                            let impact = UIImpactFeedbackGenerator(style: .light)
+                            impact.impactOccurred()
+                            showBookmarks = true
+                        } label: {
+                            Image(systemName: loader.selectedBookmarkListID != nil ? "bookmark.fill" : "bookmark")
                                 .headerButtonStyle(accent: engine.ink)
                         }
-                        .accessibilityLabel("Explore Catalog")
-                    }
-                    Menu {
-                        Button {
-                            showCuratedOnboarding = true
-                        } label: {
-                            Label("Create Curated Feed", systemImage: "wand.and.stars")
+                        .accessibilityLabel("Bookmark Boxes")
+                        .accessibilityIdentifier("bookmark-boxes-button")
+                        .overlay(alignment: .topTrailing) {
+                            if loader.selectedBookmarkListID != nil {
+                                Circle().fill(engine.accent).frame(width: 6, height: 6)
+                            }
                         }
-                        if loader.activePreset.isCuratedFeed {
+                        filterButton
+                        if debugBarEnabled {
                             Button {
-                                showCuratedInspector = true
+                                showCatalogExplore = true
                             } label: {
-                                Label("Open Curated Feed hood", systemImage: "slider.horizontal.3")
+                                Image(systemName: "books.vertical")
+                                    .headerButtonStyle(accent: engine.ink)
                             }
-                            Button(role: .destructive) {
-                                showDeleteCuratedFeedConfirmation = true
+                            .accessibilityLabel("Explore Catalog")
+                        }
+                        Menu {
+                            Button {
+                                showCuratedOnboarding = true
                             } label: {
-                                Label("Delete Curated Feed", systemImage: "trash")
+                                Label("Create Curated Feed", systemImage: "wand.and.stars")
                             }
-                        }
-                        Divider()
-                        if shouldOfferCreateSmartFeed {
-                            Button { prepareSmartFeedFromSearch() } label: {
-                                Label(
-                                    "Save as Smart Bookmark",
-                                    systemImage: "sparkles.rectangle.stack"
-                                )
+                            if loader.activePreset.isCuratedFeed {
+                                Button {
+                                    showCuratedInspector = true
+                                } label: {
+                                    Label("Open Curated Feed hood", systemImage: "slider.horizontal.3")
+                                }
+                                Button(role: .destructive) {
+                                    showDeleteCuratedFeedConfirmation = true
+                                } label: {
+                                    Label("Delete Curated Feed", systemImage: "trash")
+                                }
                             }
-                        }
-                        if shouldOfferCreateCollection {
-                            Button { prepareCollectionFromContext() } label: {
-                                Label("Collect these sources", systemImage: "folder.badge.plus")
+                            Divider()
+                            if shouldOfferCreateSmartFeed {
+                                Button { prepareSmartFeedFromSearch() } label: {
+                                    Label(
+                                        "Save as Smart Bookmark",
+                                        systemImage: "sparkles.rectangle.stack"
+                                    )
+                                }
                             }
-                        }
-                        if let collectionID = loader.activePreset.collectionID {
-                            Button { showCollectionExport = true } label: {
-                                Label("Export collection", systemImage: "square.and.arrow.up")
+                            if shouldOfferCreateCollection {
+                                Button { prepareCollectionFromContext() } label: {
+                                    Label("Collect these sources", systemImage: "folder.badge.plus")
+                                }
                             }
-                            Button { showCollectionImporter = true } label: {
-                                Label("Import to collection", systemImage: "square.and.arrow.down")
+                            if let collectionID = loader.activePreset.collectionID {
+                                Button { showCollectionExport = true } label: {
+                                    Label("Export collection", systemImage: "square.and.arrow.up")
+                                }
+                                Button { showCollectionImporter = true } label: {
+                                    Label("Import to collection", systemImage: "square.and.arrow.down")
+                                }
+                                Button {
+                                    addFeedCollectionID = collectionID
+                                    addFeedCollectionName = loader.activePreset.displayName
+                                    showAddFeed = true
+                                } label: {
+                                    Label("Add feed to collection", systemImage: "link.badge.plus")
+                                }
+                                Divider()
+                            }
+                            if loader.activePreset.isSmartFeed {
+                                Button(role: .destructive) {
+                                    showDeleteSmartFeedConfirmation = true
+                                } label: {
+                                    Label("Delete Smart Bookmark", systemImage: "trash")
+                                }
+                                Divider()
                             }
                             Button {
-                                addFeedCollectionID = collectionID
-                                addFeedCollectionName = loader.activePreset.displayName
+                                addFeedCollectionID = nil
+                                addFeedCollectionName = nil
                                 showAddFeed = true
                             } label: {
-                                Label("Add feed to collection", systemImage: "link.badge.plus")
+                                Label("Add Feed", systemImage: "plus.circle")
                             }
-                            Divider()
-                        }
-                        if loader.activePreset.isSmartFeed {
-                            Button(role: .destructive) {
-                                showDeleteSmartFeedConfirmation = true
-                            } label: {
-                                Label("Delete Smart Bookmark", systemImage: "trash")
+                            Button { showExport = true } label: {
+                                Label("Export", systemImage: "square.and.arrow.up")
                             }
-                            Divider()
-                        }
-                        Button {
-                            addFeedCollectionID = nil
-                            addFeedCollectionName = nil
-                            showAddFeed = true
+                            Button { showCollections = true } label: {
+                                Label("Source Collections", systemImage: "rectangle.stack.fill")
+                            }
+                            Button { showSources = true } label: {
+                                Label("Sources", systemImage: "antenna.radiowaves.left.and.right")
+                            }
+                            Button { showSettings = true } label: {
+                                Label("Settings", systemImage: "gearshape")
+                            }
                         } label: {
-                            Label("Add Feed", systemImage: "plus.circle")
+                            Image(systemName: "ellipsis.circle")
+                                .headerButtonStyle(accent: engine.ink)
                         }
-                        Button { showExport = true } label: {
-                            Label("Export", systemImage: "square.and.arrow.up")
-                        }
-                        Button { showCollections = true } label: {
-                            Label("Source Collections", systemImage: "rectangle.stack.fill")
-                        }
-                        Button { showSources = true } label: {
-                            Label("Sources", systemImage: "antenna.radiowaves.left.and.right")
-                        }
-                        Button { showSettings = true } label: {
-                            Label("Settings", systemImage: "gearshape")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .headerButtonStyle(accent: engine.ink)
+                        .accessibilityLabel("More")
+                        .accessibilityIdentifier("more-menu")
                     }
-                    .accessibilityLabel("More")
-                    .accessibilityIdentifier("more-menu")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial)
+                .overlay(alignment: .bottom) {
+                    Divider().opacity(0.3)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
-            .overlay(alignment: .bottom) {
-                Divider().opacity(0.3)
-            }
+            .readHeaderHeight($headerHeight)
 
             if isFilterLensVisible {
                 FilterLensBar {
                     dismissFilterLensForCurrentSelection()
                 }
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { filterLensHeight = $0; fitFilterLens() }
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .readHeaderHeight($headerHeight)
+        .onChange(of: isFilterLensVisible, initial: true) { fitFilterLens() }
     }
 
     private var searchBar: some View {
@@ -662,6 +680,9 @@ struct FeedScreen: View {
                 TextField("Add a term · use -term to exclude", text: $searchText)
                     .focused($searchFocused)
                     .accessibilityIdentifier("unified-search-field")
+                    // Names of sources in any language: the keyboard turned "Astronomia" into "Astronomic".
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
                     .textFieldStyle(.plain)
                     .submitLabel(.search)
                     .onSubmit { commitSearchDraft() }
@@ -1385,6 +1406,7 @@ struct FeedScreen: View {
         if newOffset > 40 { userHasScrolled = true }
         let delta = newOffset - lastScrollOffset
         lastScrollOffset = newOffset
+        fitFilterLens()
 
         guard hasFilterLensContent, !isSearching, !isFilterLensDismissedForCurrentSelection else { return }
 

@@ -185,7 +185,8 @@ final class CardIdentityStabilityTests: XCTestCase {
         while Date() < deadline {
             usleep(150_000)
             let next = visibleCardIDs()
-            if next == last {
+            // A page still waiting for its first card changes nothing either: that is loading, not settled.
+            if next == last, !next.isEmpty {
                 stable += 1
                 if stable >= stableSamples { return next }
             } else {

@@ -1081,6 +1081,11 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         )
         let acquiring = MainFeedLoadingStatement.forSession(state: .acquiring(sources: 118), report: report)
         XCTAssertEqual(acquiring, .acquiring(catalogueSources: 118, watched: .init(count: 32, refused: 1)))
+        // A filter that leaves fewer sources than the last watch held: "32 of 7 sources watched" says nothing.
+        XCTAssertEqual(
+            MainFeedLoadingStatement.forSession(state: .acquiring(sources: 7), report: report),
+            .acquiring(catalogueSources: 7, watched: .init(count: 7, refused: 1))
+        )
 
         let acquiringDisplay = FeedLoadingDisplay.forSurface(session: acquiring, loader: loader)
         XCTAssertEqual(acquiringDisplay.source, "session")

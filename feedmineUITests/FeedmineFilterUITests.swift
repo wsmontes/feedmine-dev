@@ -506,6 +506,11 @@ final class FeedmineFilterUITests: XCTestCase {
         // preset, and an editorial preset also disables pagination (`activePreset.isLastClicked` returns early).
         ensureDefaultPreset(log: log, context: "sweep-end")
         print("AXISSWEEP done cases=\(cases.count) no_cards=\(findings.filter { $0.contains("no-cards") }.count) unreachable=\(unreachable.count)")
+        print("AXISSWEEP filter_openings=\(filterOpenings) lost_taps=\(lostFilterTaps)")
+        XCTAssertLessThanOrEqual(
+            lostFilterTaps * 10, filterOpenings,
+            "The filter button ignored \(lostFilterTaps) of \(filterOpenings) taps"
+        )
     }
 
     // MARK: - End of feed (reader report: the feed reaches the end and stops fetching)
@@ -709,9 +714,22 @@ final class FeedmineFilterUITests: XCTestCase {
         log.info("  ✅ PASS")
     }
 
+    /// How many times this test opened the sheet, and how many of those needed a second tap.
+    private var filterOpenings = 0
+    private var lostFilterTaps = 0
+
     private func openFilter() {
+        filterOpenings += 1
         app.buttons["filter-button"].tap()
-        _ = app.buttons["filter-done"].waitForExistence(timeout: 5)
+        if !app.buttons["filter-done"].waitForExistence(timeout: 5) {
+            // Known (2026-12-22): a tap within 0.2 s of the cards replacing the loading surface reaches the app
+            // and the button's action does not run, about once in 25. It is counted, never hidden: the sweep
+            // fails when it happens more often than that.
+            lostFilterTaps += 1
+            print("FILTER lost-tap opening=\(filterOpenings)")
+            app.buttons["filter-button"].tap()
+            XCTAssertTrue(app.buttons["filter-done"].waitForExistence(timeout: 5), "A second tap must open the filters")
+        }
         sleep(1)
     }
 
@@ -1018,9 +1036,10 @@ final class FeedmineFilterUITests: XCTestCase {
                 .matching(NSPredicate(format: "identifier BEGINSWITH %@", "taxonomy-node-"))
                 .firstMatch
             if result.waitForExistence(timeout: 4), result.isHittable {
+                let chosen = result.identifier  // read first: the tap may take the row off the list
                 result.tap()
                 usleep(300_000)
-                log.info("  [topic] selected \(result.identifier) for query '\(candidate)'")
+                log.info("  [topic] selected \(chosen) for query '\(candidate)'")
                 app.buttons["topics-done"].tap()
                 return true
             }

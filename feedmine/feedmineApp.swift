@@ -277,6 +277,7 @@ struct FeedmineApp: App {
     /// UI cases must not inherit a taxonomy or language intersection from a
     /// previous case. This launch argument is only supplied by the UI target.
     private func resetFiltersForUITestLaunch() {
+        Settings.activePreset = .everything
         Settings.filterRegion = nil
         Settings.filterTaxonomyNodes = []
         Settings.filterContentType = FeedLoader.ContentType.all.rawValue
