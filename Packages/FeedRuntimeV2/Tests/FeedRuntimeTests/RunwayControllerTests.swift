@@ -445,6 +445,93 @@ final class RunwayControllerTests: XCTestCase {
         XCTAssertEqual(resumed?.fromOrdinal, 80, "no gap and no duplicate page")
     }
 
+    /// A reader waiting at the end sends no new position, so the owner asks again on its own.
+    func testAReaderWaitingAtTheEndIsAskedForAgainWithoutMoving() async throws {
+        let edition = try RunwayFixture.edition()
+        let quiet = RunwayRefillOutcome(
+            producedItems: 0, producedBytes: 0, consumedSequenceable: 0, nextOrdinal: 80, stop: .supplyRemains
+        )
+        let found = RunwayRefillOutcome(
+            producedItems: 8, producedBytes: 800, consumedSequenceable: 8, nextOrdinal: 88, stop: .delivered
+        )
+        let refill = RunwayRefillSpy(script: [quiet, found], holding: false)
+        let clock = RunwayTestClock()
+        let sut = RunwayController(
+            clock: clock, supply: RunwaySupplySpy([.fixture()]), refilling: refill,
+            governor: governor(clock), waitBeforeAskingAgain: .milliseconds(20)
+        )
+        _ = await sut.activate(edition: edition, context: try RunwayFixture.context(), nextOrdinal: 80)
+        _ = await sut.observeViewport(observation(edition, lastVisible: 100, materializedTail: 102))
+
+        for _ in 0 ..< 100 where await refill.requests.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        await sut.awaitRefills()
+        let asked = (await refill.requests).map(\.fromOrdinal)
+        XCTAssertEqual(asked, [80, 80])
+        let status = await sut.currentStatus()
+        XCTAssertEqual(status.tail, .open(nextOrdinal: 88))
+        await sut.cancelRefills()
+    }
+
+    /// A refill that ran before the supply arrived says nothing about the supply that arrived meanwhile.
+    func testAnExhaustionOlderThanTheSupplyIsNotTheEnd() async throws {
+        let edition = try RunwayFixture.edition()
+        let ended = RunwayRefillOutcome(
+            producedItems: 0, producedBytes: 0, consumedSequenceable: 0, nextOrdinal: 80, stop: .exhausted
+        )
+        let refill = RunwayRefillSpy(script: [ended], holding: true)
+        let sut = controller(clock: RunwayTestClock(), supply: RunwaySupplySpy([.fixture()]), refilling: refill)
+        _ = await sut.activate(edition: edition, context: try RunwayFixture.context(), nextOrdinal: 80)
+        _ = await sut.observeViewport(observation(edition, lastVisible: 100, materializedTail: 102))
+        await refill.waitUntilEntered(1)
+        _ = await sut.noteRelevantChange(.supplyAdvanced(generation: 1))
+        await refill.release()
+        await sut.awaitRefills()
+
+        let status = await sut.currentStatus()
+        XCTAssertEqual(status.tail, .open(nextOrdinal: 80))
+        await sut.cancelRefills()
+    }
+
+    /// The window holds a few cards of a longer page. What is already published is read, not fetched again.
+    func testCardsAlreadyPublishedAreNotAskedForAgain() async throws {
+        let edition = try RunwayFixture.edition()
+        let refill = RunwayRefillSpy(script: [RunwayRefillOutcome(
+            producedItems: 8, producedBytes: 800, consumedSequenceable: 8, nextOrdinal: 448, stop: .delivered
+        )], holding: false)
+        let sut = controller(clock: RunwayTestClock(), supply: RunwaySupplySpy([.fixture()]), refilling: refill)
+        _ = await sut.activate(edition: edition, context: try RunwayFixture.context(), nextOrdinal: 440)
+
+        _ = await sut.observeViewport(observation(edition, lastVisible: 114, materializedTail: 116))
+        await sut.awaitRefills()
+        let early = (await refill.requests).count
+        XCTAssertEqual(early, 0, "325 published cards are still ahead of the reader")
+
+        _ = await sut.observeViewport(observation(edition, lastVisible: 437, materializedTail: 439))
+        await sut.awaitRefills()
+        let atTheEnd = (await refill.requests).count
+        XCTAssertEqual(atTheEnd, 1)
+    }
+
+    /// Nothing found *yet* keeps the tail open: the reader's next move asks again at the same checkpoint.
+    func testSupplyThatRemainsKeepsTheTailOpen() async throws {
+        let edition = try RunwayFixture.edition()
+        let quiet = RunwayRefillOutcome(
+            producedItems: 0, producedBytes: 0, consumedSequenceable: 0, nextOrdinal: 80, stop: .supplyRemains
+        )
+        let refill = RunwayRefillSpy(script: [quiet], holding: false)
+        let sut = controller(clock: RunwayTestClock(), supply: RunwaySupplySpy([.fixture()]), refilling: refill)
+
+        _ = await sut.activate(edition: edition, context: try RunwayFixture.context(), nextOrdinal: 80)
+        for _ in 0 ..< 5 {
+            _ = await sut.observeViewport(observation(edition, lastVisible: 100, materializedTail: 102))
+            await sut.awaitRefills()
+        }
+        let status = await sut.currentStatus()
+        XCTAssertEqual(status.tail, .open(nextOrdinal: 80))
+        let asked = (await refill.requests).map(\.fromOrdinal)
+        XCTAssertEqual(asked, [80, 80, 80, 80, 80])
+    }
+
     // MARK: pressure
 
     /// A memory warning goes to the governor: concurrency drops, the speculative prefetch is cancelled,

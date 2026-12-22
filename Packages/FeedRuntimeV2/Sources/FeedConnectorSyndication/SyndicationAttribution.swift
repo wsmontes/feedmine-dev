@@ -14,7 +14,9 @@ import FeedKit
 ///   `itunes:image`. An element that declares neither a type nor a medium yields no candidate: the
 ///   connector does not invent a role from a URL's extension, which is the inference ADR-003 D14 and
 ///   plan §6 keep out of the canonical layer. Such an element is still kept as connector evidence by
-///   the translator, so nothing is silently dropped.
+///   the translator, so nothing is silently dropped;
+/// * an item that declares no image that way has the first `<img>` its own markup shows, and an episode
+///   has its programme's cover. A site's logo is never an article's image.
 ///
 /// Nothing here decides identity, admission or publication: every value produced is a claim, and
 /// Admission decides what a claim means (ADR-003 D5, D15).
@@ -77,7 +79,7 @@ public enum SyndicationAttribution {
         return provider(key: source.id, displayName: source.title) ?? fallback
     }
 
-    static func mediaCandidates(_ item: RSSFeedItem) -> [MediaCandidateClaim] {
+    static func mediaCandidates(_ item: RSSFeedItem, channelCover: String? = nil) -> [MediaCandidateClaim] {
         var candidates: [MediaCandidateClaim] = []
         if let enclosure = item.enclosure?.attributes {
             append(
@@ -92,6 +94,14 @@ public enum SyndicationAttribution {
         append(contentsOf: item.media, to: &candidates)
         if let href = item.iTunes?.iTunesImage?.attributes?.href {
             append(role: .poster, url: href, mediaTypeHint: nil, pixelWidth: nil, pixelHeight: nil, to: &candidates)
+        }
+        appendMarkupImage(
+            in: [item.content?.contentEncoded, item.description],
+            link: item.link,
+            to: &candidates
+        )
+        if !hasImage(candidates), candidates.contains(where: { $0.role == .audio }) {
+            append(role: .poster, url: channelCover, mediaTypeHint: nil, pixelWidth: nil, pixelHeight: nil, to: &candidates)
         }
         return candidates
     }
@@ -109,8 +119,71 @@ public enum SyndicationAttribution {
             )
         }
         append(contentsOf: entry.media, to: &candidates)
+        // YouTube declares a thumbnail for every video inside `<media:group>`, where the parser does not
+        // read thumbnails. Its address is the video's identifier, which the entry declares as its own.
+        if !hasImage(candidates), let id = entry.id, id.hasPrefix(youTubeEntryPrefix) {
+            append(
+                role: .thumbnail,
+                url: "https://i.ytimg.com/vi/\(id.dropFirst(youTubeEntryPrefix.count))/hqdefault.jpg",
+                mediaTypeHint: nil,
+                pixelWidth: nil,
+                pixelHeight: nil,
+                to: &candidates
+            )
+        }
+        let link = entry.links?.first { relation(of: $0) == "alternate" }?.attributes?.href
+        appendMarkupImage(in: [entry.content?.value, entry.summary?.value], link: link, to: &candidates)
         return candidates
     }
+
+    private static let youTubeEntryPrefix = "yt:video:"
+
+    // MARK: - Images in the markup
+
+    private static func hasImage(_ candidates: [MediaCandidateClaim]) -> Bool {
+        candidates.contains { [.image, .poster, .thumbnail].contains($0.role) }
+    }
+
+    /// Adds the first image the item's own markup shows, when it declared none any other way.
+    private static func appendMarkupImage(
+        in markup: [String?],
+        link: String?,
+        to candidates: inout [MediaCandidateClaim]
+    ) {
+        guard !hasImage(candidates) else { return }
+        for text in markup.compactMap({ $0 }) where text.range(of: "<img", options: .caseInsensitive) != nil {
+            for match in text.matches(of: #/<img\b[^>]*>/#.ignoresCase()) {
+                guard let url = imageURL(ofTag: String(match.output), link: link) else { continue }
+                append(role: .image, url: url, mediaTypeHint: nil, pixelWidth: nil, pixelHeight: nil, to: &candidates)
+                return
+            }
+        }
+    }
+
+    /// The address one `<img>` shows, or nil for the pixels, icons and avatars that are not the photo.
+    private static func imageURL(ofTag tag: String, link: String?) -> String? {
+        var attributes: [String: String] = [:]
+        for match in tag.matches(of: #/([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/#) {
+            let value = match.output.2 ?? match.output.3 ?? ""
+            attributes[match.output.1.lowercased()] = value.replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&#038;", with: "&")
+        }
+        for side in ["width", "height"] {
+            if let size = attributes[side].flatMap({ Int($0) }), size < smallestPhotoSide { return nil }
+        }
+        // A page that loads its photos late keeps the address in `data-src` and a blank one in `src`.
+        for name in ["data-src", "data-lazy-src", "src"] {
+            guard let value = trimmed(attributes[name]), !value.hasPrefix("data:"),
+                  let url = URL(string: value, relativeTo: link.flatMap { URL(string: $0) })?.absoluteURL,
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+                  !["svg", "gif"].contains(url.pathExtension.lowercased())
+            else { continue }
+            return url.absoluteString
+        }
+        return nil
+    }
+
+    private static let smallestPhotoSide = 100
 
     // MARK: - Media RSS
 

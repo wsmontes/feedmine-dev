@@ -141,8 +141,9 @@ final class FeedmineFilterUITests: XCTestCase {
         // presence. This catches feeds that incorrectly declare English.
         let identifiers = waitForFeedItemIdentifiers(timeout: 10)
         XCTAssertFalse(identifiers.isEmpty, "Video + English should surface cards")
+        // `und` is a source the catalogue states no language for: the filter reads its text instead.
         XCTAssertTrue(
-            identifiers.allSatisfy { $0.hasPrefix("feed-item-en-") },
+            identifiers.allSatisfy { $0.hasPrefix("feed-item-en-") || $0.hasPrefix("feed-item-und-") },
             "English-only filter leaked non-English cards: \(identifiers)"
         )
         log.info("  Visible English cards after video+en filter: \(identifiers.count)")
@@ -529,7 +530,7 @@ final class FeedmineFilterUITests: XCTestCase {
         let presetObserved = ensureDefaultPreset(log: log, context: "end-of-feed")
         print("ENDOFFEED preset_observed=\"\(presetObserved)\"")
 
-        let persisted = pageCacheEvidence()
+        let persisted = StoredPageEvidence.read()
         print("ENDOFFEED warm_precondition=\(persisted.usable ? "verified" : "unverified") \(persisted.evidence)")
         app.terminate()
         app.launch()
@@ -605,7 +606,7 @@ final class FeedmineFilterUITests: XCTestCase {
         log.info("=== testTimeToFirstCardColdThenWarm ===")
         app.terminate()
 
-        let coldPrecondition = pageCacheEvidence()
+        let coldPrecondition = StoredPageEvidence.read()
         let coldLabel = coldPrecondition.usable
             ? "page-on-disk(number-is-not-a-cold-start)"
             : (coldPrecondition.containerFound ? "verified-no-page" : "unverified-container-unreadable")
@@ -622,7 +623,7 @@ final class FeedmineFilterUITests: XCTestCase {
         // Let the cold page reach disk (the write the reopen journey gates its warm verdict on), then prove it
         // is there before the next launch is allowed to be called warm.
         sleep(8)
-        let warmPrecondition = pageCacheEvidence()
+        let warmPrecondition = StoredPageEvidence.read()
         print("READY warm_precondition=\(warmPrecondition.usable ? "verified" : "unverified") \(warmPrecondition.evidence)")
 
         app.terminate()
@@ -774,18 +775,14 @@ final class FeedmineFilterUITests: XCTestCase {
     private func waitForFeedItemIdentifiers(timeout: TimeInterval) -> [String] {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
-            // `isHittable` removes two ways this assertion used to be satisfied without the requested
+            // Reading only what is on screen removes two ways this assertion used to be satisfied without the requested
             // content: an identifier left over from the previous composition and one scrolled out of the
             // viewport. It does **not** check the type — the id is `feed-item-pt-<hash>`, fixed prefix plus
             // hash, with no kind in it, and a kept page of article cards is both on screen and hittable, so
             // it would still pass. Type checking needs what the app exposes on the card surface (or a
             // comparison against the ids the app logged for that combo); until then this helper is stronger
             // than "some id exists" and still weaker than "cards of the requested type".
-            let cards = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "feed-item-"))
-                .allElementsBoundByIndex
-                .filter(\.isHittable)
-            let identifiers = cards.map(\.identifier)
+            let identifiers = FeedSurface.onScreenCardIDs(app)
             // Honour the budget: the deadline was only tested between iterations, so a slow tree query
             // returned late and the caller reported "content available" at 10 241 ms against an 8 s cap.
             // Returning empty past the deadline makes the number and the verdict agree.
@@ -1178,69 +1175,5 @@ final class FeedmineFilterUITests: XCTestCase {
             usleep(50_000)
         }
         return TTFF(cardMS: cardMS, atReturn: atReturn, firstProbeMS: firstProbeMS)
-    }
-
-    private struct PageCacheEvidence {
-        var containerFound: Bool
-        var pageCount: Int
-        /// True when a stored page actually carries items — an existing but empty file is not a warm state.
-        var usable: Bool
-        var evidence: String
-    }
-
-    /// Whether the app's own container holds a persisted feed page, read from the test runner.
-    ///
-    /// Same route as `PersonaExplorationUITests.reopenPersistedPageEvidence()`: the runner's
-    /// `NSHomeDirectory()` is `<device>/data/Containers/Data/Application/<runner-uuid>`, so four
-    /// `deleteLastPathComponent()` calls land on `<device>/data`, whose `Containers/Data/Application` holds the
-    /// app's container — the sibling whose metadata plist names `com.feedmine.app`. Without this, a "cold"
-    /// launch on a warm container (or the reverse) would carry the wrong label with no way to tell.
-    private func pageCacheEvidence() -> PageCacheEvidence {
-        var deviceData = URL(fileURLWithPath: NSHomeDirectory())
-        for _ in 0..<4 { deviceData.deleteLastPathComponent() }
-        let applications = deviceData.appendingPathComponent("Containers/Data/Application")
-        let candidates = (try? FileManager.default.contentsOfDirectory(at: applications, includingPropertiesForKeys: nil)) ?? []
-        var appContainer: URL?
-        for candidate in candidates {
-            let metadata = candidate.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist")
-            guard let data = try? Data(contentsOf: metadata),
-                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
-                  let fields = plist as? [String: Any],
-                  (fields["MCMMetadataIdentifier"] as? String) == "com.feedmine.app" else { continue }
-            appContainer = candidate
-            break
-        }
-        guard let container = appContainer else {
-            return PageCacheEvidence(
-                containerFound: false,
-                pageCount: 0,
-                usable: false,
-                evidence: "container=unreadable searched=\(applications.path) candidates=\(candidates.count)"
-            )
-        }
-        let caches = container.appendingPathComponent("Library/Caches")
-        let entries = (try? FileManager.default.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil)) ?? []
-        let pages = entries.filter { $0.lastPathComponent.hasPrefix("visible-page-cache") && $0.pathExtension == "json" }
-        var usable = false
-        var described: [String] = []
-        for page in pages.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            let items = Self.pageItemCount(at: page)
-            usable = usable || items > 0
-            described.append("\(page.lastPathComponent){items=\(items)}")
-        }
-        return PageCacheEvidence(
-            containerFound: true,
-            pageCount: pages.count,
-            usable: usable,
-            evidence: "container=found pages=\(pages.count) \(described.joined(separator: " "))"
-        )
-    }
-
-    private static func pageItemCount(at url: URL) -> Int {
-        guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data),
-              let fields = object as? [String: Any],
-              let items = fields["items"] as? [Any] else { return -1 }
-        return items.count
     }
 }

@@ -48,7 +48,7 @@ struct TopicPreferenceRow: View {
                 .padding(.vertical, 4)
                 .background {
                     Capsule()
-                        .fill(accent)
+                        .fill(CircadianEngine.shared.fill)
                 }
         case .less:
             Text(level.topicLabel)

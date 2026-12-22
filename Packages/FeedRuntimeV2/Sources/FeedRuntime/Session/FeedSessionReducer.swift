@@ -100,14 +100,7 @@ public struct FeedCardMaterial: Hashable, Sendable {
     public init(record: PublishedCardRecord, edition: EditionID) {
         let payload = record.payload
         let media = payload.media
-        let digest: String?
-        if let primary = media.primary {
-            digest = primary.contentDigest
-        } else if let reference = media.references.first {
-            digest = reference.media.contentDigest
-        } else {
-            digest = nil
-        }
+        let digest = media.shown?.contentDigest
         let textBytes = [payload.title, payload.primaryText]
             .compactMap { $0?.utf8.count }
             .reduce(0, +)
@@ -155,6 +148,29 @@ public struct FeedCardMaterial: Hashable, Sendable {
     }
 }
 
+/// Where the visible edition's published tail ran out, and what the session has already tried there.
+///
+/// A local page read that finds nothing is the moment the window has consumed everything the edition
+/// has published, and the only honest answer is to *produce* more supply: the composition path
+/// acquires, selects, prepares media and appends a segment to the same edition. This is the
+/// bookkeeping that keeps that from becoming an unbounded loop — the same bounded-attempt rule the
+/// runway states for a checkpoint, and it is deliberately the window's own state rather than a second
+/// policy: when the runway owns the pressure decision it consumes exactly this checkpoint.
+///
+/// `attempts` counts replenishments that published nothing or failed. A replenishment that publishes
+/// anything clears the entry, because the checkpoint moved; `maximumSupplyRefillAttempts` reached at
+/// one checkpoint ends the attempts there and the state says so instead of retrying forever.
+public struct FeedSessionSupplyRefill: Hashable, Sendable {
+    /// The first ordinal the edition had not published when the page read came back empty.
+    public let checkpoint: Int
+    public let attempts: Int
+
+    public init(checkpoint: Int, attempts: Int) {
+        self.checkpoint = checkpoint
+        self.attempts = max(0, attempts)
+    }
+}
+
 /// Everything the session knows. Deliberately a value: the reducer returns a new one, and nothing here
 /// holds a task, a closure or a database handle.
 public struct FeedSessionState: Sendable, Equatable {
@@ -178,8 +194,37 @@ public struct FeedSessionState: Sendable, Equatable {
     /// must never supersede the composition that is still allowed to paint (ADR-006 D14 single-flight).
     public var pendingPage: [ContextKey: FeedSessionOperationID]
     public var applied: [ContextKey: FeedSessionOperationID]
+    /// The first card of the page this session shows. Going back up stops here: what a reopened page left
+    /// out is what the reader had already seen.
+    public var firstOrdinal: Int
+    /// Where the page request in flight starts, when it reads back up instead of past the tail.
+    public var pagingUpFrom: Int?
     /// The tail ordinal whose next page was already requested, per context. One request per page.
     public var replenishment: [ContextKey: Int]
+    /// The checkpoint at which the visible edition's published tail ran out, per context, with the
+    /// bounded number of replenishments already attempted there.
+    public var supplyRefill: [ContextKey: FeedSessionSupplyRefill]
+    /// How many replenishments may be attempted at one checkpoint before the session states the end.
+    /// A bound, not a product assumption (§8.6): it is what keeps a supply that cannot be produced
+    /// from becoming an acquisition loop.
+    public let maximumSupplyRefillAttempts: Int
+    /// Whether the acquisition owner has stated what this launch can compose from.
+    ///
+    /// A launch opens the session before its catalogue exists — the reader's stored page must not wait for
+    /// OPML (contract I-4, P0.3) — and a composition before that would publish an empty edition that the
+    /// reader reads as "there is nothing to show", when what is true is "the supply has not been read".
+    /// False until `FeedSession.supplyStated()`, which is every launch that opens a session early.
+    public var supplyIsStated: Bool
+    /// Whether *this* session decides when to produce supply.
+    ///
+    /// True unless a supply-pressure owner was injected (the runway). With an owner, the session states
+    /// where the reader is and performs the refills the owner asks for (`supplyRefillRequested`); the
+    /// owner's policy — pressure, hysteresis, bounded attempts — is what decides. Both deciding would
+    /// refill the same window twice (contract I-8, §6's "one owner per responsibility").
+    ///
+    /// A variable, not a constant, because the session is what knows whether an owner exists: it sets this
+    /// from the injected port, so a caller cannot state a decision nobody is making.
+    public var decidesSupplyPressure: Bool
     public var staleResultCount: Int
     public var passiveChangeCount: Int
     public var closedConsumer: Bool
@@ -193,7 +238,10 @@ public struct FeedSessionState: Sendable, Equatable {
         historyPolicy: HistoryPolicy,
         renderEnvironment: RenderEnvironmentRevision,
         windowConfiguration: FeedWindowConfiguration = .baseline,
-        replenishmentDistance: Int = 8
+        replenishmentDistance: Int = 8,
+        maximumSupplyRefillAttempts: Int = 3,
+        supplyIsStated: Bool = true,
+        decidesSupplyPressure: Bool = true
     ) {
         self.stamp = stamp
         self.sequence = 0
@@ -212,8 +260,14 @@ public struct FeedSessionState: Sendable, Equatable {
         self.read = []
         self.pending = [:]
         self.pendingPage = [:]
+        self.firstOrdinal = 0
+        self.pagingUpFrom = nil
         self.applied = [:]
         self.replenishment = [:]
+        self.supplyRefill = [:]
+        self.maximumSupplyRefillAttempts = max(1, maximumSupplyRefillAttempts)
+        self.supplyIsStated = supplyIsStated
+        self.decidesSupplyPressure = decidesSupplyPressure
         self.staleResultCount = 0
         self.passiveChangeCount = 0
         self.closedConsumer = false
@@ -254,6 +308,16 @@ public enum FeedSessionEvent: Sendable, Equatable {
         cards: [PublishedCardRecord],
         fromOrdinal: Int
     )
+    /// The local page read found nothing past `fromOrdinal`: the window has consumed everything the
+    /// visible edition published, so *producing supply* is the answer rather than ending the feed.
+    /// The page could not be read. The slot is free again and the next observation asks for it.
+    case pageFailed(operation: FeedSessionOperationID, context: ContextKey)
+    case pageExhausted(
+        operation: FeedSessionOperationID,
+        context: ContextKey,
+        edition: EditionID,
+        fromOrdinal: Int
+    )
     case compositionFailed(
         operation: FeedSessionOperationID,
         context: ContextKey,
@@ -270,6 +334,12 @@ public enum FeedSessionEvent: Sendable, Equatable {
     )
     /// A passive catalog/binding/endpoint change: it never swaps the visible edition (ADR-002 D9).
     case passiveCatalogChange
+    /// The acquisition owner has stated what this launch can compose from (the catalogue it will acquire
+    /// from exists). A session opened before that composes now if it has nothing to show.
+    case supplyStated
+    /// The supply-pressure owner asks for one bounded refill of this context (the runway's refill port).
+    /// It is the *owner* asking, not a heuristic: whoever decides pressure decides this.
+    case supplyRefillRequested(context: ContextKey, fromOrdinal: Int)
     case lifecycle(FeedSessionLifecycle)
     case consumerClosed
 }
@@ -347,7 +417,7 @@ public enum FeedSessionReducer {
             // saved set, measured on a bookmark box 2026-09-18, baseline §8.62) leaves exactly this - an
             // edition that restores to nothing and short-circuits every later composition. The composition
             // is asked for the same way an unavailable restore asks for it.
-            if cards.isEmpty {
+            if cards.isEmpty, state.supplyIsStated {
                 state.availability = .composing
                 let composeOperation = allocate(&state)
                 state.pending[context] = composeOperation
@@ -356,6 +426,10 @@ public enum FeedSessionReducer {
                     operation: composeOperation,
                     state: state
                 ))
+            } else if cards.isEmpty {
+                // Waiting for the acquisition owner's supply statement, exactly as an unavailable restore
+                // waits: the composition runs at `.supplyStated`.
+                state.availability = .restoring
             }
             if let previousEdition, previousEdition != edition.editionID {
                 effects.append(makeEffect(
@@ -372,6 +446,14 @@ public enum FeedSessionReducer {
                 return (state, [])
             }
             state.pending[context] = nil
+            // A launch that opened the session before its catalogue existed (contract P0.3) has nothing
+            // to compose *from* yet: composing now would publish an empty edition the reader reads as
+            // "there is nothing to show", when what is true is "the supply has not been read". The
+            // composition runs the moment the owner states its supply (`.supplyStated`).
+            guard state.supplyIsStated else {
+                state.availability = .restoring
+                return (state, [])
+            }
             state.availability = .composing
             let composeOperation = allocate(&state)
             state.pending[context] = composeOperation
@@ -398,6 +480,21 @@ public enum FeedSessionReducer {
             state.editorialRevision = edition.editorialRevision
             state.visibleEdition = edition.editionID
             state.availability = .presenting
+            // A composition that names the edition already on screen is more of the same feed: its
+            // cards belong after the published tail the window holds, so the reader keeps the position,
+            // the anchor and the history it was navigating (I-6, I-7) and the ordinals keep counting in
+            // one space. Only a composition that names another edition swaps what is visible, which is
+            // the explicit refresh/context boundary of ADR-001 D9.
+            if previousEdition == edition.editionID {
+                appendComposition(
+                    &state,
+                    cards: cards,
+                    edition: edition.editionID,
+                    operation: operation,
+                    effects: &effects
+                )
+                return (state, effects)
+            }
             let firstOrdinal = cards.first?.payload.absoluteOrdinal ?? 0
             materialize(&state, cards: cards, edition: edition.editionID, viewportOrdinal: firstOrdinal, anchor: nil)
             if let previousEdition, previousEdition != edition.editionID {
@@ -423,6 +520,7 @@ public enum FeedSessionReducer {
                 return (state, [])
             }
             state.pendingPage[context] = nil
+            state.pagingUpFrom = nil
             state.replenishment[context] = nil
             let materials = cards.map { FeedCardMaterial(record: $0, edition: edition) }
             let adjustment = state.window.shift(to: viewport, inserting: materials.map(\.reference))
@@ -437,6 +535,60 @@ public enum FeedSessionReducer {
             if adjustment.materializationChanged {
                 effects.append(contentsOf: snapshotEffects(&state, operation: operation))
             }
+            // The reader may have moved while this page was read, and stopped: no observation follows.
+            requestPageAbove(&state, after: fromOrdinal, effects: &effects)
+
+        case let .pageFailed(operation, context):
+            guard state.pendingPage[context] == operation else { return (state, []) }
+            state.pendingPage[context] = nil
+            state.pagingUpFrom = nil
+            state.replenishment[context] = nil
+
+        case let .pageExhausted(operation, context, edition, fromOrdinal):
+            guard operation.sessionStamp == state.stamp,
+                  context == state.context,
+                  state.pendingPage[context] == operation,
+                  state.visibleEdition == edition
+            else {
+                state.staleResultCount += 1
+                return (state, [])
+            }
+            state.pendingPage[context] = nil
+            state.pagingUpFrom = nil
+            // The request slot stays occupied by this tail while supply is being produced, so a fling at
+            // an exhausted end queued one read, not one per frame (I-20). Producing supply is what moves
+            // the window from here.
+            state.replenishment[context] = fromOrdinal - 1
+            requestPageAbove(&state, after: fromOrdinal, effects: &effects)
+            // With a pressure owner, exhaustion is a fact the owner reads from the window — the reader is
+            // at the tail — and never a decision this session takes on its own: a refill started here as
+            // well would give the same window two deciders and two compositions (I-8).
+            guard state.decidesSupplyPressure else { return (state, effects) }
+            // A composition already running for this context is the supply this checkpoint asked for.
+            guard state.pending[context] == nil else { return (state, effects) }
+            let attempted = state.supplyRefill[context]?.checkpoint == fromOrdinal
+                ? (state.supplyRefill[context]?.attempts ?? 0)
+                : 0
+            guard attempted < state.maximumSupplyRefillAttempts else {
+                // The bounded attempts at this checkpoint are spent. The state says so instead of
+                // retrying: silence at the tail is not a valid exhaustion, and neither is a loop.
+                state.supplyRefill[context] = FeedSessionSupplyRefill(
+                    checkpoint: fromOrdinal,
+                    attempts: attempted
+                )
+                return (state, effects)
+            }
+            state.supplyRefill[context] = FeedSessionSupplyRefill(
+                checkpoint: fromOrdinal,
+                attempts: attempted + 1
+            )
+            let supplyOperation = allocate(&state)
+            state.pending[context] = supplyOperation
+            effects.append(makeEffect(
+                .compose(context: context, reason: .replenishment, fromOrdinal: fromOrdinal),
+                operation: supplyOperation,
+                state: state
+            ))
 
         case let .compositionFailed(operation, context, reason):
             guard isCurrent(operation, for: context, in: state) else {
@@ -447,6 +599,11 @@ public enum FeedSessionReducer {
             // A failed refresh keeps the previous edition: the screen never goes blank by construction
             // (ADR-002 D9).
             state.availability = state.visibleEdition == nil ? .degraded : .presenting
+            // A failed replenishment is not the end of the feed: the checkpoint reopens to the next
+            // viewport observation, and the bounded attempts are what stop it from becoming a retry
+            // loop. A failure that is not a replenishment leaves the request slot as it was, so an
+            // ordinary failed refresh does not silently re-request a page.
+            rearmSupplyRefill(&state, context: context)
             _ = reason
 
         case let .intent(intent):
@@ -477,6 +634,42 @@ public enum FeedSessionReducer {
             // Counted, and deliberately nothing else: no swap, no snapshot, no composition.
             state.passiveChangeCount += 1
 
+        case .supplyStated:
+            state.supplyIsStated = true
+            // Compose only when there is nothing to show: a restored page is what the reader asked for and
+            // is not replaced by supply becoming available (contract I-4/I-7). `applied` decides which
+            // composition: a context that has never composed opens its first edition, one that restored a
+            // page with no cards builds a successor.
+            guard state.window.references.isEmpty, state.pending[state.context] == nil else {
+                return (state, [])
+            }
+            state.availability = .composing
+            let supplyOperation = allocate(&state)
+            state.pending[state.context] = supplyOperation
+            effects.append(makeEffect(
+                .compose(
+                    context: state.context,
+                    reason: state.applied[state.context] == nil ? .cold : .refresh,
+                    fromOrdinal: nil
+                ),
+                operation: supplyOperation,
+                state: state
+            ))
+
+        case let .supplyRefillRequested(context, fromOrdinal):
+            // One composition at a time per context: a request while another is running adds nothing, and
+            // the owner's own bookkeeping is what coalesces repeated demands.
+            guard context == state.context, state.pending[context] == nil else {
+                return (state, [])
+            }
+            let refillOperation = allocate(&state)
+            state.pending[context] = refillOperation
+            effects.append(makeEffect(
+                .compose(context: context, reason: .replenishment, fromOrdinal: fromOrdinal),
+                operation: refillOperation,
+                state: state
+            ))
+
         case let .lifecycle(lifecycle):
             state.lifecycle = lifecycle
             switch lifecycle {
@@ -499,7 +692,9 @@ public enum FeedSessionReducer {
             state.materials.removeAll()
             state.pending.removeAll()
             state.pendingPage.removeAll()
+            state.pagingUpFrom = nil
             state.replenishment.removeAll()
+            state.supplyRefill.removeAll()
             effects.append(makeEffect(
                 .closeExposureIntervals(edition: edition, reason: .sessionEnd),
                 operation: allocate(&state),
@@ -539,9 +734,10 @@ public enum FeedSessionReducer {
             if adjustment.materializationChanged {
                 effects.append(contentsOf: snapshotEffects(&state, operation: allocate(&state)))
             }
+            requestPageAbove(&state, after: nil, effects: &effects)
             // A scroll only *schedules* replenishment, and it coalesces: one page request per tail
             // ordinal, so a fling cannot queue a fetch per frame (plan §11, I-20).
-            if shouldReplenish(state), let tail = state.window.tailOrdinal,
+            if state.pagingUpFrom == nil, shouldReplenish(state), let tail = state.window.tailOrdinal,
                state.replenishment[state.context] != tail {
                 state.replenishment[state.context] = tail
                 let operation = allocate(&state)
@@ -633,7 +829,9 @@ public enum FeedSessionReducer {
             state.read = []
             state.pending.removeAll()
             state.pendingPage.removeAll()
+            state.pagingUpFrom = nil
             state.replenishment.removeAll()
+            state.supplyRefill.removeAll()
             state.window = FeedWindow(configuration: state.window.configuration)
             let operation = allocate(&state)
             state.pending[context] = operation
@@ -668,9 +866,91 @@ public enum FeedSessionReducer {
         return state.pending[context] == operation
     }
 
+    /// Reads the cards above the reader that the window released, or never held because the scroll outran it.
+    ///
+    /// - Parameter loaded: where the page that just arrived started. The same page is not asked for twice in a
+    ///   row: an ordinal the log does not hold would otherwise be requested forever.
+    private static func requestPageAbove(
+        _ state: inout FeedSessionState,
+        after loaded: Int?,
+        effects: inout [FeedSessionEffect]
+    ) {
+        guard state.pendingPage[state.context] == nil, let viewport = state.window.viewport else { return }
+        let margin = state.window.configuration.margin
+        let lower = max(state.firstOrdinal, viewport.firstVisibleOrdinal - margin)
+        let upper = viewport.lastVisibleOrdinal + margin
+        let held = state.window.references.first { (lower...max(lower, upper)).contains($0.absoluteOrdinal) }
+        guard lower != loaded, held.map({ $0.absoluteOrdinal > lower }) ?? true else { return }
+        let operation = allocate(&state)
+        state.pendingPage[state.context] = operation
+        state.pagingUpFrom = lower
+        effects.append(makeEffect(
+            .replenish(context: state.context, fromOrdinal: lower), operation: operation, state: state
+        ))
+    }
+
     private static func shouldReplenish(_ state: FeedSessionState) -> Bool {
         guard let viewport = state.window.viewport, let tail = state.window.tailOrdinal else { return false }
         return viewport.lastVisibleOrdinal >= tail - state.replenishmentDistance
+    }
+
+    /// Adds a composition's cards to the window without replacing what the reader is navigating.
+    ///
+    /// This is the replenishment half of the composition path: the edition does not change, so nothing
+    /// is swapped, evicted for a new context or re-anchored. The new references merge in after the
+    /// published tail the window holds — the card ordinals continue in the edition's own space — and a
+    /// card the window already references keeps its material.
+    ///
+    /// A composition that published nothing leaves the window exactly as it was and keeps the
+    /// checkpoint, which is the honest end of the attempts at that checkpoint, not a silent one.
+    private static func appendComposition(
+        _ state: inout FeedSessionState,
+        cards: [PublishedCardRecord],
+        edition: EditionID,
+        operation: FeedSessionOperationID,
+        effects: inout [FeedSessionEffect]
+    ) {
+        guard !cards.isEmpty else {
+            // Nothing was published for this checkpoint. The attempt is already counted when it was
+            // scheduled, so there is nothing to add here; the request slot reopens for the next
+            // viewport observation only while attempts remain.
+            rearmSupplyRefill(&state, context: state.context)
+            return
+        }
+        // Supply moved: the checkpoint is behind the window now, so a later exhaustion starts its own
+        // bounded attempts at the new tail.
+        state.supplyRefill[state.context] = nil
+        state.replenishment[state.context] = nil
+
+        let viewport = state.window.viewport ?? FeedWindow.Viewport(
+            firstVisibleOrdinal: state.window.tailOrdinal ?? 0,
+            lastVisibleOrdinal: state.window.tailOrdinal ?? 0
+        )
+        let materials = cards.map { FeedCardMaterial(record: $0, edition: edition) }
+        let adjustment = state.window.shift(to: viewport, inserting: materials.map(\.reference))
+        retain(&state, materials: materials)
+        if !adjustment.evictedCardIDs.isEmpty {
+            effects.append(makeEffect(
+                .trackEvictions(adjustment.evictedCardIDs),
+                operation: allocate(&state),
+                state: state
+            ))
+        }
+        if adjustment.materializationChanged {
+            effects.append(contentsOf: snapshotEffects(&state, operation: operation))
+        }
+    }
+
+    /// Reopens the exhausted checkpoint to the next viewport observation while the bounded attempts
+    /// allow it. The request slot is what makes a fling at an exhausted end cost one local read
+    /// instead of one per frame, so it is only reopened when there is an attempt left to make.
+    private static func rearmSupplyRefill(_ state: inout FeedSessionState, context: ContextKey) {
+        guard let refill = state.supplyRefill[context] else { return }
+        if refill.attempts < state.maximumSupplyRefillAttempts {
+            state.replenishment[context] = nil
+        } else {
+            state.replenishment[context] = refill.checkpoint - 1
+        }
     }
 
     /// Replaces the window content for a new edition and bounds the materialized cards by the window.
@@ -682,6 +962,11 @@ public enum FeedSessionReducer {
         anchor: FeedWindowAnchor?
     ) {
         let materials = cards.map { FeedCardMaterial(record: $0, edition: edition) }
+        state.firstOrdinal = cards.first?.payload.absoluteOrdinal ?? 0
+        // A page asked for under the content this replaces answers nothing here.
+        state.pendingPage[state.context] = nil
+        state.replenishment[state.context] = nil
+        state.pagingUpFrom = nil
         state.window.materialize(
             materials.map(\.reference),
             viewport: FeedWindow.Viewport(
@@ -764,6 +1049,8 @@ public enum FeedSessionReducer {
         let media: CardPresentation.Media
         if decoded.contains(reference.cardID), let digest = material.mediaDigest {
             media = .local(assetDigest: digest)
+        } else if material.layout == .textOnly {
+            media = .none
         } else {
             media = .placeholder(reason: material.placeholderReason ?? "not materialized")
         }

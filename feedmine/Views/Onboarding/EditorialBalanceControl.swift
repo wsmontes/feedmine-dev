@@ -57,7 +57,7 @@ struct EditorialBalanceControl: View {
                             .background {
                                 if current.wrappedValue == level {
                                     Capsule()
-                                        .fill(accent)
+                                        .fill(CircadianEngine.shared.fill)
                                 }
                             }
                             .foregroundStyle(

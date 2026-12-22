@@ -85,6 +85,40 @@ public struct FeedPlanResolver: Sendable {
         )
     }
 
+    /// The same plan under the clock a stored page was written with, or `nil` when more than the clock moved.
+    ///
+    /// A revision names its clock bucket, and an edition only grows under its own revision. A page reopened a
+    /// few minutes later is still that page, so it goes on under its own clock, as it would have in a session
+    /// left open. The bucket is searched back from the writing, because a session resolves its plan once and
+    /// may write a page long after.
+    public static func plan(
+        _ resolved: ResolvedFeedPlan, continuing revision: EditorialRevision, createdAt: Date
+    ) -> ResolvedFeedPlan? {
+        let policy = resolved.plan.clockPolicy
+        let written = policy.bucket(for: createdAt)
+        let oldest = policy.bucket(for: createdAt.addingTimeInterval(-longestSession))
+        for bucket in stride(from: written, through: oldest, by: -1) {
+            guard !Task.isCancelled else { return nil }
+            let candidate = try? Self.revision(
+                of: resolved.plan,
+                editorialClockBucket: bucket,
+                relevantCatalogDigest: resolved.relevantCatalogDigest,
+                relevantUserStateDigest: resolved.relevantUserStateDigest
+            )
+            guard candidate == revision else { continue }
+            return ResolvedFeedPlan(
+                plan: resolved.plan,
+                editorialRevision: revision,
+                editorialClockBucket: bucket,
+                relevantCatalogDigest: resolved.relevantCatalogDigest,
+                relevantUserStateDigest: resolved.relevantUserStateDigest
+            )
+        }
+        return nil
+    }
+
+    private static let longestSession: TimeInterval = 12 * 3_600
+
     /// The revision of a resolved plan, recomputed from the plan and a set of projections. `nil` when
     /// the resolved plan does not carry a reproducible revision, which only a hand-built
     /// `ResolvedFeedPlan` can produce.

@@ -103,11 +103,11 @@ public actor ImageBroker {
     /// This is intentionally separate from `prepare`: it has no URL and therefore cannot cross the
     /// network boundary. A warm launch calls it before exposing a card whose publication names local
     /// media, so the renderer later hits the decoded cache synchronously from its point of view.
-    public func prewarmLocal(_ identity: MediaAssetIdentity) async -> MaterializedImage {
+    public func prewarmLocal(_ identity: MediaAssetIdentity, targetWidth: Int? = nil) async -> MaterializedImage {
         if let image = await cache.decoded(identity.assetVersionID) {
             return .image(image)
         }
-        if let image = try? await preparation.materializeLocal(identity) {
+        if let image = try? await preparation.materializeLocal(identity, targetWidth: targetWidth) {
             return .image(image)
         }
         return .placeholder(

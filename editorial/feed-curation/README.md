@@ -28,6 +28,14 @@ The derived SQLite catalog contains 77,443 source, placement, and FTS rows.
 It preserves 77,188 `latest_item_at` values and 76,741 site URLs. `PRAGMA
 quick_check` passes.
 
+### Policy exclusions, 2026-12-22 (catalog revision 6)
+
+`policy-exclusions.csv` lists 189 more sources: pornography and sexual services, gambling promotion, hijacked
+domains and spam blogs. `scripts/apply_policy_exclusions.py` removed them from the bundled tree, leaving
+77,254 sources, and `scripts/build_catalog.py` rebuilt the SQLite catalog. Sex education, research, journalism
+about sex work, poker news and sports betting shows were read and kept.
+`scripts/test_apply_policy_exclusions.py` fails if a listed source, or an unmistakable one, comes back.
+
 ## Identity and publication contract
 
 `scripts/catalog_identity.py` is the Python identity implementation. The

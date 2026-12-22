@@ -372,10 +372,16 @@ final class MediaPreparationTests: XCTestCase {
             clock: clock
         )
 
+        let small = try await second.materializeLocal(prepared.descriptor.identity, targetWidth: 2)
+        XCTAssertEqual(small?.pixelWidth, 2, "a published original is decoded at the size it is drawn")
+        await secondCache.discardDecodedCache()
+
         let image = try await second.materializeLocal(prepared.descriptor.identity)
 
-        XCTAssertNotNil(image)
-        XCTAssertEqual(image?.pixelWidth, 3)
+        XCTAssertEqual(
+            image?.pixelWidth, prepared.descriptor.identity.pixelWidth,
+            "with no width asked for, the original the identity names"
+        )
         await expectEqual(secondTransport.callCount, 0)
         await expectNotNil(secondCache.decoded(prepared.descriptor.assetVersionID))
     }

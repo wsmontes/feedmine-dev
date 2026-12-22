@@ -1,0 +1,145 @@
+import FeedDomain
+import FeedRuntime
+import Foundation
+
+/// What a preset narrows the feed to.
+enum PresetSources: Sendable {
+    /// A collection: exactly these, wherever they come from.
+    case members([FeedSource])
+    /// A scoring preset: the sources it puts first.
+    case preferred(by: PresetSelector, profile: CuratedProfileDefinition?)
+}
+
+/// The reader's filters, decided once for Runtime V2.
+///
+/// The plan carries them as text, which moves its editorial revision but constrains nothing by itself.
+/// This type reads them back and answers the two questions the runtime has: which sources are worth
+/// fetching (`scope`) and which admitted items may be published (`admits`). The predicates are the legacy
+/// feed's own, so a filter means the same thing whichever runtime draws the page.
+struct ReaderFilterRule: Hashable, Sendable {
+    /// A language or region filter was asked about before the catalogue that decides it was loaded.
+    struct CatalogueNotLoaded: Error {}
+
+    private let region: String?
+    private let contentType: FeedLoader.ContentType
+    private let languages: Set<String>
+    private let mood: FeedLoader.MoodFilter
+    private let taxonomyURLs: Set<String>
+    /// The preset whose sources are the whole feed. The runtime is handed only those, so an item from any other
+    /// source is one it does not know.
+    private let preset: String?
+
+    init(plan: FeedPlan) {
+        // A bookmark box shows what the reader filed in it, whatever filter the feed behind it is under.
+        let isFeed = plan.subjectSelection == nil
+        region = isFeed && !plan.region.isEmpty ? plan.region : nil
+        contentType = isFeed ? FeedLoader.ContentType(rawValue: plan.contentType) ?? .all : .all
+        languages = isFeed ? Set(plan.languages) : []
+        mood = isFeed ? FeedLoader.MoodFilter(rawValue: plan.mood) ?? .all : .all
+        taxonomyURLs = isFeed ? Set(plan.taxonomyURLs) : []
+        let everything = ["", PresetSelector.everything.cacheKey]
+        preset = isFeed && !everything.contains(plan.presetIdentity) ? plan.presetIdentity : nil
+    }
+
+    /// Whether anything is filtered at all.
+    var isActive: Bool {
+        needsCatalogue || contentType != .all || mood != .all || !taxonomyURLs.isEmpty
+    }
+
+    var isPreset: Bool { preset != nil }
+
+    /// Whether an item can only be decided with its source's catalogue entry.
+    var needsCatalogue: Bool { region != nil || !languages.isEmpty || preset != nil }
+
+    /// Mirrors `FeedStore.applyFilters`. Language detection is the expensive test, so it runs last.
+    func admits(_ candidate: SupplyCandidate, source: FeedSource?) -> Bool {
+        let key = candidate.sourceKey.catalogIdentity
+        if preset != nil, source == nil { return false }
+        if !taxonomyURLs.isEmpty, !taxonomyURLs.contains(key) { return false }
+        if let region {
+            guard let source, source.region == region || source.region.hasPrefix(region + "/") else { return false }
+        }
+
+        let isVideo = source?.isYouTube ?? key.contains("youtube.com/feeds/")
+        let isAudio = candidate.mediaRoles.contains(.audio)
+        let isForum = key.contains("reddit.com/r/")
+        switch contentType {
+        case .all: break
+        case .text: guard !isVideo, !isAudio, !isForum else { return false }
+        case .video: guard isVideo else { return false }
+        case .audio: guard isAudio else { return false }
+        case .forum: guard isForum else { return false }
+        }
+
+        let headline = candidate.headline ?? ""
+        guard mood.matches(headline) else { return false }
+        guard !languages.isEmpty else { return true }
+        return FeedStore.languageFilterMatchesNormalized(
+            itemLanguage: FeedStore.resolvedLanguage(
+                title: headline,
+                excerpt: String(candidate.filterText.dropFirst(headline.count)),
+                explicitLanguage: source?.language
+            ),
+            selectedLanguages: languages,
+            deviceLanguage: nil
+        )
+    }
+
+    /// The sources worth fetching for a plan, in catalogue order.
+    ///
+    /// Same universe as the legacy coverage pass: choosing a topic or a content type queries the whole
+    /// catalogue past category and region switches, but never past a source the reader turned off by hand.
+    /// Runs off the main actor, because it reads every source.
+    @MainActor
+    static func scope(
+        for plan: FeedPlan, registry: SourceRegistry, preset: PresetSources? = nil
+    ) async -> [FeedSource] {
+        let rule = ReaderFilterRule(plan: plan)
+        guard rule.preset != nil, let preset else { return await scope(of: rule, registry: registry) }
+        switch preset {
+        case .members(let members):
+            return members.filter { source in
+                (rule.taxonomyURLs.isEmpty || rule.taxonomyURLs.contains(source.id)) && rule.fetches(source)
+            }
+        case .preferred(let selector, let profile):
+            let scoped = await scope(of: rule, registry: registry)
+            let candidates = registry.enabledSources
+            return await Task.detached(priority: .userInitiated) {
+                PresetScorer.preferred(scoped, of: candidates, by: selector, profile: profile)
+            }.value
+        }
+    }
+
+    private func fetches(_ source: FeedSource) -> Bool {
+        FeedStore.coverageSourceMatches(
+            source, typeRawValue: contentType.rawValue, languages: languages, region: region
+        )
+    }
+
+    @MainActor
+    private static func scope(of rule: ReaderFilterRule, registry: SourceRegistry) async -> [FeedSource] {
+        guard rule.isActive else { return registry.enabledSources }
+        let queriesWholeCatalogue = rule.contentType != .all || !rule.taxonomyURLs.isEmpty
+        let sources: [FeedSource]
+        let keys: [String]?
+        if queriesWholeCatalogue {
+            let inputs = registry.eligibilityInputs()
+            sources = inputs.sources
+            keys = inputs.normalizedURLs
+        } else {
+            sources = registry.enabledSources
+            keys = nil
+        }
+        let optedOut = registry.lookupSnapshot().explicitlyDisabledURLs
+        return await Task.detached(priority: .userInitiated) {
+            sources.enumerated().compactMap { index, source in
+                if let keys {
+                    guard !optedOut.contains(keys[index]),
+                          rule.taxonomyURLs.isEmpty || rule.taxonomyURLs.contains(keys[index])
+                    else { return nil }
+                }
+                return rule.fetches(source) ? source : nil
+            }
+        }.value
+    }
+}

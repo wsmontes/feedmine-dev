@@ -199,6 +199,9 @@ public struct PublishedMediaSet: Hashable, Sendable {
         return all
     }
 
+    /// The image the card shows: its primary, or else the poster or thumbnail published in its place.
+    public var shown: PublishedMediaRef? { primary ?? alternates.first?.media }
+
     /// Whether the card needs media bytes at all: text-only cards render with zero network.
     public var requiresMediaBytes: Bool { primary != nil }
 }

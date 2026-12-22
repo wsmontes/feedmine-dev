@@ -117,9 +117,15 @@ final class EditorialSequencerTests: SelectionTestCase {
         )
     }
 
-    private func occurrence(_ objectKey: String, edition: Int64, ordinal: Int = 0) throws -> PublishedOccurrence {
+    private func occurrence(
+        _ objectKey: String,
+        edition: Int64,
+        ordinal: Int = 0,
+        revision: Int64 = 2
+    ) throws -> PublishedOccurrence {
         PublishedOccurrence(
             stableKey: stableKey(objectKey),
+            originRevisionID: try OriginRevisionID(revision),
             editionID: try EditionID(edition),
             ordinal: ordinal,
             publishedAt: SelectionInstant.offset(Double(edition))
@@ -189,6 +195,15 @@ final class EditorialSequencerTests: SelectionTestCase {
         let repeatCard = try XCTUnwrap(allowed.cards.first { $0.choice.stableKey == stableKey("repeat-1") })
         XCTAssertTrue(repeatCard.isRepeatOccurrence)
         XCTAssertEqual(repeatCard.previousOccurrenceEdition, try EditionID(1))
+
+        // The rule needs a *distinct* occurrence and not only a free counter: the window already holds
+        // this exact revision, so publishing it again would be the same card twice.
+        let sameRevision = PublishedHistory(occurrences: [
+            try occurrence("repeat-1", edition: 1, revision: 1),
+        ])
+        let deduplicated = sequencer.sequence(draft: try draft(choices), plan: plan, history: sameRevision)
+        XCTAssertEqual(objectKeys(deduplicated), ["other-1"])
+        XCTAssertEqual(deduplicated.counts.repetitionsSuppressed, 1)
 
         // Two occurrences in the window reach the limit of 2: the counter suppresses the item.
         let atLimit = PublishedHistory(occurrences: [

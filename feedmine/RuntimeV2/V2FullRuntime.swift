@@ -245,6 +245,106 @@ enum RuntimeCardUserActionError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// The plan a live session composes under, replaceable while the session runs.
+///
+/// The session's plan source is a closure taken once at composition, and the reader's editorial inputs —
+/// region, content type, languages, mood, taxonomy filters — change while the screen is open. Holding the
+/// plan in a box is the smallest thing that lets the closure answer with the *current* plan without
+/// giving the session a mutable object of its own. The lock is the same technique `ConnectorRegistry`
+/// uses for the same reason.
+private final class SessionPlan: Sendable {
+    private let lock = NSLock()
+    nonisolated(unsafe) private var plan: FeedCompositionPlan?
+
+    init(_ plan: FeedCompositionPlan? = nil) {
+        self.plan = plan
+    }
+
+    func store(_ plan: FeedCompositionPlan) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.plan = plan
+    }
+
+    func current() -> FeedCompositionPlan? {
+        lock.lock()
+        defer { lock.unlock() }
+        return plan
+    }
+}
+
+/// The supply offer the runway reads for one edition: how much canonical supply exists, how much of it
+/// this edition has published, and how much is left for a refill to consume.
+///
+/// Two counts and a subtraction. The runway's own rule is that the offer is read once per *relevant
+/// change* and never per viewport update; this answers inside that rule. `mediaPrepared` is deliberately
+/// unobserved: the app has no cheap count for prepared bytes, and a stock nobody measured is not a stock.
+struct RuntimeSupplyOffer: RunwaySupplyObserving {
+    let database: RuntimeDatabase
+    let repository: PublicationRepository
+
+    func observeSupply(_ request: RunwaySupplyRequest) async -> RunwaySupplyObservation {
+        let supply = SelectionSupplyRepository()
+        let canonical = (try? supply.totalSupplyRows(in: database)) ?? 0
+        let published = ((try? repository.edition(request.editionID)) ?? nil)
+            .map { $0.tail.absoluteOrdinal + 1 } ?? 0
+        let generation = (try? supply.supplyGeneration(in: database)) ?? 0
+        return RunwaySupplyObservation(
+            canonical: RunwayStockAmount(count: canonical, bytes: nil),
+            sequenceable: RunwayStockAmount(count: max(0, canonical - published), bytes: nil),
+            mediaPrepared: .unobserved,
+            published: RunwayStockAmount(count: published, bytes: nil),
+            supplyGeneration: generation,
+            examinedRows: 2
+        )
+    }
+}
+
+/// The session a runway's refills run through, set the moment the session exists.
+///
+/// The composition order is forced: the session takes the pressure owner, and the owner takes the refill
+/// port, so one of the two has to be a box. The box holds the session weakly — the runway and the session
+/// therefore do not keep each other alive — and a refill asked for before the session exists is answered
+/// as cancelled rather than crashing.
+/// The catalogue entries the reader's filters are decided against. `nil` until the catalogue is watched.
+private final class SourceFacts: Sendable {
+    private let lock = NSLock()
+    nonisolated(unsafe) private var sources: [String: FeedSource]?
+
+    func store(_ sources: [String: FeedSource]) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.sources = sources
+    }
+
+    func current() -> [String: FeedSource]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return sources
+    }
+}
+
+private actor SessionRefillPort: RunwayRefilling {
+    private weak var session: FeedSession?
+
+    func store(_ session: FeedSession) {
+        self.session = session
+    }
+
+    func refill(_ request: RunwayRefillRequest) async -> RunwayRefillOutcome {
+        guard let session else {
+            return RunwayRefillOutcome(
+                producedItems: 0,
+                producedBytes: 0,
+                consumedSequenceable: 0,
+                nextOrdinal: request.fromOrdinal,
+                stop: .cancelled
+            )
+        }
+        return await session.refill(request)
+    }
+}
+
 /// How a `v2Full` launch's feed is run: the acquisition owner, the session, and the snapshot stream.
 ///
 /// The pieces are composed here rather than in `RuntimeCompositionRoot` because two of them need the
@@ -260,6 +360,7 @@ final class V2FullRuntime {
     let repository: PublicationRepository
     let coordinator: PublicationCoordinator
     let media: V2MediaPipeline
+    private let candidates: MediaCandidateRepository
 
     private let checkpoints: SessionCheckpointStore
     private let facts: ExposureFactStore
@@ -268,6 +369,21 @@ final class V2FullRuntime {
 
     private var session: FeedSession?
     private var snapshotTask: Task<Void, Never>?
+    /// The last snapshot the screen was handed, which trails the session's own by the reading of its images.
+    private var delivered: FeedPresentationSnapshot?
+    /// The supply-pressure owner of the live session, held for the session's lifetime (the session's port
+    /// captures it weakly, so this is the strong reference).
+    private var runway: RunwayController?
+    /// The plan the live session composes under. Replaced when the reader's editorial inputs change.
+    private var plan = SessionPlan()
+    private let sourceFacts = SourceFacts()
+    /// Set when the reader changed the plan and no page under it has been composed yet.
+    private var owesPageForPlan = false
+    /// The last change wins, whichever finishes first.
+    private var planChanges = 0
+    /// The per-edition randomness the session composes with. It is not an identity (ADR-002 D3), and it
+    /// stays fixed for one session so the same inputs keep ranking the same way within it.
+    private var seed = Data()
     private(set) var sessionStamp: SessionStamp
     private(set) var contextKey: ContextKey?
     private(set) var report = V2AcquisitionReport()
@@ -288,6 +404,7 @@ final class V2FullRuntime {
         self.facts = ExposureFactStore(database: database)
         let repository = PublicationRepository(database: database)
         self.repository = repository
+        self.candidates = MediaCandidateRepository(database: database)
         let media = V2MediaPipeline(
             database: database,
             transport: transport,
@@ -305,43 +422,62 @@ final class V2FullRuntime {
 
     /// Opens the session for one screen and hands every snapshot to `onSnapshot`, on the main actor.
     ///
+    /// The session is opened *without* the source catalogue, and that order is the point: `start` reads
+    /// the checkpoint and the stored edition and publishes the reader's own local page, which needs no
+    /// catalogue, no selection and no network (ADR-002 D8, contract I-4). The catalogue — the slow part of
+    /// bootstrap — arrives later, through `watch(descriptors:)`.
+    ///
     /// - Parameters:
-    ///   - descriptors: the sources this launch will acquire from, already bounded by the caller. They
-    ///     are watched before the session starts, because the first composition acquires.
+    ///   - surface: the plan and context this screen composes under, from the app's own selectors.
+    ///   - renderEnvironment: the size class, type size, locale and scale the session materializes for.
     ///   - userActions: the app's durable user-state port. It is the caller's to compose because it needs
     ///     the legacy store — `user.sqlite` and the content database a bookmark has to be readable in —
     ///     which exists only once the loader does (`MainFeedRuntime.startSession`). The runtime does not
     ///     invent a subject of its own: a card id would be a bookmark legacy and a rebuild both lose.
-    ///   - onWatched: the owner's watch report, stated the moment it exists. It is the loading surface's
-    ///     own source (`MainFeedLoadingStatement`), and this is the only moment the report is written:
-    ///     a reader that took it after `start` returned would read it after the first publication, when
-    ///     the loading surface is already gone.
+    ///   - onSnapshot: one callback per published snapshot, with the visuals already resolved locally.
     func start(
         plan surface: FeedSurfaceContext,
-        descriptors: [V2AcquisitionSourceDescriptor],
         renderEnvironment: RenderEnvironmentRevision,
         userActions: any FeedSessionUserActions,
-        onWatched: @MainActor (V2AcquisitionReport) -> Void,
         onSnapshot: @escaping @MainActor (
             FeedPresentationSnapshot,
-            [PublicationCardID: RenderImage]
+            SnapshotMedia
         ) -> Void
     ) async {
-        report = await acquisition.watch(descriptors)
-        onWatched(report)
         contextKey = surface.contextKey
 
-        let compositionPlan = FeedCompositionPlan(
+        seed = Self.seed()
+        plan = SessionPlan(FeedCompositionPlan(
             plan: surface.plan,
             // The plan declares no source selection: the enabled set is enforced by what this launch
             // acquires, not by the query. The projections' user-state half is empty because no
             // production read turns `user.sqlite` subjects into canonical stable keys yet — the gap is
             // named in the owner-swap report and belongs to the card-identity slice (rollout §7).
             projections: .empty,
-            seed: Self.seed()
-        )
+            seed: seed
+        ))
         let contextKey = surface.contextKey
-        let plans = FeedPlanSource { context in context == contextKey ? compositionPlan : nil }
+        // The closure answers with the *current* plan, so replacing it (`planReplaced`) is what makes a
+        // filter change reach the live session (contract P0.4): the composer reads the plan source once
+        // per composition, which is exactly when a change should be seen.
+        let box = plan
+        let plans = FeedPlanSource { context in context == contextKey ? box.current() : nil }
+        // The supply-pressure owner. It decides *when* supply is produced (pressure, hysteresis, bounded
+        // attempts) and asks the session for one bounded refill; the session states where the reader is
+        // and performs that refill through its single composition path (§6's "one owner per
+        // responsibility"). It is built before the session because the session takes it, and the refill
+        // port is the box that closes the loop once the session exists.
+        let refillPort = SessionRefillPort()
+        let runway = RunwayController(
+            policy: .baseline,
+            clock: editorialClock,
+            supply: RuntimeSupplyOffer(database: database, repository: repository),
+            refilling: refillPort,
+            // The launch's one governor: the same object the media pipeline gates on, so a pressure
+            // warning sheds one budget rather than two.
+            governor: media.governor
+        )
+        self.runway = runway
         let composer = RuntimeFeedSessionComposer(
             database: database,
             repository: repository,
@@ -349,11 +485,24 @@ final class V2FullRuntime {
             coordinator: coordinator,
             acquisition: acquisition,
             media: media.preparer,
+            eligibility: FeedEligibilitySource { [sourceFacts] plan in
+                let rule = ReaderFilterRule(plan: plan.plan)
+                guard rule.isActive else { return nil }
+                let sources = sourceFacts.current()
+                if rule.needsCatalogue, sources == nil { throw ReaderFilterRule.CatalogueNotLoaded() }
+                return { rule.admits($0, source: sources?[$0.sourceKey.catalogIdentity]) }
+            },
+            // A video's own record does not say it is one: the feed it came from does.
+            kind: { candidate in
+                if candidate.sourceKey.catalogIdentity.contains("youtube.com/feeds/") { return "video" }
+                return candidate.mediaRoles.contains(.audio) ? "audio" : "text"
+            },
             // One line per composition, always. A publication path that logs nothing is a path nobody
             // can diagnose: a successor loop at seventeen editions a second produced a log with no
             // repeated line at all.
             observe: { event in
                 Log.feed.info("runtime-v2 \(event.diagnostic)")
+                Task { @MainActor in FeedHealth.shared.composed(cards: event.publishedCards) }
             }
         )
         // A session of its own needs a stamp of its own. `FeedScreenStore.apply` accepts a snapshot by
@@ -373,7 +522,10 @@ final class V2FullRuntime {
                 context: surface.contextKey,
                 historyScope: surface.plan.historyPolicy.scope,
                 historyPolicy: surface.plan.historyPolicy,
-                renderEnvironment: renderEnvironment
+                renderEnvironment: renderEnvironment,
+                // The catalogue arrives later (`watch`): until it does, a session with nothing stored
+                // waits instead of publishing an empty edition (contract P0.3).
+                supplyIsStated: false
             ),
             repository: repository,
             checkpoints: checkpoints,
@@ -381,19 +533,145 @@ final class V2FullRuntime {
             composer: composer,
             userActions: userActions,
             clock: monotonicClock,
-            editorialClock: editorialClock
+            editorialClock: editorialClock,
+            supplyPressure: FeedSessionSupplyPressure(
+                activate: { [weak runway] edition, context, next in
+                    guard let runway else { return }
+                    _ = await runway.activate(edition: edition, context: context, nextOrdinal: next)
+                },
+                observeViewport: { [weak runway] observation in
+                    guard let runway else { return }
+                    let status = await runway.observeViewport(observation)
+                    // Who decided not to ask for more, and why: a feed that stops has no other witness.
+                    Log.feed.info(
+                        "runtime-v2 runway last=\(observation.lastVisibleOrdinal) of=\(observation.materializedTailOrdinal) decision=\(String(describing: status.decision)) tail=\(String(describing: status.tail)) inFlight=\(status.counters.refillsInFlight) failed=\(status.counters.failedRefills)"
+                    )
+                },
+                noteRelevantChange: { [weak runway] change in
+                    guard let runway else { return }
+                    _ = await runway.noteRelevantChange(change)
+                },
+                cancel: { [weak runway] in
+                    guard let runway else { return }
+                    await runway.cancelRefills()
+                }
+            ),
+            resumesAfterSeen: surface.plan.subjectSelection == nil && surface.plan.historyPolicy.applySeen
         )
         self.session = session
+        await refillPort.store(session)
         startConsuming(session, onSnapshot: onSnapshot)
         await session.start()
         startupReport = await session.currentStartupReport()
+        await continueStoredPage(under: surface.plan)
     }
+
+    /// Lets the page the session restored go on. Only the clock moved: it keeps its own. More than that
+    /// moved, as a filter: the page is of another view, and one under this plan is owed.
+    private func continueStoredPage(under resolved: ResolvedFeedPlan) async {
+        guard let stored = try? repository.activeEdition(for: resolved.context),
+              stored.editorialRevision != resolved.editorialRevision
+        else { return }
+        let continued = await Self.plan(resolved, continuing: stored)
+        // A filter that arrived meanwhile has been answered by `planReplaced`.
+        guard plan.current()?.plan == resolved else { return }
+        if let continued {
+            plan.store(FeedCompositionPlan(plan: continued, projections: .empty, seed: seed))
+        } else if resolved.subjectSelection == nil {
+            owesPageForPlan = true
+        }
+    }
+
+    private nonisolated static func plan(
+        _ resolved: ResolvedFeedPlan, continuing stored: EditionSnapshot
+    ) async -> ResolvedFeedPlan? {
+        await Task.detached(priority: .userInitiated) {
+            FeedPlanResolver.plan(resolved, continuing: stored.editorialRevision, createdAt: stored.createdAt)
+        }.value
+    }
+
+    /// Registers the sources this launch acquires from, once the catalogue exists.
+    ///
+    /// The watch is separate from `start` because the catalogue is the slow part of bootstrap and the
+    /// reader's stored page must not wait for it (contract I-4, P0.3). What the watch adds is supply: a
+    /// session that restored a local edition keeps it, and one that had nothing to show asks for a
+    /// composition now that there is something to compose from.
+    ///
+    /// - Parameter onWatched: the owner's watch report, stated the moment it exists. It is the loading
+    ///   surface's own source (`MainFeedLoadingStatement`), and this is the moment it is written: a
+    ///   reader that took it later would read it after the first publication, when the loading surface is
+    ///   already gone.
+    func watch(
+        descriptors: [V2AcquisitionSourceDescriptor],
+        sources: [String: FeedSource] = [:],
+        onWatched: @MainActor (V2AcquisitionReport) -> Void
+    ) async {
+        sourceFacts.store(sources)
+        report = await acquisition.watch(descriptors)
+        onWatched(report)
+        guard let session else { return }
+        // The catalogue exists now, so the session that was opened without one can compose. A session
+        // that restored a page composes nothing here: supply becoming available is not a reason to
+        // replace what the reader is reading (contract I-4/I-7).
+        let owed = owesPageForPlan ? plan.current()?.plan.editorialRevision : nil
+        // Cleared first: a filter that arrives while this one composes owes a page of its own.
+        owesPageForPlan = false
+        await session.supplyStated(owing: owed)
+        await settleOnCurrentPlan()
+    }
+
+    /// The reader came back to the app, or the network did: a feed that had ended or given up is asked again.
+    func readerReturned() async {
+        guard let session, sourceFacts.current() != nil else { return }
+        await acquisition.startNewLap()
+        await session.supplyStated()
+    }
+
+    /// Leaving closes what the reader was looking at and writes it down, so it does not come back as new.
+    func lifecycleChanged(_ lifecycle: FeedSessionLifecycle) async {
+        await session?.lifecycleChanged(lifecycle)
+        if lifecycle == .background { await releaseStorage() }
+    }
+
+    /// Gives back what the reader left behind, once in a while and when nobody is looking (ADR-004 D8).
+    ///
+    /// No limit is declared for editions: purging one deletes its cards, and those are what keep a story
+    /// already seen from coming back.
+    private func releaseStorage() async {
+        let retention = RetentionCoordinator(
+            database: database,
+            media: media.retention,
+            roots: ReadingRetentionRootProvider(),
+            clock: editorialClock
+        )
+        do {
+            if let last = try retention.lastRun(),
+               editorialClock.now.timeIntervalSince(last.finishedAt) < Self.storageReleaseInterval { return }
+            let policies = RetentionPolicyStore(database: database)
+            try policies.declare(RetentionPolicy(
+                retentionClass: .publishedAssetBytes, maxBytes: Int64(V2MediaPipeline.diskBudgetBytes)
+            ))
+            try policies.declare(RetentionPolicy(
+                retentionClass: .connectorEvidence, maxAgeSeconds: Self.evidenceAgeSeconds
+            ))
+            let images = try await retention.run().result(for: .publishedAssetBytes)
+            Log.feed.info(
+                "runtime-v2 storage released images=\(images?.collected ?? 0) bytes=\(images?.freedBytes ?? 0) kept=\(images?.protected ?? 0)"
+            )
+        } catch {
+            Log.feed.error("runtime-v2 storage-not-released error=\(String(describing: error))")
+        }
+    }
+
+    private static let storageReleaseInterval: TimeInterval = 6 * 60 * 60
+    /// The window the legacy store already keeps its content for.
+    private static let evidenceAgeSeconds: Int64 = 30 * 24 * 60 * 60
 
     private func startConsuming(
         _ session: FeedSession,
         onSnapshot: @escaping @MainActor (
             FeedPresentationSnapshot,
-            [PublicationCardID: RenderImage]
+            SnapshotMedia
         ) -> Void
     ) {
         snapshotTask?.cancel()
@@ -403,11 +681,35 @@ final class V2FullRuntime {
                 Log.feed.info(
                     "runtime-v2 v2Full snapshot edition=\(snapshot.editionID?.description ?? "none") cards=\(snapshot.cards.count) sequence=\(snapshot.sequence) context=\(snapshot.contextKey)"
                 )
-                let localMedia = await self.prewarmMedia(for: snapshot)
+                let media = await self.media(for: snapshot)
                 guard !Task.isCancelled else { return }
-                onSnapshot(snapshot, localMedia)
+                onSnapshot(snapshot, media)
+                self.delivered = snapshot
             }
         }
+    }
+
+    /// Returns when the screen has the page the session holds, or when nothing is left to hand it over.
+    private func waitForDelivery() async {
+        guard let latest = await session?.currentSnapshot() else { return }
+        while !Task.isCancelled, let snapshotTask, !snapshotTask.isCancelled {
+            if let delivered, delivered.sessionStamp == latest.sessionStamp,
+               delivered.sequence >= latest.sequence { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func media(for snapshot: FeedPresentationSnapshot) async -> SnapshotMedia {
+        let cards = snapshot.cards.map(\.id)
+        let candidates = self.candidates
+        let database = self.database
+        async let audio = Task.detached(priority: .userInitiated) {
+            (try? candidates.audioAddresses(for: cards)) ?? [:]
+        }.value
+        async let sources = Task.detached(priority: .userInitiated) {
+            (try? LegacyMappingStore().sourceURLs(for: cards, in: database)) ?? [:]
+        }.value
+        return await SnapshotMedia(images: prewarmMedia(for: snapshot), audio: audio, sources: sources)
     }
 
     /// Resolves the snapshot's published visuals before SwiftUI sees the page.
@@ -444,12 +746,92 @@ final class V2FullRuntime {
         }
     }
 
+    /// Replaces the plan the live session composes under, and asks it to compose.
+    ///
+    /// This is how an editorial change reaches the running session (contract P0.4, I-7): the reader's
+    /// filters are editorial *inputs* of one context, not a new context, so the session keeps its
+    /// history, its window and its reading position and composes a successor edition under the new
+    /// revision. The page the reader is on stays visible until the successor is usable, and the edition
+    /// it came from stays in the log for retention to keep or reclaim — returning to the previous
+    /// filters is a new composition under the revision that edition was published under, not a rebuild
+    /// of the reader's position.
+    ///
+    /// A context that is not this session's is refused by doing nothing: a different preset or bookmark
+    /// box is a *context switch*, which `MainFeedRuntime` performs by starting the session it belongs to.
+    func planReplaced(
+        _ plan: ResolvedFeedPlan,
+        descriptors: [V2AcquisitionSourceDescriptor]? = nil,
+        sources: [String: FeedSource]? = nil
+    ) async {
+        await replacePlan(plan, descriptors: descriptors, sources: sources)
+        // The same filters can be stated twice, and the second statement finds the plan already replaced.
+        // Neither is over before the page: a composition already running ends first, the owed one follows.
+        await session?.waitForOwedPage()
+        await waitForDelivery()
+    }
+
+    private func replacePlan(
+        _ plan: ResolvedFeedPlan,
+        descriptors: [V2AcquisitionSourceDescriptor]?,
+        sources: [String: FeedSource]?
+    ) async {
+        guard plan.context == contextKey else { return }
+        // A change that resolves the same revision is not a change: the reader's inputs may have moved
+        // through a value and back (a preset round trip), and composing for that would replace the page
+        // they are on to publish the same view again.
+        guard plan.editorialRevision != self.plan.current()?.plan.editorialRevision else { return }
+        // Filters restored late, or changed and changed back, may be the ones the stored page was written under.
+        planChanges += 1
+        let change = planChanges
+        var plan = plan
+        if let stored = try? repository.activeEdition(for: plan.context),
+           stored.editorialRevision != plan.editorialRevision,
+           let continued = await Self.plan(plan, continuing: stored) {
+            plan = continued
+        }
+        guard change == planChanges else { return }
+        self.plan.store(FeedCompositionPlan(
+            plan: plan,
+            projections: .empty,
+            seed: seed
+        ))
+        owesPageForPlan = true
+        if let sources { sourceFacts.store(sources) }
+        if let descriptors { report = await acquisition.watch(descriptors) }
+        await settleOnCurrentPlan()
+    }
+
+    /// Asks the session for a page under the plan the reader last chose.
+    ///
+    /// Before the catalogue is watched there is nothing to compose from, so the page stays owed and `watch`
+    /// pays it.
+    private func settleOnCurrentPlan() async {
+        guard owesPageForPlan, sourceFacts.current() != nil, let session,
+              let revision = plan.current()?.plan.editorialRevision
+        else { return }
+        // Cleared first: a filter that arrives while this one composes owes a page of its own.
+        owesPageForPlan = false
+        await session.planReplaced(with: revision)
+    }
+
+    /// The plan the live session composes under, for diagnostics and for a caller that has to state it.
+    func currentPlan() -> ResolvedFeedPlan? { plan.current()?.plan }
+
     /// One refresh: the session composes a successor edition, which acquires again through the plan's
     /// own step (ADR-001 D9).
     func refresh() async {
         guard let session else { return }
         await session.send(.refresh)
         await session.drainPendingWork()
+    }
+
+    /// Forgets what the reader saw and opened, at their request. The page on screen stays as it is.
+    func clearHistory() async {
+        do {
+            try facts.clearHistory()
+        } catch {
+            Log.feed.error("runtime-v2 history-not-cleared error=\(String(describing: error))")
+        }
     }
 
     /// One durable bookmark intention on a runtime card, performed by the session (plan §5.2).
@@ -538,11 +920,58 @@ final class V2FullRuntime {
     }
 
     /// Closes the session: intervals flush, tasks are cancelled and pins are released (plan §11).
+    ///
+    /// The supply-pressure owner is cancelled *before* the session ends: its refills run through the
+    /// session, so a refill still in flight must be stopped while there is still a session to stop it.
     func teardown() async {
         snapshotTask?.cancel()
         snapshotTask = nil
+        await runway?.cancelRefills()
+        runway = nil
         await session?.teardown()
         session = nil
+    }
+
+    /// What the supply-pressure owner decided last, for diagnostics and for the product gate that proves
+    /// the runway — not a heuristic — is what produces future supply.
+    func runwayStatus() async -> RunwayStatus? {
+        await runway?.currentStatus()
+    }
+
+    /// One bounded background demand, served by this launch's acquisition owner (contract I-9, P1.1).
+    ///
+    /// The demand's budget is the scheduler's (it is derived from the device conditions and the remaining
+    /// BGTask window); what it spends is one `backgroundMaintenance` episode of the *same* coordinator,
+    /// and what it fetches is admitted by the same engine the foreground feed reads from. No second
+    /// engine, no special background fetch path.
+    ///
+    /// The report is stated in the scheduler's own terms, so the two owners are comparable: endpoints it
+    /// led, endpoints it committed, endpoints that failed, items committed, and whether it was cancelled.
+    /// `shared` stays zero — this owner coalesces its own work (one refill per target in the coordinator),
+    /// but it holds no cross-demand ledger to report a shared claim from.
+    func runBackgroundMaintenance(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport {
+        var report = BackgroundRefreshDemandReport()
+        guard demand.isAllowed else { return report }
+        let seconds = Double(demand.deadline.components.seconds)
+            + Double(demand.deadline.components.attoseconds) / 1e18
+        guard let summary = await acquisition.runBackgroundMaintenance(
+            items: demand.sourceLimit,
+            deadline: Date().addingTimeInterval(seconds),
+            at: Date()
+        ) else { return report }
+        report.led = summary.targets
+        report.attempted = summary.targets
+        report.servedFresh = summary.duplicateBatches
+        report.committed = summary.admittedBatches
+        report.failed = summary.refusedBatches
+        report.newItems = summary.admittedObservations
+        report.cancelled = summary.stop == .cancelled
+        return report
+    }
+
+    /// Lines for the diagnostics surface, in the same terms the launch's counters are read in.
+    func backgroundMaintenanceCounters() async -> V2AcquisitionCounters {
+        await acquisition.currentCounters()
     }
 
     /// Per-edition randomness for the plan's exploration weight. A collision-free value is what the

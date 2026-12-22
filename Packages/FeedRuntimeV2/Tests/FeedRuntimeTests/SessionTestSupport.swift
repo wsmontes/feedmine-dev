@@ -192,6 +192,47 @@ enum SessionFixture {
     }
 }
 
+/// Records the supply positions a session states, and answers the decision the test wants.
+final class SpySupplyPressure: Sendable {
+    struct Log: Sendable {
+        var observations: [RunwayViewportObservation] = []
+        var activations: [(edition: EditionID, context: ContextKey, nextOrdinal: Int)] = []
+        var changes: [RunwayRelevantChange] = []
+        var cancels = 0
+    }
+
+    private let log = OSAllocatedUnfairLock(initialState: Log())
+    init() {}
+
+    var port: FeedSessionSupplyPressure {
+        FeedSessionSupplyPressure(
+            activate: { [self] edition, context, next in
+                record { $0.activations.append((edition, context, next)) }
+            },
+            observeViewport: { [self] observation in
+                record { $0.observations.append(observation) }
+            },
+            noteRelevantChange: { [self] change in
+                record { $0.changes.append(change) }
+            },
+            cancel: { [self] in
+                record { $0.cancels += 1 }
+            }
+        )
+    }
+
+    private func record(_ body: @Sendable (inout Log) -> Void) {
+        log.withLock { body(&$0) }
+    }
+
+    var observations: [RunwayViewportObservation] { log.withLock { $0.observations } }
+    var activations: [(edition: EditionID, context: ContextKey, nextOrdinal: Int)] {
+        log.withLock { $0.activations }
+    }
+    var changes: [RunwayRelevantChange] { log.withLock { $0.changes } }
+    var cancels: Int { log.withLock { $0.cancels } }
+}
+
 /// Records the composition path. Every call is part of the proof that a warm restore does not select.
 final class SpySessionComposer: FeedSessionComposer, Sendable {
     struct Log: Sendable {

@@ -73,6 +73,14 @@ enum PresetSelector: Codable, Sendable, Hashable {
         }
     }
 
+    /// `displayName` as the reader sees it: the app's own names translated, the reader's left alone.
+    var shownName: String {
+        switch self {
+        case .everything, .lastClicked, .editorial:   return displayName.shown
+        case .collection, .smartFeed, .curatedFeed:   return displayName
+        }
+    }
+
     /// Stable identity for cache keying. Deliberately not `displayName`: names are
     /// user- and locale-dependent, so a renamed collection would silently orphan
     /// its cached page. Ranking information is excluded too — the cached page holds

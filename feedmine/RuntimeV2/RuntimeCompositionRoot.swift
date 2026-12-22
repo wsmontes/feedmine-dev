@@ -87,7 +87,8 @@ final class RuntimeCompositionRoot: @unchecked Sendable {
             let acquisition = V2Acquisition(
                 database: database,
                 transport: transport,
-                clock: clock
+                clock: clock,
+                ordersNewcomers: V2Acquisition.newcomers
             )
             let assetRoot = directory.appendingPathComponent("Assets", isDirectory: true)
             return RuntimeCompositionRoot(

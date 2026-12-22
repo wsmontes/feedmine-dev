@@ -212,6 +212,7 @@ public actor RunwayController {
     private struct PendingRefill {
         let request: RunwayRefillRequest
         let startedAt: Date
+        let supplyGeneration: UInt64
     }
 
     private struct Attempts {
@@ -238,6 +239,12 @@ public actor RunwayController {
     private var attempts: [EditionID: Attempts] = [:]
     private var tails: [EditionID: RunwayTailState] = [:]
 
+    /// Where the reader was last seen. One who waits at the end sends nothing new, so a refill that found
+    /// nothing is asked again from here, after a pause, while the tail is still open.
+    private var lastObservation: RunwayViewportObservation?
+    private var askingAgain: Task<Void, Never>?
+    private let waitBeforeAskingAgain: Duration
+
     private var lastDecision: RunwayDecision = .idle
     private var expensiveRecomputations = 0
     private var rowsExamined = 0
@@ -252,12 +259,14 @@ public actor RunwayController {
         clock: any EditorialClock,
         supply: any RunwaySupplyObserving,
         refilling: any RunwayRefilling,
-        governor: ResourceGovernor
+        governor: ResourceGovernor,
+        waitBeforeAskingAgain: Duration = .seconds(1)
     ) {
         self.clock = clock
         self.supply = supply
         self.refilling = refilling
         self.governor = governor
+        self.waitBeforeAskingAgain = waitBeforeAskingAgain
         self.estimator = RunwayEstimator(policy: policy)
     }
 
@@ -299,6 +308,7 @@ public actor RunwayController {
                 estimator.apply(cached)
             }
         }
+        lastObservation = observation
         let estimate = estimator.observe(observation)
         lastDecision = await scheduleRefill(observation, estimate: estimate)
         return status()
@@ -370,6 +380,7 @@ public actor RunwayController {
     /// Stops the runway's work: teardown, or a context the screen left for good. The refills record
     /// their own cancellation first, exactly as under a memory warning.
     public func cancelRefills() async {
+        askingAgain?.cancel()
         let tasks = demandTasks
         for task in tasks.values { task.cancel() }
         for task in tasks.values { await task.value }
@@ -407,6 +418,10 @@ public actor RunwayController {
             if case .exhausted = tail { return .suppressed(.exhausted) }
             return .suppressed(.attemptsExhausted)
         }
+        // The window holds a few cards of a longer page. What is already published is read, not fetched again.
+        guard nextOrdinal - 1 - observation.lastVisibleOrdinal <= estimator.policy.comfortableDistance else {
+            return .idle
+        }
         guard pending[edition] == nil else {
             coalescedDemands += 1
             return .suppressed(.alreadyInFlight)
@@ -443,7 +458,9 @@ public actor RunwayController {
     /// before the work starts so a second demand in the same turn coalesces instead of racing.
     private func start(_ request: RunwayRefillRequest) async {
         let edition = request.editionID
-        pending[edition] = PendingRefill(request: request, startedAt: clock.now)
+        pending[edition] = PendingRefill(
+            request: request, startedAt: clock.now, supplyGeneration: supplyGeneration
+        )
         scheduledRefills += 1
         if request.purpose.isSpeculative {
             _ = await governor.startSpeculative { [weak self] in
@@ -468,7 +485,7 @@ public actor RunwayController {
         demandTasks[edition] = nil
 
         switch outcome.stop {
-        case .delivered, .itemBudget, .byteBudget:
+        case .delivered, .itemBudget, .byteBudget, .supplyRemains:
             if outcome.stop.advancedTheTail {
                 estimator.recordReplenishmentLatency(
                     milliseconds: clock.now.timeIntervalSince(entry.startedAt) * 1_000
@@ -477,6 +494,9 @@ public actor RunwayController {
             estimator.consumeSequenceable(items: outcome.consumedSequenceable)
             tails[edition] = .open(nextOrdinal: checkpoint(after: request, outcome: outcome))
             attempts[edition] = nil
+        case .exhausted where entry.supplyGeneration != supplyGeneration:
+            // It looked before the present supply existed, so it says nothing about it.
+            tails[edition] = .open(nextOrdinal: checkpoint(after: request, outcome: outcome))
         case .exhausted:
             tails[edition] = .exhausted(atOrdinal: checkpoint(after: request, outcome: outcome))
             attempts[edition] = nil
@@ -493,6 +513,23 @@ public actor RunwayController {
                 tails[edition] = .open(nextOrdinal: next)
             }
         }
+        if outcome.producedItems == 0, outcome.stop != .cancelled { askAgain(edition) }
+    }
+
+    /// Bounded by the tail: it closes when the catalogue has gone round or the attempts are spent.
+    private func askAgain(_ edition: EditionID) {
+        guard case .open = tails[edition], edition == currentEdition else { return }
+        askingAgain?.cancel()
+        askingAgain = Task { [weak self, waitBeforeAskingAgain] in
+            try? await Task.sleep(for: waitBeforeAskingAgain)
+            guard !Task.isCancelled else { return }
+            await self?.observeAgain(edition)
+        }
+    }
+
+    private func observeAgain(_ edition: EditionID) async {
+        guard edition == currentEdition, let lastObservation, lastObservation.editionID == edition else { return }
+        _ = await observeViewport(lastObservation)
     }
 
     /// The cursor never goes backwards: a refill that reports an ordinal behind the one it was asked to

@@ -10,10 +10,39 @@ import XCTest
 /// materialized cards are bounded — and they do it by feeding events in the order a real session would
 /// receive them, including the orders a race produces.
 final class FeedSessionReducerTests: XCTestCase {
+    /// A podcast cover or a video thumbnail is the card's image when nothing better was published.
+    func testAPosterIsTheImageTheCardShows() throws {
+        let cover = try XCTUnwrap(SessionFixture.heroMedia().primary)
+        let media = PublishedMediaSet(
+            primary: nil,
+            alternates: [PublishedAssetReference(slot: .poster, role: .poster, renderSlot: .poster, media: cover)],
+            placeholder: nil
+        )
+        XCTAssertEqual(media.shown, cover)
+        XCTAssertNil(PublishedMediaSet.none.shown)
+    }
+
+    /// A card that never had an image is text, not a card whose image is still missing.
+    func testACardWithoutMediaStatesNoMedia() throws {
+        let opened = FeedSessionReducer.reduce(state: try state(), event: .opened)
+        let edition = try SessionFixture.edition(id: 1, context: opened.0.context)
+        let (_, effects) = FeedSessionReducer.reduce(state: opened.0, event: .restored(
+            operation: try XCTUnwrap(restoreOperation(opened.1)),
+            context: opened.0.context,
+            edition: edition,
+            cards: try SessionFixture.cards(edition: edition, count: 2),
+            checkpoint: nil
+        ))
+        let cards = try XCTUnwrap(snapshots(effects).last).cards
+        XCTAssertFalse(cards.isEmpty)
+        XCTAssertTrue(cards.allSatisfy { $0.layout == .textOnly && $0.media == .none })
+    }
+
     private func state(
         stamp: UInt64 = 1,
         context: ContextKey? = nil,
-        window: FeedWindowConfiguration = .baseline
+        window: FeedWindowConfiguration = .baseline,
+        maximumSupplyRefillAttempts: Int = 3
     ) throws -> FeedSessionState {
         FeedSessionState(
             stamp: SessionStamp(stamp),
@@ -27,7 +56,8 @@ final class FeedSessionReducerTests: XCTestCase {
                 version: 1
             ),
             renderEnvironment: try SessionFixture.renderEnvironment(),
-            windowConfiguration: window
+            windowConfiguration: window,
+            maximumSupplyRefillAttempts: maximumSupplyRefillAttempts
         )
     }
 
@@ -76,9 +106,10 @@ final class FeedSessionReducerTests: XCTestCase {
         cards: Int = 24,
         window: FeedWindowConfiguration = .baseline,
         edition: Int64 = 1,
-        media: PublishedMediaSet = .none
+        media: PublishedMediaSet = .none,
+        maximumSupplyRefillAttempts: Int = 3
     ) throws -> (FeedSessionState, FeedSessionOperationID) {
-        var state = try state(window: window)
+        var state = try state(window: window, maximumSupplyRefillAttempts: maximumSupplyRefillAttempts)
         let context = state.context
         let (opened, openedEffects) = FeedSessionReducer.reduce(state: state, event: .opened)
         state = opened
@@ -437,6 +468,340 @@ final class FeedSessionReducerTests: XCTestCase {
         )
         XCTAssertTrue(staleEffects.isEmpty)
         XCTAssertEqual(paged.staleResultCount + 1, paged.staleResultCount + 1)
+    }
+
+    /// The window releases what the reader passed, so going back up has to bring it back. It never did: the
+    /// session only knew how to read forwards.
+    func testGoingBackUpReadsTheCardsTheWindowReleased() throws {
+        let (presenting, _) = try presenting(cards: 60, edition: 5)
+        let edition = try SessionFixture.edition(id: 5, context: presenting.context)
+        let all = try SessionFixture.cards(edition: edition, count: 60)
+        func move(_ state: FeedSessionState, to ordinal: Int) -> (FeedSessionState, [FeedSessionEffect]) {
+            FeedSessionReducer.reduce(state: state, event: .intent(.viewportChanged(
+                firstVisibleOrdinal: ordinal, lastVisibleOrdinal: ordinal + 1, anchor: nil
+            )))
+        }
+        var (down, effects) = move(presenting, to: 8)
+        var operation = try XCTUnwrap(replenishOperation(effects))
+        (down, _) = FeedSessionReducer.reduce(state: down, event: .pageLoaded(
+            operation: operation, context: down.context, edition: edition.editionID,
+            cards: Array(all[9..<33]), fromOrdinal: 9
+        ))
+        (down, effects) = move(down, to: 24)
+        XCTAssertEqual(down.window.references.first?.absoluteOrdinal, 16, "the ones above were released")
+        (down, _) = FeedSessionReducer.reduce(state: down, event: .pageLoaded(
+            operation: try XCTUnwrap(replenishOperation(effects)), context: down.context,
+            edition: edition.editionID, cards: Array(all[33..<57]), fromOrdinal: 33
+        ))
+
+        let (up, upEffects) = move(down, to: 20)
+        XCTAssertEqual(replenishments(upEffects).map(\.1), [12])
+        XCTAssertTrue(replenishments(move(up, to: 19).1).isEmpty, "one read at a time")
+
+        operation = try XCTUnwrap(replenishOperation(upEffects))
+        let (paged, pagedEffects) = FeedSessionReducer.reduce(state: up, event: .pageLoaded(
+            operation: operation, context: up.context, edition: edition.editionID,
+            cards: Array(all[12..<36]), fromOrdinal: 12
+        ))
+        XCTAssertEqual(paged.window.references.map(\.absoluteOrdinal), Array(12...29))
+        XCTAssertEqual(snapshots(pagedEffects).last?.cards.first?.absoluteOrdinal, 12)
+
+        // A fling that outran the window is answered around where the reader stopped, not at the tail.
+        let (flung, flungEffects) = move(paged, to: 3)
+        XCTAssertEqual(replenishments(flungEffects).map(\.1), [0])
+        XCTAssertEqual(flung.window.references.map(\.absoluteOrdinal), [12])
+    }
+
+    /// A page that could not be read, or that answered for an edition already left, frees its slot: kept, it
+    /// would silence every later request.
+    func testAPageThatFailedIsAskedForAgain() throws {
+        let (presenting, _) = try presenting(cards: 60, edition: 5)
+        let viewport = FeedSessionEvent.intent(.viewportChanged(
+            firstVisibleOrdinal: 8, lastVisibleOrdinal: 9, anchor: nil
+        ))
+        let (waiting, effects) = FeedSessionReducer.reduce(state: presenting, event: viewport)
+        let (freed, _) = FeedSessionReducer.reduce(state: waiting, event: .pageFailed(
+            operation: try XCTUnwrap(replenishOperation(effects)), context: waiting.context
+        ))
+        XCTAssertNil(freed.pendingPage[freed.context])
+        XCTAssertFalse(replenishments(FeedSessionReducer.reduce(state: freed, event: viewport).1).isEmpty)
+    }
+
+    /// A reopened page starts after what was seen, and going up must not bring the seen ones back.
+    func testGoingUpStopsWhereTheReopenedPageStarted() throws {
+        let opened = FeedSessionReducer.reduce(state: try state(), event: .opened)
+        let edition = try SessionFixture.edition(id: 1, context: opened.0.context)
+        let (restored, _) = FeedSessionReducer.reduce(state: opened.0, event: .restored(
+            operation: try XCTUnwrap(restoreOperation(opened.1)), context: opened.0.context, edition: edition,
+            cards: Array(try SessionFixture.cards(edition: edition, count: 60)[30...]), checkpoint: nil
+        ))
+        let (_, effects) = FeedSessionReducer.reduce(state: restored, event: .intent(.viewportChanged(
+            firstVisibleOrdinal: 30, lastVisibleOrdinal: 31, anchor: nil
+        )))
+        XCTAssertTrue(replenishments(effects).filter { $0.1 < 30 }.isEmpty)
+    }
+
+    // MARK: - Supply production (contract I-1/I-2)
+
+    /// The reader reaches the end of what the edition published: the session asks for more supply for
+    /// the same context instead of treating the tail as the end of the feed.
+    func testAnExhaustedPageAsksForSupplyForTheSameCheckpoint() throws {
+        let (presenting, _) = try presenting(cards: 30, edition: 5)
+        let context = presenting.context
+        let tail = try XCTUnwrap(presenting.window.tailOrdinal)
+
+        let (scrolled, scrollEffects) = FeedSessionReducer.reduce(
+            state: presenting,
+            event: .intent(.viewportChanged(
+                firstVisibleOrdinal: tail - 2,
+                lastVisibleOrdinal: tail,
+                anchor: nil
+            ))
+        )
+        XCTAssertTrue(compositions(scrollEffects).isEmpty, "a scroll never selects")
+        let pageOperation = try XCTUnwrap(replenishOperation(scrollEffects))
+
+        let (exhausted, exhaustedEffects) = FeedSessionReducer.reduce(
+            state: scrolled,
+            event: .pageExhausted(
+                operation: pageOperation,
+                context: context,
+                edition: try EditionID(5),
+                fromOrdinal: tail + 1
+            )
+        )
+        XCTAssertEqual(compositions(exhaustedEffects).map(\.1), [.replenishment])
+        XCTAssertEqual(
+            exhausted.supplyRefill[context],
+            FeedSessionSupplyRefill(checkpoint: tail + 1, attempts: 1),
+            "the checkpoint and its bounded attempts are stated"
+        )
+        XCTAssertNil(exhausted.pendingPage[context], "the page request is answered")
+        XCTAssertNotNil(exhausted.pending[context], "the composition is the answer that is in flight")
+
+        // A fling at the exhausted tail stays coalesced: the request slot is still that tail's.
+        let (_, repeated) = FeedSessionReducer.reduce(
+            state: exhausted,
+            event: .intent(.viewportChanged(
+                firstVisibleOrdinal: tail - 2,
+                lastVisibleOrdinal: tail,
+                anchor: nil
+            ))
+        )
+        XCTAssertTrue(replenishments(repeated).isEmpty)
+        XCTAssertTrue(compositions(repeated).isEmpty)
+
+        // A stale exhaustion from superseded work paints nothing.
+        let (_, stale) = FeedSessionReducer.reduce(
+            state: exhausted,
+            event: .pageExhausted(
+                operation: FeedSessionOperationID(sessionStamp: SessionStamp(1), ordinal: 999),
+                context: context,
+                edition: try EditionID(5),
+                fromOrdinal: tail + 1
+            )
+        )
+        XCTAssertTrue(stale.isEmpty)
+    }
+
+    /// The composition that answers an exhausted page names the edition the reader is already on, so its
+    /// cards are *appended*: the window keeps its position, its anchor and every card it showed, and the
+    /// edition is not swapped (I-6, I-7).
+    func testAReplenishmentAppendsInsteadOfSwappingTheVisibleEdition() throws {
+        let (presenting, _) = try presenting(cards: 30, edition: 5)
+        let context = presenting.context
+        let editionID = try XCTUnwrap(presenting.visibleEdition)
+        let anchorCard = try XCTUnwrap(presenting.window.references.first { $0.absoluteOrdinal == 4 })
+        let anchor = try FeedWindowAnchor(
+            editionID: editionID,
+            cardID: anchorCard.cardID,
+            absoluteOrdinal: 4,
+            offsetFraction: 0.25
+        )
+        let before = presenting.window.references.map(\.cardID)
+        let tail = try XCTUnwrap(presenting.window.tailOrdinal)
+
+        let (scrolled, scrollEffects) = FeedSessionReducer.reduce(
+            state: presenting,
+            event: .intent(.viewportChanged(
+                firstVisibleOrdinal: 4,
+                lastVisibleOrdinal: 6,
+                anchor: anchor
+            ))
+        )
+        let pageOperation = try XCTUnwrap(replenishOperation(scrollEffects))
+        let (exhausted, exhaustedEffects) = FeedSessionReducer.reduce(
+            state: scrolled,
+            event: .pageExhausted(
+                operation: pageOperation,
+                context: context,
+                edition: editionID,
+                fromOrdinal: tail + 1
+            )
+        )
+        let composeOperation = try XCTUnwrap(composeOperation(exhaustedEffects))
+
+        let appended = try SessionFixture.cards(
+            edition: try SessionFixture.edition(id: 5, context: context),
+            count: 5,
+            firstOrdinal: tail + 1
+        )
+        let (grown, grownEffects) = FeedSessionReducer.reduce(
+            state: exhausted,
+            event: .composed(
+                operation: composeOperation,
+                context: context,
+                edition: try SessionFixture.edition(id: 5, context: context),
+                cards: appended
+            )
+        )
+
+        XCTAssertEqual(grown.visibleEdition, editionID, "the edition the reader was on stays visible")
+        XCTAssertEqual(grown.window.references.map(\.cardID), before + appended.map(\.payload.cardID))
+        XCTAssertEqual(
+            grown.window.tailOrdinal,
+            tail + 5,
+            "the appended ordinals continue the edition's space"
+        )
+        XCTAssertEqual(grown.window.anchor, anchor, "the reading position survives a replenishment")
+        XCTAssertTrue(grown.window.anchorIsMaterialized)
+        XCTAssertEqual(
+            grown.materialCount,
+            before.count + 5,
+            "every card the window showed is still materialized"
+        )
+        XCTAssertNil(grown.supplyRefill[context], "supply moved, so the checkpoint is behind the window")
+
+        let painted = snapshots(grownEffects)
+        XCTAssertEqual(painted.count, 1)
+        XCTAssertEqual(painted[0].cards.count, before.count + 5)
+        XCTAssertEqual(painted[0].cards.last?.id, appended.last?.payload.cardID)
+        XCTAssertEqual(painted[0].editionID, editionID)
+        XCTAssertTrue(
+            grownEffects.compactMap { if case let .closeExposureIntervals(_, reason) = $0.kind { return reason } else { return nil } }
+                .isEmpty,
+            "an append is not an edition swap, so no interval closes"
+        )
+    }
+
+    /// A composition that names another edition still swaps what is visible: the append rule is about
+    /// identity, not about relaxing ADR-001 D9.
+    func testACompositionForAnotherEditionStillSwapsTheWindow() throws {
+        let (presenting, _) = try presenting(cards: 6, edition: 5)
+        let context = presenting.context
+        let (refreshing, refreshEffects) = FeedSessionReducer.reduce(state: presenting, event: .intent(.refresh))
+        let composeOperation = try XCTUnwrap(composeOperation(refreshEffects))
+
+        let successor = try SessionFixture.edition(id: 9, context: context, epoch: 2)
+        let (swapped, swapEffects) = FeedSessionReducer.reduce(
+            state: refreshing,
+            event: .composed(
+                operation: composeOperation,
+                context: context,
+                edition: successor,
+                cards: try SessionFixture.cards(edition: successor, count: 3, titlePrefix: "Successor")
+            )
+        )
+
+        XCTAssertEqual(swapped.visibleEdition, successor.editionID)
+        XCTAssertEqual(swapped.window.referenceCount, 3, "the successor replaces the window")
+        XCTAssertTrue(swapped.window.references.allSatisfy { $0.editionID == successor.editionID })
+        XCTAssertTrue(
+            swapEffects.contains { if case .closeExposureIntervals(_, .editionSwap) = $0.kind { return true } else { return false } }
+        )
+    }
+
+    /// Supply that cannot be produced is bounded, not looping: the same checkpoint is attempted
+    /// `maximumSupplyRefillAttempts` times and then the session states the end and stops asking.
+    func testSupplyRefillsAtOneCheckpointAreBounded() throws {
+        var (state, _) = try presenting(cards: 4, edition: 5, maximumSupplyRefillAttempts: 2)
+        let context = state.context
+        let editionID = try XCTUnwrap(state.visibleEdition)
+        let tail = try XCTUnwrap(state.window.tailOrdinal)
+
+        var compositionsAttempted = 0
+        for _ in 0..<3 {
+            let (scrolled, scrollEffects) = FeedSessionReducer.reduce(
+                state: state,
+                event: .intent(.viewportChanged(
+                    firstVisibleOrdinal: tail,
+                    lastVisibleOrdinal: tail,
+                    anchor: nil
+                ))
+            )
+            state = scrolled
+            guard let pageOperation = replenishOperation(scrollEffects) else { continue }
+            let (exhausted, exhaustedEffects) = FeedSessionReducer.reduce(
+                state: state,
+                event: .pageExhausted(
+                    operation: pageOperation,
+                    context: context,
+                    edition: editionID,
+                    fromOrdinal: tail + 1
+                )
+            )
+            state = exhausted
+            guard let composeOperation = composeOperation(exhaustedEffects) else { continue }
+            compositionsAttempted += 1
+            // The composition published nothing: the checkpoint stays, and the attempt is counted.
+            let (noth, _) = FeedSessionReducer.reduce(
+                state: state,
+                event: .composed(
+                    operation: composeOperation,
+                    context: context,
+                    edition: try SessionFixture.edition(id: 5, context: context),
+                    cards: []
+                )
+            )
+            state = noth
+        }
+
+        XCTAssertEqual(compositionsAttempted, 2, "bounded by maximumSupplyRefillAttempts")
+        XCTAssertEqual(state.supplyRefill[context]?.checkpoint, tail + 1)
+        XCTAssertEqual(state.supplyRefill[context]?.attempts, 2)
+        XCTAssertEqual(
+            state.replenishment[context],
+            tail,
+            "the request slot stays closed once the attempts are spent"
+        )
+    }
+
+    /// A failed composition at an exhausted checkpoint does not end the feed: the checkpoint reopens to
+    /// the next viewport observation while attempts remain.
+    func testAFailedReplenishmentReopensTheCheckpointBounded() throws {
+        let (presenting, _) = try presenting(cards: 4, edition: 5)
+        let context = presenting.context
+        let tail = try XCTUnwrap(presenting.window.tailOrdinal)
+
+        let (scrolled, scrollEffects) = FeedSessionReducer.reduce(
+            state: presenting,
+            event: .intent(.viewportChanged(firstVisibleOrdinal: tail, lastVisibleOrdinal: tail, anchor: nil))
+        )
+        let pageOperation = try XCTUnwrap(replenishOperation(scrollEffects))
+        let (exhausted, exhaustedEffects) = FeedSessionReducer.reduce(
+            state: scrolled,
+            event: .pageExhausted(
+                operation: pageOperation,
+                context: context,
+                edition: try EditionID(5),
+                fromOrdinal: tail + 1
+            )
+        )
+        let composeOperation = try XCTUnwrap(composeOperation(exhaustedEffects))
+
+        let (failed, failedEffects) = FeedSessionReducer.reduce(
+            state: exhausted,
+            event: .compositionFailed(operation: composeOperation, context: context, reason: "transport")
+        )
+        XCTAssertTrue(failedEffects.isEmpty, "a failed replenishment paints nothing")
+        XCTAssertNil(failed.replenishment[context], "the checkpoint reopens for the next observation")
+
+        let (again, againEffects) = FeedSessionReducer.reduce(
+            state: failed,
+            event: .intent(.viewportChanged(firstVisibleOrdinal: tail, lastVisibleOrdinal: tail, anchor: nil))
+        )
+        _ = again
+        XCTAssertEqual(replenishments(againEffects).map(\.1), [tail + 1], "the next observation retries")
     }
 
     /// A bookmark or read state arrives as its own event: the overlay changes, the card identities do

@@ -33,7 +33,7 @@ struct FeedItemRowView: View {
                                     .offset(x: 1)
                             }
                     case .placeholder(let kind):
-                        placeholderImage(kind)
+                        Image(kind.assetName)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
                             .opacity(0.5)
@@ -64,7 +64,7 @@ struct FeedItemRowView: View {
                         .foregroundStyle(categoryColor(item.category))
                     Text("·")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                     Text(item.sourceTitle)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -84,26 +84,13 @@ struct FeedItemRowView: View {
 
                 Text(formattedDate(item.publishedAt))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(Color(.systemBackground))
         .opacity(isRead ? 0.7 : 1)
-    }
-
-    /// Decorative placeholder asset for one content kind and the active circadian palette, e.g.
-    /// "Placeholder-Video-amber". The kind is the presentation's decision (PR-13); this only turns it
-    /// into an asset name.
-    private func placeholderImage(_ kind: PlaceholderKind) -> Image {
-        let suffix = CircadianEngine.shared.paletteFamily.placeholderSuffix
-        switch kind {
-        case .video: return Image("Placeholder-Video-\(suffix)")
-        case .podcast: return Image("Placeholder-Podcast-\(suffix)")
-        case .forum: return Image("Placeholder-Forum-\(suffix)")
-        case .article: return Image("Placeholder-Article-\(suffix)")
-        }
     }
 
     private static let relativeFormatter: RelativeDateTimeFormatter = {

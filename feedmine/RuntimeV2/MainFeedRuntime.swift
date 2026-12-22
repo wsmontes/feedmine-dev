@@ -4,6 +4,7 @@ import FeedDomain
 import FeedRuntime
 import FeedStorage
 import FeedUIBridge
+import UIKit
 
 /// Joins `FeedScreenStore` to the runtime that owns the consequences of an intent.
 ///
@@ -70,7 +71,8 @@ enum MainFeedSessionSurface: Equatable {
     /// the answer cannot be the legacy page's phase, its item count or its filters.
     static func forSession(
         snapshot: FeedPresentationSnapshot?,
-        state: MainFeedSessionState
+        state: MainFeedSessionState,
+        turning: Bool = false
     ) -> MainFeedSessionSurface {
         switch state {
         case .noCatalogue:
@@ -78,7 +80,8 @@ enum MainFeedSessionSurface: Equatable {
             // sources either, and the reader is shown the surface that says so.
             return .empty(.noSourcesEnabled)
         case .notStarted, .acquiring:
-            guard let snapshot else { return .preparing }
+            // Under filters just chosen, the page those filters excluded is not an answer.
+            guard let snapshot, !turning else { return .preparing }
             return snapshot.cards.isEmpty ? .empty(.generic) : .content
         }
     }
@@ -111,7 +114,9 @@ enum MainFeedLoadingStatement: Equatable {
 
     /// The acquisition owner's own watch report in the surface's terms: how many of the catalogue's
     /// sources this launch watches, and how many of them no target could be composed for
-    /// (`V2AcquisitionReport.watched` / `.refused`, `V2Acquisition.launchWindow`).
+    /// (`V2AcquisitionReport.watched` / `.refused`). The count is the window the owner showed the
+    /// coordinator at watch time (`V2Acquisition.windowWidth`), not the whole catalogue: the window moves
+    /// as demand persists, so it is progress rather than a total.
     struct WatchedSources: Equatable {
         let count: Int
         let refused: Int
@@ -202,7 +207,7 @@ struct FeedEmptyStatement: Equatable {
 /// built for (`sessionSurface`), the legacy page for every other selection and every other mode.
 @MainActor
 @Observable
-final class MainFeedRuntime {
+final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     let decision: RuntimeLaunchDecision
     /// Nil when composing the launch's mode failed; the reason is in `compositionFailure`.
     let composition: RuntimeCompositionRoot?
@@ -298,12 +303,19 @@ final class MainFeedRuntime {
         case .sessionSnapshot:
             return MainFeedSessionSurface.forSession(
                 snapshot: presentation.snapshot,
-                state: sessionState
+                state: sessionState,
+                turning: isTurningPage
             )
         case .none:
             guard ownsAcquisition else { return nil }
             return MainFeedSessionSurface.forSession(snapshot: nil, state: sessionState)
         }
+    }
+
+    /// Whether the page says that it is finished. The old engine knows the end of its own page only: what it
+    /// concluded about a selection the reader has left says nothing about the session's.
+    func showsEndOfFeed(legacyReachedEnd: Bool) -> Bool {
+        legacyReachedEnd && sessionSurface == nil
     }
 
     private weak var loader: FeedLoader?
@@ -316,6 +328,9 @@ final class MainFeedRuntime {
     /// process-wide page cache — `docs/runtime-v2/baseline.md` §8.3).
     private var replenishHandler: (@MainActor (_ lastVisibleOrdinal: Int, _ publishedOrdinalCount: Int) async -> Void)?
     private var refreshTask: Task<Void, Never>?
+    /// The reader chose other filters and the page under them is still being composed.
+    var isTurningPage: Bool { turningTo != nil }
+    private var turningTo: ReaderFilterRule?
     private var lastCenterCardID: PublicationCardID?
     private var centerCrossingCount = 0
     private var cardVisibilityCount = 0
@@ -476,16 +491,26 @@ final class MainFeedRuntime {
         // UI commands so every mutation path has the same effect.
         isCatalogueObservationAttached = true
         armCatalogueObservation()
+        // What the reader asked for is observed beside which sources exist: an editorial change is a new
+        // plan for this same session, not a catalogue restart (contract P0.4).
+        armEditorialObservation()
+        // This launch owns acquisition, so it is the owner a background demand is served by (contract
+        // I-9, P1.1): the scheduler asks the provider, and under `v2Full` the legacy path it would
+        // otherwise take is refused by the gate.
+        RuntimeAcquisitionProvider.adopt(self)
 
         // The session's plan is built from the loader's own selectors, so the selection it owns is known
         // before the catalogue arrives — and it is claimed before the legacy page is followed, or the
         // cached page would be materialized for a surface the session is about to own.
-        let surface = surfaceContexts.mainFeed(loader: loader)
-        claimedSelection = surface.contextKeyText
-        claimedSelectionWasBox = loader.selectedBookmarkListID != nil
         presentation.onSelectionChanged = { [weak self] contextKey in
             self?.adoptSelectionIfNeeded(contextKey)
         }
+        guard Self.composes(loader) else {
+            presentation.attach(loader)
+            return
+        }
+        let surface = surfaceContexts.mainFeed(loader: loader)
+        claimedSelection = surface.contextKeyText
         // The launch's own selection is the session's from the start, so the session's surface says "not
         // yet" rather than materializing the cached legacy page it is about to replace. A box the reader
         // has *opened* is not that: it is a selection whose legacy page is already theirs, and an attach
@@ -502,8 +527,12 @@ final class MainFeedRuntime {
     /// The selection the session currently owns, mirrored here because this is what decides whether a
     /// move is one the runtime serves.
     private var claimedSelection: String?
-    /// Whether the claim above is a bookmark box, so closing one adopts the unboxed feed back.
-    private var claimedSelectionWasBox = false
+    /// Whether the runtime composes the selection on screen. A Smart Feed's and the click history's cards are
+    /// stored posts: a session for one would draw the whole supply under a title that promised those.
+    private static func composes(_ loader: FeedLoader) -> Bool {
+        loader.selectedBookmarkListID != nil
+            || !(loader.activePreset.isSmartFeed || loader.activePreset.isLastClicked)
+    }
 
     /// The current source-catalogue snapshot registered with the one acquisition owner.
     ///
@@ -511,11 +540,23 @@ final class MainFeedRuntime {
     /// process-wide watch to the subjects visible in that box. It is invalidated only when
     /// `SourceRegistry.sourceRevision` or `enablementRevision` changes, at which point the same owner
     /// re-registers the new full enabled set.
-    private var launchDescriptors: [V2AcquisitionSourceDescriptor]?
+    ///
+    /// It belongs to one set of reader filters: a filter narrows what is worth fetching.
+    private var launchDescriptors: LaunchSources?
+
+    private struct LaunchSources {
+        let rule: ReaderFilterRule
+        let descriptors: [V2AcquisitionSourceDescriptor]
+        /// What the runtime may know a source by: the whole catalogue, or only a preset's own.
+        let facts: [String: FeedSource]
+    }
+    private var editorialTask: Task<Void, Never>?
     private var isCatalogueObservationAttached = false
     /// Observable proof for tests/diagnostics that a live catalogue mutation restarted the owner rather
     /// than falling through to the gated legacy fetch path.
     private(set) var catalogueRestartCount = 0
+    /// Observable proof for tests/diagnostics that an editorial change reached the live plan.
+    private(set) var editorialRestartCount = 0
 
     /// Re-arms observation of the source catalogue after each mutation.
     ///
@@ -527,6 +568,7 @@ final class MainFeedRuntime {
         withObservationTracking {
             _ = loader.sourceRegistry.sourceRevision
             _ = loader.sourceRegistry.enablementRevision
+            _ = loader.presetSourcesRevision
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isCatalogueObservationAttached else { return }
@@ -540,8 +582,9 @@ final class MainFeedRuntime {
     ///
     /// If the reader is currently on a compatibility surface, only the cached descriptor set is
     /// invalidated; returning to a runtime-owned surface will rebuild it then. If the runtime-owned
-    /// surface is visible now, its session is restarted through the same owner so the new source set is
-    /// effective immediately without ever opening the legacy acquisition gate.
+    /// surface is visible now, its running session watches the new source set. The session itself is never
+    /// replaced for it: at launch the catalogue arrives while the reader is already on the restored page,
+    /// and a second session would take that page away from under them.
     private func sourceCatalogueDidChange() {
         launchDescriptors = nil
         guard ownsAcquisition,
@@ -549,30 +592,134 @@ final class MainFeedRuntime {
               let full = composition?.full,
               let loader
         else { return }
-
         catalogueRestartCount += 1
+        followCatalogue(full: full, surface: surfaceContexts.mainFeed(loader: loader), loader: loader)
+    }
+
+    /// Re-arms observation of the reader's editorial inputs after each change.
+    ///
+    /// The catalogue observation above watches *which sources exist*; this one watches *what the reader
+    /// asked for*. They are different events with different answers: a catalogue change re-registers the
+    /// acquisition, an editorial change is a new plan for the same context and reaches the running
+    /// session as a successor composition (contract P0.4). The properties are the loader's own selectors
+    /// — the ones `SurfaceContextAdapters.mainFeedInputs` reads — so what is observed and what is
+    /// composed cannot drift; `ContentFilterStore` is observed too, because the enabled filters are an
+    /// editorial input with no selector on the loader.
+    private func armEditorialObservation() {
+        guard isCatalogueObservationAttached, let loader else { return }
+        withObservationTracking {
+            _ = loader.activePreset
+            _ = loader.selectedRegion
+            _ = loader.selectedContentType
+            _ = loader.selectedLanguages
+            _ = loader.selectedMood
+            _ = loader.selectedNodeIDs
+            _ = ContentFilterStore.shared.filters
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isCatalogueObservationAttached else { return }
+                self.editorialInputsDidChange()
+                self.armEditorialObservation()
+            }
+        }
+    }
+
+    /// Resolves the plan the reader's new inputs state and hands it to the live session.
+    ///
+    /// A change that moves the *context* (the preset or the bookmark box are part of the scope key) is not
+    /// a revision change: `adoptSelectionIfNeeded` and the selection it follows own that case, and passing
+    /// it here would ask one session to compose another screen's feed. What reaches the session is a plan
+    /// for the context it already serves.
+    private func editorialInputsDidChange() {
+        guard ownsAcquisition,
+              let full = composition?.full,
+              let loader,
+              let claimedSelection
+        else { return }
         let surface = surfaceContexts.mainFeed(loader: loader)
-        startSession(full: full, surface: surface, loader: loader)
+        guard surface.contextKeyText == claimedSelection else { return }
+        let rule = ReaderFilterRule(plan: surface.plan.plan)
+        if rule != full.currentPlan().map({ ReaderFilterRule(plan: $0.plan) }) {
+            turningTo = rule
+        } else if turningTo != rule {
+            // Back to the filters of the page on screen before the others reached the session.
+            turningTo = nil
+        }
+        // The latest filter wins: one still working out its sources is not worth fetching for.
+        editorialTask?.cancel()
+        editorialTask = Task { [weak self] in
+            // Before the catalogue loads there is nothing to narrow; `startSession` watches it when it does.
+            let launch = loader.sourceRegistry.sources.isEmpty
+                ? nil
+                : await self?.launchSources(for: surface.plan.plan, loader: loader)
+            guard !Task.isCancelled, let self else { return }
+            if let launch, case .acquiring = self.sessionState {
+                self.sessionState = .acquiring(sources: launch.descriptors.count)
+            }
+            await full.planReplaced(surface.plan, descriptors: launch?.descriptors, sources: launch?.facts)
+            self.editorialRestartCount += 1
+            if !Task.isCancelled { self.turningTo = nil }
+        }
+    }
+
+    /// Uncovers the page once it is the one the reader's filters asked for.
+    private func pageArrived(under revision: EditorialRevision?, full: V2FullRuntime) {
+        guard let turningTo, let current = full.currentPlan(),
+              revision == current.editorialRevision,
+              ReaderFilterRule(plan: current.plan) == turningTo
+        else { return }
+        self.turningTo = nil
+    }
+
+    /// The acquisition work for a plan's filters, reused while neither the filters nor the catalogue move.
+    private func launchSources(for plan: FeedPlan, loader: FeedLoader) async -> LaunchSources {
+        let rule = ReaderFilterRule(plan: plan)
+        if let launchDescriptors, launchDescriptors.rule == rule { return launchDescriptors }
+        let revision = loader.sourceRegistry.sourceRevision
+        let enablement = loader.sourceRegistry.enablementRevision
+        let presetRevision = loader.presetSourcesRevision
+        var preset: PresetSources?
+        do {
+            preset = try await loader.presetSources()
+        } catch {
+            Log.feed.error("runtime-v2 preset-sources-unreadable error=\(String(describing: error))")
+        }
+        let sources = await ReaderFilterRule.scope(for: plan, registry: loader.sourceRegistry, preset: preset)
+        let catalogue = loader.sourceRegistry.lookupSnapshot().sourcesByNormalizedURL
+        let narrows = rule.isPreset && preset != nil
+        let launch = await Task.detached(priority: .userInitiated) {
+            LaunchSources(
+                rule: rule,
+                descriptors: V2AcquisitionSourceDescriptor.descriptors(for: sources),
+                facts: narrows ? Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) : catalogue
+            )
+        }.value
+        if presetRevision == loader.presetSourcesRevision,
+           revision == loader.sourceRegistry.sourceRevision,
+           enablement == loader.sourceRegistry.enablementRevision {
+            launchDescriptors = launch
+        }
+        return launch
     }
 
     /// Adopts a selection the reader moved to, when its cards are ones the runtime can compose.
     ///
     /// The presentation reports every move off the session's selection and this decides. A bookmark box is
-    /// a selection whose cards are the reader's saved subjects, filed in that list — the runtime can state
-    /// and resolve exactly that (baseline §8.59, §8.60) — so the box gets a session of its own. A *preset*
-    /// move does not: a Smart Feed's, a collection's or the click history's cards are legacy rows, and a
-    /// session for one would compose the canonical supply under a title that promised those rows. That is
-    /// also why closing a box adopts the unboxed feed back rather than nothing: the session follows the
-    /// reader instead of being left behind on the box they dismissed.
+    /// a selection whose cards are the reader's saved subjects (baseline §8.59, §8.60), and a preset is one
+    /// whose cards come from its own sources: each gets a session of its own. A Smart Feed and the click
+    /// history do not (`composes`), and keep the page read from what is stored.
     private func adoptSelectionIfNeeded(_ contextKey: String) {
         guard ownsAcquisition, let full = composition?.full, let loader else { return }
         guard contextKey != claimedSelection else { return }
-        let box = loader.selectedBookmarkListID
-        guard box != nil || claimedSelectionWasBox else { return }
+        guard Self.composes(loader) else { return }
         let surface = surfaceContexts.mainFeed(loader: loader)
         claimedSelection = surface.contextKeyText
-        claimedSelectionWasBox = box != nil
-        presentation.beginSession(contextKey: surface.contextKeyText, drawingLegacyUntilSnapshot: true)
+        // A box's saved cards are already on screen. A preset's stored page is the old engine's, with whatever
+        // it last fetched: the reader waits for the real one instead.
+        presentation.beginSession(
+            contextKey: surface.contextKeyText,
+            drawingLegacyUntilSnapshot: loader.selectedBookmarkListID != nil
+        )
         startSession(full: full, surface: surface, loader: loader)
     }
 
@@ -589,7 +736,13 @@ final class MainFeedRuntime {
         loader.useCanonicalContentSearch(
             CanonicalContentSearch(database: full.database, registry: loader.sourceRegistry)
         )
+        presentation.catalogued = { [weak loader] in loader?.source(forURL: $0) }
+        loader.clearRuntimeHistory = { Task { await full.clearHistory() } }
+        loader.runtimePage = { [weak presentation] in presentation?.sections.flatMap(\.rows) ?? [] }
         sessionTask?.cancel()
+        catalogueTask?.cancel()
+        sessionStartCount += 1
+        turningTo = nil
         sessionTask = Task { @MainActor [weak self] in
             guard let self else { return }
             // A session that was already running belongs to the selection the reader has left. Its
@@ -597,46 +750,83 @@ final class MainFeedRuntime {
             // next one opens; on the first start there is nothing to end, which is why this needs no
             // guard of its own.
             await full.teardown()
-            // The catalogue first. `attach` runs before `loader.start()` — the screen attaches its
-            // runtime and only then starts the loader — and the sources arrive with the OPML load,
-            // which is the slow part of bootstrap. A session started at attach time states a plan with
-            // no sources, registers no acquisition target, and delivers an empty first edition; that is
-            // exactly what a simulator launch showed (an edition and zero `acquisition_target` rows,
-            // 35 s before `progressiveFetch starting`).
+            // The reader's stored page first, and the catalogue after it. `attach` runs before
+            // `loader.start()` — the screen attaches its runtime and only then starts the loader — and the
+            // sources arrive with the OPML load, which is the slow part of bootstrap. Waiting for them put
+            // the catalogue between the reader and a publication that needs neither catalogue nor
+            // network: a valid local edition could be delayed by tens of seconds of OPML work it does not
+            // depend on (contract I-4, P0.3). So the session opens on the plan alone — it restores the
+            // checkpoint and the stored edition and paints them — and the acquisition follows when the
+            // catalogue exists.
+            await full.start(
+                plan: surface,
+                renderEnvironment: MainFeedPresentation.renderEnvironment(),
+                userActions: Self.durableUserActions(full: full, loader: loader),
+                onSnapshot: { [weak self] snapshot, media in
+                    self?.presentation.applySnapshot(
+                        snapshot, localMedia: media.images, audio: media.audio, sources: media.sources
+                    )
+                    self?.pageArrived(under: snapshot.editorialRevision, full: full)
+                }
+            )
+        }
+        followCatalogue(full: full, surface: surface, loader: loader)
+    }
+
+    /// Hands the running session the sources it acquires from, now and again whenever they change.
+    private func followCatalogue(full: V2FullRuntime, surface: FeedSurfaceContext, loader: FeedLoader) {
+        catalogueTask?.cancel()
+        let opening = sessionTask
+        catalogueTask = Task { @MainActor [weak self] in
+            await opening?.value
+            guard !Task.isCancelled, let self else { return }
             // The process-wide source set is reused across *surface* adoption: a Bookmark Box must not
             // replace the acquisition catalogue with a narrower selection. Imports and enablement changes
             // invalidate `launchDescriptors` through the registry-revision observer above; only that
             // explicit catalogue mutation causes this branch to rebuild the enabled set.
-            let descriptors: [V2AcquisitionSourceDescriptor]
-            if let launchDescriptors {
-                descriptors = launchDescriptors
-            } else {
-                let sources = await self.catalogue(loader)
-                guard !sources.isEmpty else {
+            if self.launchDescriptors == nil {
+                let isEmpty = await self.catalogue(loader).isEmpty
+                guard !Task.isCancelled else { return }
+                guard !isEmpty else {
                     self.sessionState = .noCatalogue
                     Log.feed.error("runtime-v2 v2Full: no catalogue sources to acquire from; the session is not started")
                     return
                 }
-                descriptors = V2AcquisitionSourceDescriptor.descriptors(for: sources)
-                self.launchDescriptors = descriptors
             }
-            await full.start(
-                plan: surface,
-                descriptors: descriptors,
-                renderEnvironment: MainFeedPresentation.renderEnvironment(),
-                userActions: Self.durableUserActions(full: full, loader: loader),
-                onWatched: { [weak self] report in
-                    guard let self else { return }
-                    // Together, in one turn: the state and the report the loading surface's statement is
-                    // built from. A state that arrived without its report would make the surface state a
-                    // watch that has not happened (see `MainFeedLoadingStatement.forSession`).
-                    self.acquisitionReport = report
-                    self.sessionState = .acquiring(sources: descriptors.count)
-                },
-                onSnapshot: { [weak self] snapshot, localMedia in
-                    self?.presentation.applySnapshot(snapshot, localMedia: localMedia)
-                }
-            )
+            // The filters are restored around the catalogue load, so they are read now and not at attach.
+            // Fetching before they are would open on a page the reader filtered out.
+            while loader.isRestoringFilters {
+                try? await Task.sleep(for: .milliseconds(20))
+                guard !Task.isCancelled else { return }
+            }
+            // One that moves while its sources are being worked out is read again.
+            var rule: ReaderFilterRule
+            var launch: LaunchSources
+            repeat {
+                let plan = self.surfaceContexts.mainFeed(loader: loader).plan.plan
+                rule = ReaderFilterRule(plan: plan)
+                launch = await self.launchSources(for: plan, loader: loader)
+                guard !Task.isCancelled else { return }
+            } while rule != ReaderFilterRule(plan: self.surfaceContexts.mainFeed(loader: loader).plan.plan)
+            // The session opened on the plan of the moment it started, and a change that landed while it was
+            // opening had no session to reach.
+            let latest = self.surfaceContexts.mainFeed(loader: loader)
+            if latest.contextKeyText == surface.contextKeyText, full.currentPlan()?.plan != latest.plan.plan {
+                await full.planReplaced(latest.plan)
+            }
+            await full.watch(
+                descriptors: launch.descriptors,
+                sources: launch.facts
+            ) { [weak self] report in
+                guard let self else { return }
+                // Together, in one turn: the state and the report the loading surface's statement is
+                // built from. A state that arrived without its report would make the surface state a
+                // watch that has not happened (see `MainFeedLoadingStatement.forSession`). The state is
+                // written even when the restore already painted: the surface reads its own snapshot, and
+                // the statement is what the loading chrome would say if there were no page.
+                self.acquisitionReport = report
+                self.sessionState = .acquiring(sources: launch.descriptors.count)
+            }
             // A session the runtime *adopts* composes on its own: opening one whose context has no stored
             // edition asks the reducer for a `.cold` composition, and one whose context has one restores
             // it (`FeedSession.start` -> `.opened` -> `.restore`). What was measured here on 2026-09-18
@@ -703,6 +893,9 @@ final class MainFeedRuntime {
     }
 
     private var sessionTask: Task<Void, Never>?
+    private var catalogueTask: Task<Void, Never>?
+    /// Observable proof for tests/diagnostics that one selection has one session.
+    private(set) var sessionStartCount = 0
 
     /// Releases the mode's process-wide state: the mirror sink and the drain loop.
     ///
@@ -712,7 +905,12 @@ final class MainFeedRuntime {
         composition?.removeMirrorSink()
         composition?.stopDraining()
         sessionTask?.cancel()
+        catalogueTask?.cancel()
+        editorialTask?.cancel()
         isCatalogueObservationAttached = false
+        // The background demand's owner goes back to none: this launch is no longer composed, and a
+        // provider left pointing at it would answer a demand through a stopped runtime.
+        RuntimeAcquisitionProvider.resign(self)
         // The mode's process-wide state goes back the way it was found: the mirror sink, the drain
         // loop and the acquisition gate. Production never calls this (the process is the lifetime);
         // tests do, and a closed gate left behind would refuse the next test's legacy fetches.
@@ -720,6 +918,8 @@ final class MainFeedRuntime {
         // The mode's search read path goes back too: a store left pointing at a runtime database the
         // next launch does not compose would search an index nothing writes.
         loader?.useCanonicalContentSearch(nil)
+        loader?.clearRuntimeHistory = nil
+        loader?.runtimePage = nil
         presentation.detach()
         refreshTask?.cancel()
     }
@@ -788,6 +988,7 @@ final class MainFeedRuntime {
     /// mode, that call is the one that runs — the same call, with the same id, that the screen made
     /// before this entry point existed.
     func cardBecameVisible(itemID: String) {
+        FeedHealth.shared.cardBecameVisible(itemID)
         if presentation.pageSource == .sessionSnapshot, let card = presentation.cardByItemID[itemID] {
             // Both halves of the observation are validated values: the policy's own `minVisibleFraction`
             // and a direction this statement does not carry (it is not a movement across the viewport).
@@ -835,6 +1036,16 @@ final class MainFeedRuntime {
         loader?.toggleBookmark(itemID)
     }
 
+    /// One bounded background demand, served by the live runtime (contract I-9, P1.1).
+    ///
+    /// With no composed runtime there is nothing to serve it with: the demand is answered as empty rather
+    /// than routed to an engine this launch does not own, which is the difference between "background did
+    /// nothing" and "background woke a second acquisition tree".
+    func runBackgroundMaintenance(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport {
+        guard let full = composition?.full else { return BackgroundRefreshDemandReport() }
+        return await full.runBackgroundMaintenance(demand)
+    }
+
     /// Reloads the page. The intent path owns the effect when there is one.
     func refresh() async {
         if presentation.send(.refresh) {
@@ -842,6 +1053,32 @@ final class MainFeedRuntime {
             return
         }
         await loader?.pullToRefresh()
+    }
+
+    /// The reader came back to the app, or the network did. One owner answers: the old engine's own refresh
+    /// is refused by the gate, so sending it there left the feed on screen without the news.
+    func readerReturned() async {
+        guard ownsAcquisition else {
+            await loader?.refreshIfStale()
+            return
+        }
+        await composition?.full?.readerReturned()
+    }
+
+    func sceneChanged(isActive: Bool) {
+        guard ownsAcquisition, let full = composition?.full else { return }
+        Task {
+            // Leaving writes down what was seen and releases old images: iOS is asked for the time to finish.
+            var hold = UIBackgroundTaskIdentifier.invalid
+            if !isActive {
+                hold = UIApplication.shared.beginBackgroundTask {
+                    UIApplication.shared.endBackgroundTask(hold)
+                    hold = .invalid
+                }
+            }
+            await full.lifecycleChanged(isActive ? .active : .background)
+            if hold != .invalid { UIApplication.shared.endBackgroundTask(hold) }
+        }
     }
 
     // MARK: - Intent effects

@@ -36,6 +36,29 @@ public struct FeedPlanSource: Sendable {
     public func compositionPlan(for context: ContextKey) -> FeedCompositionPlan? { provide(context) }
 }
 
+/// The reader's filters as a rule over candidates.
+///
+/// The plan carries language, region, content type, mood and topics as the app's own vocabulary, and the
+/// catalogue facts they are decided against (a source's language and region) belong to the app too. So the
+/// composition root states the rule and Selection applies it as hard eligibility; without one, those plan
+/// fields would move the editorial revision and constrain nothing.
+///
+/// It throws when the rule cannot be decided yet, e.g. a region filter before the catalogue is loaded.
+/// Refusing the composition keeps the visible page; guessing would publish cards the reader filtered out,
+/// or skip past supply that does match.
+public struct FeedEligibilitySource: Sendable {
+    public typealias Rule = @Sendable (SupplyCandidate) -> Bool
+
+    private let provide: @Sendable (ResolvedFeedPlan) throws -> Rule?
+
+    public init(_ provide: @escaping @Sendable (ResolvedFeedPlan) throws -> Rule?) {
+        self.provide = provide
+    }
+
+    /// `nil` when the plan constrains nothing.
+    public func rule(for plan: ResolvedFeedPlan) throws -> Rule? { try provide(plan) }
+}
+
 /// What a composition does before it selects: it acquires (plan §14, ADR-005 D6/D8).
 ///
 /// Acquisition is a step of composition and not a side effect beside it. A launch that composes without
@@ -107,6 +130,8 @@ public struct FeedCompositionEvent: Sendable {
         case unchanged
         /// The acquisition ran and selection found nothing to publish.
         case empty
+        /// The composition was refused or broke. Three in a row close the feed, so it is never silent.
+        case failed
     }
 
     public let context: String
@@ -114,25 +139,29 @@ public struct FeedCompositionEvent: Sendable {
     public let decision: Decision
     public let editionID: String
     public let publishedCards: Int
+    /// Why it failed: the refusal's own name, never content.
+    public let failure: String?
 
     public init(
         context: String,
         reason: FeedSessionCompositionReason,
         decision: Decision,
         editionID: String,
-        publishedCards: Int
+        publishedCards: Int,
+        failure: String? = nil
     ) {
         self.context = context
         self.reason = reason
         self.decision = decision
         self.editionID = editionID
         self.publishedCards = publishedCards
+        self.failure = failure
     }
 
     /// One line, no content and no URL (plan §16).
     public var diagnostic: String {
         "composition context=\(context) reason=\(reason.rawValue) decision=\(decision.rawValue) "
-            + "edition=\(editionID) cards=\(publishedCards)"
+            + "edition=\(editionID) cards=\(publishedCards)" + (failure.map { " failure=\($0)" } ?? "")
     }
 }
 
@@ -140,16 +169,32 @@ public struct FeedCompositionEvent: Sendable {
 /// reader's viewport moved" (ADR-002 D4: a `SupplyGeneration` increment never invalidates a plan, and
 /// an increment that did not happen cannot justify a new edition).
 private actor CompositionLedger {
+    /// Where a context's walk stands: the key window it reads. New supply arrives at the head of the walk,
+    /// so the cursor only stands while the supply it was measured against is the supply in hand.
+    struct Window: Sendable {
+        var cursor: Int64?
+        var generation: UInt64 = 0
+    }
+
     private var generation: [String: UInt64] = [:]
     private var edition: [String: EditionID] = [:]
+    private var windows: [String: Window] = [:]
+    private var lastKinds: [EditionID: String] = [:]
 
     func record(context: String, supplyGeneration: UInt64, editionID: EditionID) {
         generation[context] = supplyGeneration
         edition[context] = editionID
     }
 
+    func record(context: String, window: Window) {
+        windows[context] = window
+    }
+
     func lastSupplyGeneration(context: String) -> UInt64? { generation[context] }
+    func record(lastKind: String, of edition: EditionID) { lastKinds[edition] = lastKind }
+    func lastKind(of edition: EditionID) -> String? { lastKinds[edition] }
     func lastEdition(context: String) -> EditionID? { edition[context] }
+    func lastWindow(context: String) -> Window? { windows[context] }
 }
 
 public struct RuntimeFeedSessionComposer: FeedSessionComposer {
@@ -158,8 +203,10 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let plans: FeedPlanSource
     private let acquisition: (any FeedCompositionAcquiring)?
     private let media: (any FeedCompositionMediaPreparing)?
+    private let eligibility: FeedEligibilitySource?
     private let engine: SelectionEngine
     private let sequencer: EditorialSequencer
+    private let kind: @Sendable (SupplyCandidate) -> String
     private let coordinator: PublicationCoordinator
     private let supply: SelectionSupplyRepository
     private let ledger = CompositionLedger()
@@ -173,8 +220,10 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         coordinator: PublicationCoordinator,
         acquisition: (any FeedCompositionAcquiring)? = nil,
         media: (any FeedCompositionMediaPreparing)? = nil,
+        eligibility: FeedEligibilitySource? = nil,
         engine: SelectionEngine = SelectionEngine(),
         sequencer: EditorialSequencer = EditorialSequencer(),
+        kind: (@Sendable (SupplyCandidate) -> String)? = nil,
         observe: (@Sendable (FeedCompositionEvent) -> Void)? = nil
     ) {
         self.database = database
@@ -183,13 +232,35 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         self.coordinator = coordinator
         self.acquisition = acquisition
         self.media = media
+        self.eligibility = eligibility
         self.engine = engine
         self.sequencer = sequencer
+        self.kind = kind ?? SourceRotation.declaredKind
         self.supply = SelectionSupplyRepository()
         self.observe = observe
     }
 
     public func compose(
+        context: ContextKey,
+        reason: FeedSessionCompositionReason,
+        at: Date
+    ) async throws -> FeedSessionComposition {
+        do {
+            return try await composeEdition(context: context, reason: reason, at: at)
+        } catch {
+            observe?(FeedCompositionEvent(
+                context: context.canonicalSerialization,
+                reason: reason,
+                decision: .failed,
+                editionID: "none",
+                publishedCards: 0,
+                failure: (error as? FeedSessionComposerError).map { "\($0)" } ?? "\(type(of: error))"
+            ))
+            throw error
+        }
+    }
+
+    private func composeEdition(
         context: ContextKey,
         reason: FeedSessionCompositionReason,
         at: Date
@@ -204,11 +275,21 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             )
         }
 
+        // The reader's filters as a rule. Asked for first, because a rule that cannot be decided yet must
+        // refuse the composition before anything is fetched or opened for it.
+        let admits = try eligibility?.rule(for: input.plan)
+
         // 1. Acquire. The result is deliberately not interpreted here: what was fetched is what
         //    Admission admitted, and Selection reads the canonical projection rather than a count.
-        if let acquisition {
-            _ = await acquisition.acquire(for: input.plan, reason: reason, at: at)
-        }
+        //
+        //    A page under other filters does not wait for it when what is already here fills a screen
+        //    (contract I-4); the runway asks for the rest once that page is up.
+        let answersLocally = acquisition != nil && reason == .refresh
+            && hasLocalPage(for: input, context: context, admitting: admits)
+        let acquired = answersLocally
+            ? nil
+            : await acquisition?.acquire(for: input.plan, reason: reason, at: at)
+        let supplyRemains = answersLocally || acquired?.catalogueRemains ?? false
 
         // 2. The guard that makes an idle launch reach a steady state.
         //
@@ -220,15 +301,42 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //
         //    Canonical supply is what a composition can add something *from*: if it has not moved since
         //    the last composition of this context, the visible edition already says everything it can
-        //    say, and the honest answer to a refresh is that edition. A first composition, a context
-        //    switch and a plan whose supply actually changed all pass the guard.
+        //    say, and the honest answer to a refresh is that edition.
+        //
+        //    It is deliberately *only* the refresh that is guarded. A cold composition and a context
+        //    switch open an edition, and a replenishment is not the viewport's spontaneous refresh at
+        //    all: it is the reader having consumed the published tail, and the supply it must publish
+        //    from is the canonical supply already admitted — a pool the last composition used only
+        //    part of. Guarding that on "supply moved" would end the feed with eligible supply still in
+        //    the pool, which is exactly the false terminal end contract I-1 forbids. Its own bound is
+        //    the session's attempt budget at that checkpoint, and the sequencer's honest `empty`.
+        //
+        //    The guard also requires the visible edition to be under *this* plan's editorial revision:
+        //    a reader who changed a filter is not asking for the page they already have, and answering
+        //    with an edition composed under the revision they just left would keep the old filters on
+        //    screen (contract I-7, P0.4).
         let supplyGeneration = (try? supply.supplyGeneration(in: database)) ?? 0
-        let opensAnEdition = reason == .cold || reason == .contextSwitch
-        if !opensAnEdition,
+        let ledgerWindow = Self.continuesTheContext(reason)
+            ? await ledger.lastWindow(context: ledgerKey(context, input.plan.editorialRevision))
+            : nil
+        let usableWindow = ledgerWindow?.generation == supplyGeneration ? ledgerWindow : nil
+        if reason == .refresh,
            let active = try? repository.activeEdition(for: context),
-           let lastGeneration = await ledger.lastSupplyGeneration(context: contextKey(context)),
+           active.editorialRevision == input.plan.editorialRevision,
+           let lastGeneration = await ledger.lastSupplyGeneration(
+               context: ledgerKey(context, input.plan.editorialRevision)
+           ),
            lastGeneration == supplyGeneration {
-            let cards = (try? repository.cards(in: active.editionID)) ?? []
+            // Nothing was appended, so what this composition adds is nothing: the same filter the
+            // success path uses names exactly the cards beyond the edition's published tail, and here
+            // that set is empty by construction. Returning the whole edition instead would make the
+            // session believe supply moved, clear its checkpoint and ask again — the loop this guard
+            // exists to stop.
+            let cards = (try? repository.cards(
+                in: active.editionID,
+                fromOrdinal: active.tail.absoluteOrdinal + 1,
+                limit: .max
+            )) ?? []
             observe?(FeedCompositionEvent(
                 context: context.canonicalSerialization,
                 reason: reason,
@@ -262,20 +370,26 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
 
         // 4. Select. A revision the engine cannot reproduce is a refusal, never a composition under
         //    inputs the revision does not name (ADR-002 D6).
-        let draft: SelectionDraft
-        do {
-            draft = try engine.draft(
-                plan: input.plan,
-                projections: input.projections,
-                seed: input.seed,
-                in: database
-            )
-        } catch let error as SelectionError {
-            throw FeedSessionComposerError.revisionNotReproducible("\(error)")
-        }
+        //
+        //    What this edition already holds and what the reader has seen are not candidates at all, so the
+        //    pool is made of what is left and the feed goes on while anything is (contract I-1). A box is
+        //    exempt: its content *is* the reader's own set, seen or not.
+        //
+        //    The walk starts at the supply admitted last. When a window holds nothing to offer it opens the
+        //    next one, a bounded number of times, so a supply that really has run out answers empty.
+        let isFeed = input.plan.subjectSelection == nil
+        let past = try readerPast(of: input.plan, context: context, in: opened.edition.editionID)
+        var (draft, windowCursor) = try select(
+            input, past: past, admitting: admits, from: usableWindow?.cursor
+        )
 
         // 5. Sequence against what this context already published, so the repetition window is real
         //    and a refresh does not recur the page the reader is looking at (ADR-007 D13).
+        //
+        //    The window is the occurrences of *this* revision: a refresh is more of the same view, an
+        //    editorial change is a different view of the same supply, and suppressing the new view's cards
+        //    because the view the reader just left had published them would make a filter change publish
+        //    nothing at all (contract I-7, P0.4).
         //
         //    A plan whose cards are the reader's own saved subjects is exempt. A box's content *is* that
         //    set, so sequencing it against its own history suppresses the whole page — measured
@@ -284,13 +398,31 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //    successor published `decision=empty` because every card it selected had just been published
         //    by this same context. ADR-007 D12 already states this for `seen` — a bookmark scope may not
         //    exclude — and one box's membership is the same kind of fact.
-        let history = input.plan.subjectSelection == nil
-            ? (try? repository.publishedOccurrences(
-                for: context,
-                editions: max(1, input.plan.repetitionPolicy.window)
+        //    The turns come first: which source speaks next, and with what kind of content.
+        let editionID = opened.edition.editionID
+        if isFeed {
+            draft = draft.offering(SourceRotation(
+                lastShown: past.lastShown,
+                previousKind: await ledger.lastKind(of: editionID),
+                previousSource: reason == .replenishment ? past.lastShown.max { $0.value < $1.value }?.key : nil,
+                kind: kind
+            ).arrange(
+                draft.choices,
+                limit: input.plan.budget.cardLimit,
+                moreSourcesMayCome: supplyRemains
             ))
-            : nil
-        let sequence = sequencer.sequence(draft: draft, plan: input.plan, history: history ?? .empty)
+        }
+        let sequence = sequencer.sequence(draft: draft, plan: input.plan, history: past.history)
+        if let last = sequence.cards.last {
+            await ledger.record(lastKind: kind(last.choice.candidate), of: editionID)
+        }
+        await ledger.record(
+            context: ledgerKey(context, input.plan.editorialRevision),
+            window: CompositionLedger.Window(
+                cursor: draft.choices.isEmpty ? (draft.readReport.nextCursor ?? windowCursor) : windowCursor,
+                generation: supplyGeneration
+            )
+        )
 
         // 6. Prepare media outside the publication transaction. The port returns one plan per selected
         //    revision; failed candidates stay explicit placeholders rather than becoming renderer work.
@@ -314,14 +446,25 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             throw FeedSessionComposerError.publicationFailed(failure.description)
         }
 
-        // 8. Read back what is now durable: the edition row after the commit and the cards of that
-        //    edition. The session's window is materialized from these rows and nothing else.
+        // 8. Read back what is now durable: the edition row after the commit and the cards this
+        //    composition added to it. The session's window is materialized from these rows and nothing
+        //    else.
+        //
+        //    What is read back is *what this composition appended*, not the whole edition: a
+        //    replenishment adds a segment to the edition the reader is already on, and handing back
+        //    everything that edition has ever published would re-materialize its whole history for every
+        //    page. The opening's own tail is the boundary of what is new — for a first or successor
+        //    edition that tail is empty, so the whole (fresh) edition comes back.
         guard let edition = try repository.edition(opened.edition.editionID) else {
             throw FeedSessionComposerError.editionUnavailable(opened.edition.editionID)
         }
-        let cards = try repository.cards(in: edition.editionID)
+        let cards = try repository.cards(
+            in: edition.editionID,
+            fromOrdinal: opened.edition.tail.absoluteOrdinal + 1,
+            limit: .max
+        )
         await ledger.record(
-            context: contextKey(context),
+            context: ledgerKey(context, input.plan.editorialRevision),
             supplyGeneration: supplyGeneration,
             editionID: edition.editionID
         )
@@ -332,11 +475,118 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             editionID: edition.editionID.description,
             publishedCards: cards.count
         ))
-        return FeedSessionComposition(edition: edition, cards: cards)
+        return FeedSessionComposition(
+            edition: edition,
+            cards: cards,
+            supplyRemains: supplyRemains
+        )
     }
 
-    /// The ledger's key. A `ContextKey` is already canonical, so its serialization is its identity here.
-    private func contextKey(_ context: ContextKey) -> String { context.canonicalSerialization }
+    /// What the reader already had: the page stays clear of it, and its sources wait their turn.
+    private struct ReaderPast {
+        var dealtWith: Set<OriginRecordID> = []
+        var history = PublishedHistory.empty
+        var lastShown: [EditorialSourceKey: Int64] = [:]
+    }
+
+    private func readerPast(
+        of plan: ResolvedFeedPlan, context: ContextKey, in edition: EditionID?
+    ) throws -> ReaderPast {
+        let isFeed = plan.subjectSelection == nil
+        do {
+            var past = ReaderPast()
+            if isFeed, let edition { past.dealtWith = try repository.publishedRecords(in: edition) }
+            if isFeed, plan.historyPolicy.applySeen {
+                past.dealtWith.formUnion(try repository.seenRecords(in: plan.historyPolicy.scope))
+            }
+            if isFeed {
+                past.history = try repository.publishedOccurrences(
+                    for: context,
+                    editorialRevision: plan.editorialRevision,
+                    editions: max(1, plan.repetitionPolicy.window)
+                )
+                past.lastShown = try repository.lastShownSources()
+            }
+            return past
+        } catch {
+            // Composing without them would show the reader what they have already seen.
+            throw FeedSessionComposerError.publicationFailed("history is unreadable: \(error)")
+        }
+    }
+
+    /// The pool a page is made of, and the window it was read from.
+    private func select(
+        _ input: FeedCompositionPlan,
+        past: ReaderPast,
+        admitting admits: FeedEligibilitySource.Rule?,
+        from cursor: Int64?
+    ) throws -> (draft: SelectionDraft, cursor: Int64?) {
+        let recent = Set(
+            past.history.occurrences.suffix(input.plan.repetitionPolicy.window).map(\.originRevisionID)
+        )
+        let dealtWith = past.dealtWith
+        let offers: FeedEligibilitySource.Rule = { candidate in
+            !dealtWith.contains(candidate.originRecordID)
+                && !recent.contains(candidate.originRevisionID)
+                && admits?(candidate) ?? true
+        }
+        var cursor = cursor
+        var advances = 0
+        while true {
+            let draft: SelectionDraft
+            do {
+                draft = try engine.draft(
+                    plan: input.plan,
+                    projections: input.projections,
+                    seed: input.seed,
+                    from: cursor,
+                    newestFirst: true,
+                    admitting: offers,
+                    in: database
+                )
+            } catch let error as SelectionError {
+                throw FeedSessionComposerError.revisionNotReproducible("\(error)")
+            }
+            guard draft.choices.isEmpty, advances < Self.maximumWindowAdvances,
+                  let next = draft.readReport.nextCursor,
+                  next < (cursor ?? Int64.max)
+            else { return (draft, cursor) }
+            cursor = next
+            advances += 1
+        }
+    }
+
+    /// Whether other filters can be answered from here: a screenful, each card from a source the reader is
+    /// not coming from. A guess that cannot be made is answered by the network, as before.
+    private func hasLocalPage(
+        for input: FeedCompositionPlan,
+        context: ContextKey,
+        admitting admits: FeedEligibilitySource.Rule?
+    ) -> Bool {
+        guard input.plan.subjectSelection == nil,
+              let active = try? repository.activeEdition(for: context),
+              active.editorialRevision != input.plan.editorialRevision,
+              let past = try? readerPast(of: input.plan, context: context, in: nil),
+              let pool = try? select(input, past: past, admitting: admits, from: nil).draft
+        else { return false }
+        let page = SourceRotation(
+            lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind
+        ).arrange(pool.choices, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true)
+        // Fewer than this is what the rotation gives when every source here was just shown.
+        return page.count > SourceRotation.returning
+    }
+
+    /// The ledger's key: a context **and** the editorial revision it composes under.
+    ///
+    /// The walk state belongs to a *view* of the feed, not to the context alone. A reader who changes a
+    /// filter is looking at a different view of the same supply, and carrying the walk of the view they
+    /// left into it would start their new page in the middle of the catalog — the new view's first page is
+    /// the top of its own ranking, not the next slice of the previous one (contract P0.4). The supply
+    /// generation recorded here is per view for the same reason: what "supply moved since this view last
+    /// composed" means is a fact about this view's compositions.
+    private func ledgerKey(_ context: ContextKey, _ revision: EditorialRevision) -> String {
+        "\(context.canonicalSerialization)|\(revision.digest)"
+    }
 
     public func releaseResources(for editions: [EditionID]) async {
         // The only per-composition resource this composer holds is the coordinator's draft pins, and
@@ -344,12 +594,35 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         // here to release, and pretending otherwise would double-release someone else's state.
     }
 
-    /// Which edition a composition appends to. A cold open or a context switch builds the first
-    /// edition of a context; a refresh or a replenishment builds a successor.
+    /// Whether a composition of this reason continues a context the runtime has already read canonical
+    /// supply for. A cold open and a context switch start a context and read from the beginning; a
+    /// replenishment and a refresh continue one, so they resume the walk.
+    static func continuesTheContext(_ reason: FeedSessionCompositionReason) -> Bool {
+        switch reason {
+        case .cold, .contextSwitch: return false
+        case .refresh, .replenishment: return true
+        }
+    }
+
+    /// How many key windows one composition may open while looking for supply the context has not dealt
+    /// with. A bound, not a product assumption (§8.6): a window whose candidates are all ineligible for
+    /// this plan is skipped, and the bound is what keeps a supply with nothing to offer from turning one
+    /// composition into an unbounded scan. The cursor the composition leaves behind is where the next one
+    /// continues, so nothing is lost by stopping here.
+    static let maximumWindowAdvances = 3
+
+    /// Which edition a composition appends to.
+    ///
+    /// A cold open or a context switch builds the first edition of a context; an explicit refresh
+    /// replaces the visible edition with its successor (ADR-001 D9). A **replenishment** is neither: the
+    /// reader is at the end of the feed they are already on, so the composition appends a segment to that
+    /// same edition. The ordinals keep counting in one space, the session's window appends after the tail
+    /// it holds, and the position, the anchor and the history the reader was navigating survive (I-6, I-7).
     static func opening(for reason: FeedSessionCompositionReason) -> EditionOpening {
         switch reason {
         case .cold, .contextSwitch: return .first(epoch: 1)
-        case .refresh, .replenishment: return .successor
+        case .refresh: return .successor
+        case .replenishment: return .visible
         }
     }
 }

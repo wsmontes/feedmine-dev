@@ -34,6 +34,14 @@ struct FeedItemView: View {
         card.affordances.tap == .openReaderOrPlayAudioFromMedia
     }
 
+    private var opensEpisodePage: (() -> Void)? {
+        guard mediaSlotPlaysAudio, let onOpen, URL(string: item.url)?.host() != nil else { return nil }
+        return {
+            runtime.opened(itemID: item.id)
+            onOpen()
+        }
+    }
+
     var body: some View {
         // Frozen once per render. Reading `presentedAction` inside the tap's `Task` evaluated it when
         // the task ran, against whatever edition was current then — the opposite of what this file
@@ -48,6 +56,7 @@ struct FeedItemView: View {
                     isBookmarked: card.isBookmarked,
                     mediaSlot: mediaSlot,
                     affordances: card.affordances,
+                    onOpenPage: opensEpisodePage,
                     onBookmark: { runtime.toggleBookmark(itemID: item.id) },
                     onViewSource: onViewSource,
                     onAddSourceToCollection: onAddSourceToCollection,
@@ -84,7 +93,7 @@ struct FeedItemView: View {
             Task { await performCardAction(offer) }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("feed-item-\(item.language ?? "und")-\(item.id)")
+        .accessibilityIdentifier("feed-item-\(CuratedPreferenceEngine.baseLanguage(item.language) ?? "und")-\(item.id)")
         .accessibilityLabel("\(item.title) from \(item.sourceTitle)")
     }
 
@@ -94,6 +103,12 @@ struct FeedItemView: View {
     @ViewBuilder
     private var contextMenuContent: some View {
         BookmarkBoxContextMenu(itemID: item.id)
+
+        if let opensEpisodePage {
+            Button(action: opensEpisodePage) {
+                Label("Open Episode Page", systemImage: "doc.text")
+            }
+        }
 
         if let onViewSource {
             Button(action: onViewSource) {
@@ -209,7 +224,9 @@ struct FeedItemView: View {
     }
 
     private func playPodcastAudio() {
-        if AudioPlayerManager.shared.play(item: item) {
+        let plays = AudioPlayerManager.shared.play(item: item, artwork: mediaSlot.localImage?.image)
+        FeedHealth.shared.opened(.audio, succeeded: plays)
+        if plays {
             runtime.opened(itemID: item.id)
         } else {
             onPlaybackFailed?()

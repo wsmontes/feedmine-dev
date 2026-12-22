@@ -40,6 +40,49 @@ extension Color {
         let b = Double(int & 0xFF) / 255.0
         self.init(red: r, green: g, blue: b)
     }
+
+    init(light: UIColor, dark: UIColor) {
+        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+}
+
+extension String {
+    /// This built-in name in the reader's language. The names of filters, presets and topics are also the
+    /// keys they are stored and matched by, so they are translated only where they are shown.
+    var shown: String { NSLocalizedString(self, comment: "") }
+}
+
+extension UIColor {
+    /// This colour mixed toward `end` only as far as WCAG's contrast `ratio` against `background` asks.
+    func moved(toward end: UIColor, until ratio: Double, against background: UIColor) -> UIColor {
+        let (from, to, page) = (components, end.components, background.luminance)
+        for step in 0...50 {
+            let share = CGFloat(step) / 50
+            let mixed = UIColor(
+                red: from.0 + (to.0 - from.0) * share,
+                green: from.1 + (to.1 - from.1) * share,
+                blue: from.2 + (to.2 - from.2) * share,
+                alpha: 1
+            )
+            let own = mixed.luminance
+            if (max(own, page) + 0.05) / (min(own, page) + 0.05) >= ratio { return mixed }
+        }
+        return end
+    }
+
+    private var components: (CGFloat, CGFloat, CGFloat) {
+        var (red, green, blue): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        getRed(&red, green: &green, blue: &blue, alpha: nil)
+        return (red, green, blue)
+    }
+
+    private var luminance: Double {
+        func linear(_ part: CGFloat) -> Double {
+            part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4)
+        }
+        let (red, green, blue) = components
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
 }
 
 // MARK: - Layer 1: Primitives (OKLCH-based color scales)

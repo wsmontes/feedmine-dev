@@ -37,6 +37,14 @@ enum ScreenID {
     /// The exact identifier of one card, as `FeedItemView` builds it.
     static func feedItemID(language: String, itemID: String) -> String { "feed-item-\(language)-\(itemID)" }
 
+    /// Which card an identifier names, whatever language it states: a page restored before the catalogue
+    /// loads says `und` and names the language once its source is known. It is the same card.
+    static func cardIdentity(_ identifier: String) -> String {
+        guard identifier.hasPrefix(feedItemPrefix),
+              let end = identifier.dropFirst(feedItemPrefix.count).firstIndex(of: "-") else { return identifier }
+        return feedItemPrefix + identifier[identifier.index(after: end)...]
+    }
+
     /// Matches every card on the page, whatever its language and id.
     static func feedItemPredicate() -> NSPredicate {
         NSPredicate(format: "identifier BEGINSWITH %@", feedItemPrefix)

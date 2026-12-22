@@ -12,7 +12,7 @@ struct FilterLensBar: View {
             HStack(spacing: 6) {
                 if loader.activePreset != .everything {
                     FilterLensChip(
-                        title: loader.activePreset.displayName,
+                        title: loader.activePreset.shownName,
                         systemImage: loader.activePreset.icon,
                         tint: loader.activePreset.isLastClicked ? .orange : .indigo
                     ) {
@@ -45,7 +45,7 @@ struct FilterLensBar: View {
 
                 if loader.selectedContentType != .all {
                     FilterLensChip(
-                        title: loader.selectedContentType.rawValue,
+                        title: loader.selectedContentType.rawValue.shown,
                         systemImage: loader.selectedContentType.icon,
                         tint: .blue
                     ) {
@@ -75,7 +75,7 @@ struct FilterLensBar: View {
 
                 if loader.selectedMood != .all {
                     FilterLensChip(
-                        title: loader.selectedMood.rawValue,
+                        title: loader.selectedMood.rawValue.shown,
                         systemImage: loader.selectedMood.icon,
                         tint: .orange
                     ) {

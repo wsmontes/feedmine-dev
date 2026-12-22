@@ -31,6 +31,8 @@ public enum RunwayRefillStop: String, Hashable, Sendable {
     case byteBudget
     /// The supply behind this context ran out. The tail is honest and the edition keeps its history.
     case exhausted
+    /// Nothing was found yet, but the supply was not all asked: the tail stays open for the next demand.
+    case supplyRemains
     case cancelled
     case failed
 
@@ -38,7 +40,7 @@ public enum RunwayRefillStop: String, Hashable, Sendable {
     public var advancedTheTail: Bool {
         switch self {
         case .delivered, .itemBudget, .byteBudget: return true
-        case .exhausted, .cancelled, .failed: return false
+        case .exhausted, .supplyRemains, .cancelled, .failed: return false
         }
     }
 }

@@ -31,8 +31,10 @@ public struct EditorialSequencer: Sendable {
         let asksForUnseen = plan.freshnessDemand == .unseen
         let window = Array(history.occurrences.suffix(repetition.window))
         var windowCounts: [SupplyStableKey: Int] = [:]
+        var windowRevisions: [SupplyStableKey: Set<OriginRevisionID>] = [:]
         for occurrence in window {
             windowCounts[occurrence.stableKey, default: 0] += 1
+            windowRevisions[occurrence.stableKey, default: []].insert(occurrence.originRevisionID)
         }
         var windowEdition: [SupplyStableKey: EditionID] = [:]
         for occurrence in window where windowEdition[occurrence.stableKey] == nil {
@@ -62,6 +64,14 @@ public struct EditorialSequencer: Sendable {
                     continue
                 }
                 if !repetition.allowsDistinctOccurrence || occurrences >= repetition.limit {
+                    repetitionsSuppressed += 1
+                    continue
+                }
+                // A distinct occurrence is a *new revision* of content the window already holds, not the
+                // same revision published again: publishing this candidate would put the same card in the
+                // feed twice. This is what makes a replenishment publish the next cards of the pool
+                // instead of the page the reader has just read (contract I-1, ADR-007 D13).
+                if windowRevisions[choice.stableKey]?.contains(choice.originRevisionID) == true {
                     repetitionsSuppressed += 1
                     continue
                 }

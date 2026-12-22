@@ -35,10 +35,18 @@ public struct SelectionEngine: Sendable {
     ///   - projections: the plan-relevant catalog and user-state projections the revision was computed
     ///     from. The engine refuses to run when they no longer reproduce the revision.
     ///   - seed: per-edition randomness for the declared exploration weight, carried into the draft.
+    ///   - cursor: where to start reading the canonical supply, in its own key order. `nil` reads from
+    ///     the beginning.
+    ///   - newestFirst: reads the supply from the last admitted record down.
+    ///   - admits: the reader's own rule for this plan (`FeedEligibilitySource`). Hard eligibility like the
+    ///     others: a candidate it refuses never enters the pool and is never relaxed back in.
     public func draft(
         plan: ResolvedFeedPlan,
         projections: PlanProjections,
         seed: Data,
+        from cursor: Int64? = nil,
+        newestFirst: Bool = false,
+        admitting admits: FeedEligibilitySource.Rule? = nil,
         in database: RuntimeDatabase
     ) throws -> SelectionDraft {
         let recomputed = try FeedPlanResolver.recomputedRevision(of: plan, projections: projections)
@@ -48,7 +56,15 @@ public struct SelectionEngine: Sendable {
                 recomputed: recomputed.digest
             )
         }
-        let walk = try walk(plan: plan, projections: projections, seed: seed, in: database)
+        let walk = try walk(
+            plan: plan,
+            projections: projections,
+            seed: seed,
+            from: cursor,
+            newestFirst: newestFirst,
+            admitting: admits,
+            in: database
+        )
         return Self.assemble(
             plan: plan,
             seed: seed,
@@ -86,17 +102,25 @@ public struct SelectionEngine: Sendable {
         var exhausted = false
         var scanBudgetReached = false
         var queryPlan: [String] = []
+        /// The last supply row the walk examined, so the next one can continue from it.
+        var resumeCursor: Int64?
     }
 
     private func walk(
         plan: ResolvedFeedPlan,
         projections: PlanProjections,
         seed: Data,
+        from start: Int64? = nil,
+        newestFirst: Bool = false,
+        admitting admits: FeedEligibilitySource.Rule? = nil,
         in database: RuntimeDatabase
     ) throws -> Walk {
         let budget = plan.budget
+        // A feed whose sources take turns needs a voice per card, not one source with a deep archive.
+        let diversityTarget = newestFirst ? max(budget.diversityTarget, budget.cardLimit) : budget.diversityTarget
         var walk = Walk()
-        var cursor: Int64? = nil
+        var cursor: Int64? = start
+        var resume: Int64? = start
         let excludedKeys = Set(
             plan.historyPolicy.applySeen ? projections.userState.exclusionKeys : []
         )
@@ -108,6 +132,7 @@ public struct SelectionEngine: Sendable {
                     sourceSelection: plan.plan.sourceSelection,
                     subjectSelection: plan.plan.subjectSelection,
                     after: cursor,
+                    newestFirst: newestFirst,
                     windowRows: windowRows
                 ),
                 in: database
@@ -118,6 +143,10 @@ public struct SelectionEngine: Sendable {
             walk.stepWindowRows.append(windowRows)
             if !page.queryPlan.isEmpty { walk.queryPlan = page.queryPlan }
             cursor = page.nextCursor
+            // The resume point only ever moves forward: a page that read nothing keeps the last row the
+            // walk did examine, so the next composition continues where this one stopped instead of
+            // restarting at the top of the supply.
+            if let next = page.nextCursor { resume = next }
             // The probe window did not fill: the supply ends inside this window, so there is nothing
             // further to read and the walk stops now.
             let windowEnded = page.exhausted
@@ -133,9 +162,11 @@ public struct SelectionEngine: Sendable {
                 case .rejected:
                     continue
                 case let .strict(kept):
+                    guard admits?(candidate) ?? true else { continue }
                     walk.strict.append(kept)
                     walk.quotaKeys.insert(kept.candidate.quotaKey)
                 case let .soft(kept):
+                    guard admits?(candidate) ?? true else { continue }
                     walk.soft.append(kept)
                 }
             }
@@ -149,10 +180,11 @@ public struct SelectionEngine: Sendable {
 
             if windowEnded { break }
             let material = walk.strict.count + walk.soft.count
-            if material >= budget.poolLimit && walk.quotaKeys.count >= budget.diversityTarget { break }
-            if walk.strict.count >= budget.poolLimit && walk.quotaKeys.count >= budget.diversityTarget { break }
+            if material >= budget.poolLimit && walk.quotaKeys.count >= diversityTarget { break }
+            if walk.strict.count >= budget.poolLimit && walk.quotaKeys.count >= diversityTarget { break }
         }
         walk.scanBudgetReached = !walk.exhausted && walk.steps >= budget.maxScanSteps
+        walk.resumeCursor = resume
         return walk
     }
 
@@ -276,7 +308,17 @@ public struct SelectionEngine: Sendable {
         supplyGeneration: UInt64
     ) -> SelectionDraft {
         let poolLimit = plan.budget.poolLimit
-        let ordered = walk.strict.sorted { $0.orderKey < $1.orderKey }
+        // Every source's best before any source's second, so a full pool never drops a source because the
+        // others had more, or newer, things to say.
+        var rounds: [EditorialSourceKey: Int] = [:]
+        let ordered = walk.strict
+            .sorted { $0.orderKey < $1.orderKey }
+            .map { kept -> (round: Int, kept: Kept) in
+                defer { rounds[kept.candidate.sourceKey, default: 0] += 1 }
+                return (rounds[kept.candidate.sourceKey, default: 0], kept)
+            }
+            .sorted { ($0.round, $0.kept.orderKey) < ($1.round, $1.kept.orderKey) }
+            .map(\.kept)
         var quotaUsed: [QuotaKey: Int] = [:]
         var pool: [SelectionChoice] = []
         var overflow: [Kept] = []
@@ -295,7 +337,7 @@ public struct SelectionEngine: Sendable {
         let strictChoiceCount = walk.strict.count
         var quotaAdmitted = 0
         if pool.count < poolLimit {
-            for kept in overflow.sorted(by: { $0.orderKey < $1.orderKey }) {
+            for kept in overflow {
                 pool.append(choice(kept, reasons: [
                     RelaxationReason(kind: .providerQuota, policyID: kept.candidate.quotaKey.canonical),
                 ]))
@@ -346,7 +388,8 @@ public struct SelectionEngine: Sendable {
                 stepWindowRows: walk.stepWindowRows,
                 supplyExhausted: walk.exhausted,
                 scanBudgetReached: walk.scanBudgetReached,
-                queryPlan: walk.queryPlan
+                queryPlan: walk.queryPlan,
+                nextCursor: walk.resumeCursor
             ),
             strictChoiceCount: strictChoiceCount,
             supplyExhausted: walk.exhausted

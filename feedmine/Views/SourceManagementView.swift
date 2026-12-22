@@ -159,7 +159,7 @@ struct SourceManagementView: View {
                                     Text(result.title)
                                         .font(.caption)
                                     Spacer()
-                                    Text(result.status.label)
+                                    Text(result.status.label.shown)
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }

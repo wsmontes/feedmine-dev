@@ -16,7 +16,7 @@ struct ClipboardBanner: View {
             HStack(spacing: 10) {
                 Image(systemName: "doc.on.clipboard")
                     .font(.caption)
-                    .foregroundStyle(engine.accent)
+                    .foregroundStyle(engine.ink)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Add from clipboard?")
@@ -50,7 +50,7 @@ struct ClipboardBanner: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(engine.accent, in: Capsule())
+                        .background(engine.fill, in: Capsule())
                 }
 
                 Button {

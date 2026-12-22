@@ -64,8 +64,9 @@ final class AudioPlayerManager {
 
     private func setupRemoteCommandCenter() {
         let cc = MPRemoteCommandCenter.shared()
+        // `@Sendable`: the system may call these on a queue of its own, where a main-actor closure traps.
 
-        cc.playCommand.addTarget { [weak self] _ in
+        cc.playCommand.addTarget { @Sendable [weak self] _ in
             // A play order is not a toggle: one received while the episode is already playing must not
             // pause it. The lock screen can carry both, and the two used to fight over the same state (S11).
             Task { @MainActor [weak self] in
@@ -74,29 +75,30 @@ final class AudioPlayerManager {
             }
             return .success
         }
-        cc.pauseCommand.addTarget { [weak self] _ in
+        cc.pauseCommand.addTarget { @Sendable [weak self] _ in
             Task { @MainActor [weak self] in
                 if self?.isPlaying == true { self?.togglePlayPause() }
             }
             return .success
         }
-        cc.togglePlayPauseCommand.addTarget { [weak self] _ in
+        cc.togglePlayPauseCommand.addTarget { @Sendable [weak self] _ in
             Task { @MainActor [weak self] in self?.togglePlayPause() }
             return .success
         }
         cc.skipForwardCommand.preferredIntervals = [15]
-        cc.skipForwardCommand.addTarget { [weak self] _ in
+        cc.skipForwardCommand.addTarget { @Sendable [weak self] _ in
             Task { @MainActor [weak self] in self?.seekForward(15) }
             return .success
         }
         cc.skipBackwardCommand.preferredIntervals = [15]
-        cc.skipBackwardCommand.addTarget { [weak self] _ in
+        cc.skipBackwardCommand.addTarget { @Sendable [weak self] _ in
             Task { @MainActor [weak self] in self?.seekBackward(15) }
             return .success
         }
-        cc.changePlaybackPositionCommand.addTarget { [weak self] event in
+        cc.changePlaybackPositionCommand.addTarget { @Sendable [weak self] event in
             guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            Task { @MainActor [weak self] in self?.seek(to: e.positionTime) }
+            let position = e.positionTime
+            Task { @MainActor [weak self] in self?.seek(to: position) }
             return .success
         }
         cc.nextTrackCommand.isEnabled = false
@@ -160,7 +162,16 @@ final class AudioPlayerManager {
         }
     }
 
+    /// The picture the card was showing. A card's photo is prepared for the feed and has no address the
+    /// player could load it from.
+    private(set) var artwork: UIImage?
+
     // MARK: - Now Playing Info
+
+    /// The system asks for the picture on its own queue, so the closure must not belong to the main actor.
+    private nonisolated static func lockScreenArtwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
 
     private func updateNowPlaying(force: Bool = false) {
         // Throttle: skip rapid updates from 0.5s time observer (#29)
@@ -206,6 +217,8 @@ final class AudioPlayerManager {
            published["feedmineItemID"] as? String == item.id,
            let artwork = published[MPMediaItemPropertyArtwork] {
             info[MPMediaItemPropertyArtwork] = artwork
+        } else if let artwork {
+            info[MPMediaItemPropertyArtwork] = Self.lockScreenArtwork(artwork)
         }
         center.nowPlayingInfo = info
 
@@ -281,7 +294,7 @@ final class AudioPlayerManager {
     // MARK: - Playback
 
     @discardableResult
-    func play(item: FeedItem) -> Bool {
+    func play(item: FeedItem, artwork: UIImage? = nil) -> Bool {
         lastPlaybackError = nil
 
         guard let url = item.audioPlaybackURL else {
@@ -305,6 +318,7 @@ final class AudioPlayerManager {
         lastSavedAt = 0
         activateSession()
         currentItem = item
+        self.artwork = artwork
         duration = item.duration ?? 0
 
         let playerItem = AVPlayerItem(url: url)
@@ -463,6 +477,7 @@ final class AudioPlayerManager {
         statusObserver = nil
         timeControlObserver = nil
         currentItem = nil
+        artwork = nil
         completedItemID = nil
         isPlaying = false
         currentTime = 0

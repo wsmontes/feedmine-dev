@@ -350,7 +350,7 @@ struct FeedScreen: View {
             // the startup false→true transition from triggering a redundant
             // concurrent fetch on every normal online launch.
             if connected, loader.networkMonitor.wasDisconnected {
-                Task { await loader.refreshIfStale() }
+                Task { await runtime.readerReturned() }
             }
         }
     }
@@ -416,7 +416,7 @@ struct FeedScreen: View {
                 )
             }
         }
-        .tint(engine.accent)
+        .tint(engine.ink)
         .overlay { if nightMode { nightOverlay } }
         .fileImporter(
             isPresented: $showCollectionImporter,
@@ -525,9 +525,10 @@ struct FeedScreen: View {
                         }
                     } label: {
                         Image(systemName: isSearching ? "magnifyingglass.circle.fill" : "magnifyingglass")
-                            .headerButtonStyle(accent: engine.accent)
+                            .headerButtonStyle(accent: engine.ink)
                             .contentTransition(.symbolEffect(.replace))
                     }
+                    .accessibilityLabel("Search")
                     .accessibilityIdentifier("search-button")
                     Button {
                         let impact = UIImpactFeedbackGenerator(style: .light)
@@ -535,8 +536,9 @@ struct FeedScreen: View {
                         showBookmarks = true
                     } label: {
                         Image(systemName: loader.selectedBookmarkListID != nil ? "bookmark.fill" : "bookmark")
-                            .headerButtonStyle(accent: engine.accent)
+                            .headerButtonStyle(accent: engine.ink)
                     }
+                    .accessibilityLabel("Bookmark Boxes")
                     .accessibilityIdentifier("bookmark-boxes-button")
                     .overlay(alignment: .topTrailing) {
                         if loader.selectedBookmarkListID != nil {
@@ -549,7 +551,7 @@ struct FeedScreen: View {
                             showCatalogExplore = true
                         } label: {
                             Image(systemName: "books.vertical")
-                                .headerButtonStyle(accent: engine.accent)
+                                .headerButtonStyle(accent: engine.ink)
                         }
                         .accessibilityLabel("Explore Catalog")
                     }
@@ -630,8 +632,9 @@ struct FeedScreen: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
-                            .headerButtonStyle(accent: engine.accent)
+                            .headerButtonStyle(accent: engine.ink)
                     }
+                    .accessibilityLabel("More")
                     .accessibilityIdentifier("more-menu")
                 }
             }
@@ -667,14 +670,14 @@ struct FeedScreen: View {
                         commitSearchDraft()
                     } label: {
                         Image(systemName: "plus.circle.fill")
-                            .foregroundStyle(engine.accent)
+                            .foregroundStyle(engine.ink)
                     }
                     .accessibilityLabel("Add search term")
                 }
                 Button("Cancel") {
                     closeSearch()
                 }
-                .font(.caption).foregroundStyle(engine.accent)
+                .font(.caption).foregroundStyle(engine.ink)
             }
 
             if !searchTerms.isEmpty {
@@ -730,11 +733,11 @@ struct FeedScreen: View {
             .accessibilityLabel("Remove \(term.displayText)")
         }
         .font(.caption.weight(.medium))
-        .foregroundStyle(term.isExcluded ? Color.red : engine.accent)
+        .foregroundStyle(term.isExcluded ? Color.red : engine.ink)
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .background(
-            (term.isExcluded ? Color.red : engine.accent).opacity(0.1),
+            (term.isExcluded ? Color.red : engine.ink).opacity(0.1),
             in: Capsule()
         )
     }
@@ -748,7 +751,7 @@ struct FeedScreen: View {
         } else if searchIncludesContents && loader.isSearchScanning {
             HStack(spacing: 7) {
                 Image(systemName: "network")
-                    .foregroundStyle(engine.accent)
+                    .foregroundStyle(engine.ink)
                 Text("\(loader.searchScannedSourceCount) sources checked")
                 if loader.searchDiscoveredItemCount > 0 {
                     Text("· \(loader.searchDiscoveredItemCount) new cached")
@@ -783,7 +786,7 @@ struct FeedScreen: View {
                 title,
                 systemImage: isOn.wrappedValue ? "checkmark.square.fill" : "square"
             )
-            .foregroundStyle(isOn.wrappedValue ? engine.accent : Color.secondary)
+            .foregroundStyle(isOn.wrappedValue ? engine.ink : Color.secondary)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(accessibilityID)
@@ -873,7 +876,7 @@ struct FeedScreen: View {
                 .foregroundStyle(.secondary)
         }
         .font(.subheadline)
-        .foregroundStyle(engine.accent)
+        .foregroundStyle(engine.ink)
         .padding(.top, 8)
     }
 
@@ -885,7 +888,7 @@ struct FeedScreen: View {
         } label: {
             HStack(alignment: .top, spacing: 11) {
                 Image(systemName: saved ? "bookmark.fill" : (item.isRead ? "clock.fill" : "doc.text"))
-                    .foregroundStyle(saved ? engine.accent : Color.secondary)
+                    .foregroundStyle(saved ? engine.ink : Color.secondary)
                     .frame(width: 24, height: 24)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
@@ -917,17 +920,18 @@ struct FeedScreen: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "line.3.horizontal.decrease")
-                    .headerButtonStyle(accent: engine.accent)
+                    .headerButtonStyle(accent: engine.ink)
                 if activeCount > 0 {
                     Text("\(activeCount)")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 14, height: 14)
-                        .background(Circle().fill(engine.accent))
+                        .background(Circle().fill(engine.fill))
                         .offset(x: 2, y: -2)
                 }
             }
         }
+        .accessibilityLabel("Filters")
         .accessibilityIdentifier("filter-button")
         .accessibilityValue("\(activeCount)")
     }
@@ -953,7 +957,7 @@ struct FeedScreen: View {
                         if loader.selectedBookmarkListID != nil {
                             HStack {
                                 Image(systemName: "bookmark.fill")
-                                    .foregroundStyle(engine.accent)
+                                    .foregroundStyle(engine.ink)
                                 Text(loader.selectedBookmarkListName ?? "Bookmarks")
                                     .font(.headline)
                                     .fontWeight(.semibold)
@@ -1030,18 +1034,19 @@ struct FeedScreen: View {
                         // A feed that ends in silence reads as a broken feed. When the page really is at
                         // the end — nothing more to publish, nothing left in the reservoir, no source
                         // eligible — say so, once, at the bottom.
-                        if loader.hasReachedTheEnd, !runtime.presentation.sections.isEmpty {
-                            EndOfFeedFooterView(accent: engine.accent)
+                        if runtime.showsEndOfFeed(legacyReachedEnd: loader.hasReachedTheEnd), !runtime.presentation.sections.isEmpty {
+                            EndOfFeedFooterView(accent: engine.ink)
                         }
                     }
                     // Cards that arrive after the first page — the cold start's starter slice, the runway
                     // that lands behind it, a load-more — *enter* instead of appearing. Without a transaction
                     // the list jumped from N to N+20 in a single frame, which reads as a flicker rather than
                     // as a feed filling up. The value is the published page itself, so the animation is
-                    // exactly "how much is on screen changed".
+                    // exactly "how much is on screen changed" — and only while the page fits on it: cards added
+                    // far below move nothing the reader sees, and animating them costs frames of a scroll.
                     .animation(
                         reduceMotion ? nil : .easeOut(duration: 0.28),
-                        value: runtime.presentation.sections.reduce(0) { $0 + $1.rows.count }
+                        value: min(8, runtime.presentation.sections.reduce(0) { $0 + $1.rows.count })
                     )
                     .padding(.top, feedTopPadding)
                     .scrollTargetLayout()
@@ -1143,6 +1148,10 @@ struct FeedScreen: View {
             scrollTargetID = lastScrollItemID
         }
         didRestoreScroll = true
+        #if DEBUG
+        await SmartFeedBackgroundScheduler.shared.runForHealthReportIfAsked()
+        await SmartFeedBackgroundScheduler.shared.askForDeliveryIfAsked()
+        #endif
     }
 
     private var shouldOfferCreateCollection: Bool {
@@ -1357,6 +1366,7 @@ struct FeedScreen: View {
     /// the same signal the session's window wants (`viewportChanged`), and the runtime turns it into
     /// ordinals plus the anchor it currently holds.
     private func handleViewportChanged(_ visibleIDs: [String]) {
+        FeedHealth.shared.viewportChanged(visibleIDs)
         guard !visibleIDs.isEmpty else { return }
         runtime.viewportChanged(visibleItemIDs: visibleIDs)
         var last: (id: String, ordinal: Int)?
@@ -1371,6 +1381,7 @@ struct FeedScreen: View {
 
     /// Scroll offset (points) beyond which the scroll-to-top button appears.
     private func handleScrollOffset(_ newOffset: CGFloat) {
+        FeedHealth.shared.scrolled(to: newOffset)
         if newOffset > 40 { userHasScrolled = true }
         let delta = newOffset - lastScrollOffset
         lastScrollOffset = newOffset
@@ -1468,6 +1479,7 @@ struct FeedScreen: View {
         switch phase {
         case .active:
             loader.setActivityState(.active)
+            runtime.sceneChanged(isActive: true)
             engine.refresh()
             // Do NOT restore scroll on foreground: SwiftUI already preserves
             // the position across background, so re-scrolling here only makes
@@ -1476,6 +1488,7 @@ struct FeedScreen: View {
             loader.setActivityState(.inactive)
         case .background:
             loader.setActivityState(.background)
+            runtime.sceneChanged(isActive: false)
             SmartFeedBackgroundScheduler.shared.schedule()
             AudioPlayerManager.shared.savePosition()
             // The persisted position is the card the viewport last saw, not an index into a page that
@@ -1501,7 +1514,7 @@ struct FeedScreen: View {
     private func handleWillEnterForeground() {
         Task {
             engine.refresh()
-            await loader.refreshIfStale()
+            await runtime.readerReturned()
         }
     }
 }
@@ -1693,7 +1706,8 @@ enum CompactFeedContent: Equatable {
 /// chip, verbatim: the legacy startup runway's counters, which a launch whose runtime acquires for never
 /// advances, because `LegacyAcquisitionGate` refuses that engine's requests
 /// (`docs/runtime-v2/baseline.md` §8.26) — measured on the chip as `· 71,234/77,443 sources` while the
-/// runtime watched 32 (`loading-progress-report.md` §6 item 1).
+/// runtime watched the window of the launch's catalogue it was acquiring from
+/// (`loading-progress-report.md` §6 item 1; the window moves as demand persists).
 ///
 /// The lane is a value so the choice is assertable without a rendering, and it is the structural half of
 /// "the legacy runway's counters are not read there": the session's case carries none of them, so the
@@ -1763,7 +1777,12 @@ enum CompactFeedDisplay: Equatable {
             // states no completion of its own to raise it for.
             guard statement != .noCatalogue else { return nil }
             let sentence = FeedLoadingDisplay.session(statement).detail
-            return .figures(counter: "· " + sentence, articles: nil, isComplete: false, label: sentence)
+            // Beside four buttons there is room for one figure; the sentence stays for VoiceOver.
+            var counter = sentence
+            if case .acquiring(let sources, _) = statement {
+                counter = String(localized: "\(sources.formatted()) sources")
+            }
+            return .figures(counter: "· " + counter, articles: nil, isComplete: false, label: sentence)
         case .legacy(let facts):
             if facts.isPreparingRunway || readyPulse {
                 return .figures(
@@ -2034,6 +2053,7 @@ private struct SourceSearchDetailView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(CircadianEngine.shared.fill)
 
                     HStack {
                         if let rawSiteURL = source.siteURL, let siteURL = URL(string: rawSiteURL) {
@@ -2247,7 +2267,7 @@ struct InitialFeedLoadingView: View {
                 Spacer(minLength: max(88, proxy.size.height * 0.13))
 
                 StartupSignalView(
-                    accent: engine.accent,
+                    accent: engine.ink,
                     isReady: display.isReady,
                     reduceMotion: reduceMotion
                 )
@@ -2303,7 +2323,7 @@ struct InitialFeedLoadingView: View {
                 VStack(spacing: 7) {
                     Text(String(localized: "Loading articles"))
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
 
                     ZStack {
                         Text(displayedSourceName.isEmpty ? display.title : displayedSourceName)
@@ -2311,7 +2331,7 @@ struct InitialFeedLoadingView: View {
                             .transition(.opacity)
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(engine.accent)
+                    .foregroundStyle(engine.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 300, minHeight: 42)

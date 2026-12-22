@@ -1349,4 +1349,88 @@ final class RetentionCoordinatorTests: RuntimeV2TestCase {
         )
         XCTAssertGreaterThanOrEqual(report.result(for: .publishedAssetBytes)?.protected ?? 0, 1)
     }
+
+    /// The app's own rule: what the reader left behind gives its images back, and nothing else. The cards
+    /// stay, because they are what says a story was already seen.
+    func testImagesLeftBehindAreReleasedAndTheirCardsStay() async throws {
+        let source = try ensureSource("catalog:alpha")
+        func digest(_ name: Character) -> String { String(repeating: name, count: 64) }
+        func imageCard(_ name: Character, in edition: EditionSnapshot, at ordinal: Int, row: SupplyRow, tag: String) throws
+            -> CardInsertRecord {
+            try oneCard(
+                edition: edition, ordinal: ordinal, row: row, revisionTag: tag,
+                media: PublishedMediaSet(
+                    primary: PublishedMediaRef(
+                        contentDigest: digest(name), recipeVersion: 1, pixelWidth: 30, pixelHeight: 10,
+                        mimeType: "image/png"
+                    ),
+                    alternates: [], placeholder: nil
+                ),
+                assetReferences: [PublishedAssetRefRecord(
+                    slot: .primary, role: .image, renderSlot: .primary, contentDigest: digest(name),
+                    recipeVersion: 1, aspectRatio: 3.0
+                )]
+            )
+        }
+        func row(_ name: Character) throws -> SupplyRow {
+            try insertSupplyRow(objectKey: "row-\(name)", sourceIDs: [source], observedAt: 0)
+        }
+        func state(_ name: Character) throws -> String? { try durabilityState(ofAssetID: assetID(digest: digest(name))) }
+
+        let context = try planContext()
+        let past = try row("a"), saved = try row("b")
+        try savedBookmark(subjectID: "legacy-saved", recordID: saved.recordID)
+        let old = try activateEdition(
+            context: context, revisionTag: "rev-1", epoch: 1, successorOf: nil,
+            committedAt: TestInstant.seconds(1),
+            assets: try ["a", "b"].map { try assetVersion(digest: digest($0), byteCount: 100) }
+        ) { [try imageCard("a", in: $0, at: 0, row: past, tag: "rev-1"),
+             try imageCard("b", in: $0, at: 1, row: saved, tag: "rev-1")] }
+        // Finished work names its image for ever; only work in progress may hold one.
+        let pastAsset = try assetID(digest: digest("a"))
+        try database.write { db in
+            try db.execute(sql: """
+                INSERT INTO media_preparation (
+                    origin_revision_id, candidate_key, role, state, asset_version_id, decision_revision, updated_at_ms
+                ) VALUES (?, 'image', 'image', 'prepared', ?, 1, 0)
+                """, arguments: [past.revisionID, pastAsset])
+        }
+        let names: [Character] = ["c", "d", "e", "f"]
+        let current = try activateEdition(
+            context: context, revisionTag: "rev-2", epoch: 2, successorOf: old.edition.editionID,
+            committedAt: TestInstant.seconds(2),
+            assets: try names.map { try assetVersion(digest: digest($0), byteCount: 100) }
+        ) { edition in
+            try names.enumerated().map { try imageCard($1, in: edition, at: $0, row: try row($1), tag: "rev-2") }
+        }
+        try database.write { db in
+            try db.execute(sql: """
+                INSERT INTO session_checkpoint VALUES (?, ?, ?, 2, 0, 'env', 'policy-1', 0)
+                """, arguments: [
+                context.canonicalSerialization, current.edition.editionID.rawValue,
+                current.receipt.cardIDs[2].rawValue,
+            ])
+        }
+
+        try declare(RetentionPolicy(retentionClass: .publishedAssetBytes, maxBytes: 0))
+        let collector = coordinator(
+            media: CountingMediaPort(), roots: ReadingRetentionRootProvider(reach: 1),
+            clock: SteppingClock(TestInstant.seconds(60))
+        )
+        _ = try await collector.run()
+
+        XCTAssertEqual(try state("a"), "bytes_removed", "a page the reader left")
+        XCTAssertEqual(try state("b"), "committed", "a saved article keeps its image")
+        XCTAssertEqual(try state("c"), "bytes_removed", "far behind on the page being read")
+        for name in names.dropFirst() { XCTAssertEqual(try state(name), "committed", "within reach: \(name)") }
+        XCTAssertEqual(try rowCount("published_card"), 6, "what was shown is still known")
+
+        // Published again, the same image is stored again, and counts again.
+        _ = try activateEdition(
+            context: context, revisionTag: "rev-3", epoch: 3, successorOf: current.edition.editionID,
+            committedAt: TestInstant.seconds(61),
+            assets: [try assetVersion(digest: digest("a"), byteCount: 100)]
+        ) { [try imageCard("a", in: $0, at: 0, row: past, tag: "rev-3")] }
+        XCTAssertEqual(try state("a"), "committed")
+    }
 }

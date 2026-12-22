@@ -273,7 +273,7 @@ final class PersonaExplorationUITests: XCTestCase {
         // flushed would make everything below a cold start wearing a warm label, so prove it *before*
         // terminating. Unreadable container = unverified (reported, not fatal); container read and holding no
         // usable page = a real invalidation, which guard 2 fails on.
-        let persistedBefore = reopenPersistedPageEvidence()
+        let persistedBefore = StoredPageEvidence.read()
         print("REOPEN guard1 persisted_on_disk=\(persistedBefore.usable ? 1 : 0) page_visible_before_terminate=\(pageVisibleBeforeTerminate ? 1 : 0) \(persistedBefore.evidence)")
 
         app.terminate()
@@ -360,7 +360,7 @@ final class PersonaExplorationUITests: XCTestCase {
 
         sleep(1)
         let settledCards = app.descendants(matching: .any).matching(reopenCardPredicate).allElementsBoundByIndex
-        let persistedAfter = reopenPersistedPageEvidence()
+        let persistedAfter = StoredPageEvidence.read()
 
         // One poll of resolution: `loading_last_ms` is the last sample that still saw the surface, so the window
         // is a lower bound and `loading_ms` is reported as the span between first and last sighting.
@@ -391,7 +391,7 @@ final class PersonaExplorationUITests: XCTestCase {
             // save-path miss, a signature mismatch a restore-ordering one — and the signature itself
             // (`FeedStore.pageCacheSignature`) is not reachable from the UI-test target, so the stored keys
             // are reported and the signature is declared unavailable rather than guessed.
-            print("REOPEN miss=no-card-within-30s layer=indeterminate stored_keys=\(persistedBefore.pageKeys.joined(separator: ",")) computed_signature=unavailable-in-test-target (pageCacheSignature lives in the app target)")
+            print("REOPEN miss=no-card-within-30s layer=indeterminate stored_keys=\(persistedBefore.editions.joined(separator: ",")) computed_signature=unavailable-in-test-target (pageCacheSignature lives in the app target)")
             // And the run must not end green on it: the journey reached this point only after a page was on screen
             // (the readiness gate), so a relaunch that renders no card for 30 s is the warm start failing, not a slow
             // network. The two preconditions travel in the message so the verdict can be checked without the log.
@@ -912,79 +912,6 @@ final class PersonaExplorationUITests: XCTestCase {
         }
         sleep(8)
         return true
-    }
-
-    // MARK: - Reopen measurement helpers
-
-    /// What the app container holds for the persisted first page, read from the test runner.
-    private struct ReopenPersistedPage {
-        /// False when the container could not be located/read at all — unverified, not proven absent.
-        var containerFound: Bool
-        var evidence: String
-        /// The stored keys: the `visible-page-cache*` file names that key the persisted page.
-        var pageKeys: [String]
-        var usable: Bool
-    }
-
-    /// Guard 1's evidence. The app's container is found without hardcoding a device UDID: this runner's
-    /// `NSHomeDirectory()` is `<device>/data/Containers/Data/Application/<runner-uuid>`, so four
-    /// `deleteLastPathComponent()` calls land on `<device>/data`, whose `Containers/Data/Application`
-    /// holds the app's container — the sibling whose metadata plist names `com.feedmine.app`. The persisted
-    /// first page is `Library/Caches/visible-page-cache*.json` (`FeedDisplayState.pageCacheURL`).
-    private func reopenPersistedPageEvidence() -> ReopenPersistedPage {
-        var deviceData = URL(fileURLWithPath: NSHomeDirectory())
-        for _ in 0..<4 { deviceData.deleteLastPathComponent() }
-        let applications = deviceData.appendingPathComponent("Containers/Data/Application")
-        let candidates = (try? FileManager.default.contentsOfDirectory(at: applications, includingPropertiesForKeys: nil)) ?? []
-        var container: URL?
-        for candidate in candidates {
-            let metadata = candidate.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist")
-            guard let data = try? Data(contentsOf: metadata),
-                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
-                  let fields = plist as? [String: Any],
-                  (fields["MCMMetadataIdentifier"] as? String) == "com.feedmine.app" else { continue }
-            container = candidate
-            break
-        }
-        guard let appContainer = container else {
-            return ReopenPersistedPage(
-                containerFound: false,
-                evidence: "container=unreadable searched=\(applications.path) candidates=\(candidates.count)",
-                pageKeys: [],
-                usable: false
-            )
-        }
-        let caches = appContainer.appendingPathComponent("Library/Caches")
-        let entries = (try? FileManager.default.contentsOfDirectory(
-            at: caches,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
-        )) ?? []
-        let pages = entries.filter { $0.lastPathComponent.hasPrefix("visible-page-cache") && $0.pathExtension == "json" }
-        var keys: [String] = []
-        var described: [String] = []
-        var usable = false
-        for page in pages.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            let values = try? page.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-            let items = Self.reopenPageItemCount(at: page)
-            usable = usable || items > 0
-            keys.append(page.lastPathComponent)
-            described.append("\(page.lastPathComponent){bytes=\(values?.fileSize ?? -1) items=\(items) mtime=\(Int(values?.contentModificationDate?.timeIntervalSince1970 ?? 0))}")
-        }
-        return ReopenPersistedPage(
-            containerFound: true,
-            evidence: "container=found pages=\(pages.count) " + described.joined(separator: " "),
-            pageKeys: keys,
-            usable: usable
-        )
-    }
-
-    /// Item count of a persisted page, straight from the JSON — the page's own content, not a file size.
-    private static func reopenPageItemCount(at url: URL) -> Int {
-        guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data),
-              let fields = object as? [String: Any],
-              let items = fields["items"] as? [Any] else { return -1 }
-        return items.count
     }
 
     /// The `<lang>` segment of a card identity, `feed-item-<lang>-<id>` (`FeedItemView.swift:82`).

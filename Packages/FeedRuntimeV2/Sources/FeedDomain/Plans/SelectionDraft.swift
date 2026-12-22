@@ -174,6 +174,8 @@ public struct SupplyCandidate: Hashable, Sendable {
     public let providerKey: ProviderStableKey?
     /// Distinct media roles the revision declares, sorted (plan §6 canonical group).
     public let mediaRoles: [MediaRole]
+    /// The declared headline alone, for a rule that reads titles and not summaries.
+    public let headline: String?
     /// Headline plus summary, the text a keyword filter or preference matches (never the body).
     public let filterText: String
     public let observedAt: Date
@@ -190,6 +192,7 @@ public struct SupplyCandidate: Hashable, Sendable {
         sourceKey: EditorialSourceKey,
         providerKey: ProviderStableKey?,
         mediaRoles: [MediaRole],
+        headline: String? = nil,
         filterText: String,
         observedAt: Date,
         sortDate: Date,
@@ -203,6 +206,7 @@ public struct SupplyCandidate: Hashable, Sendable {
         self.sourceKey = sourceKey
         self.providerKey = providerKey
         self.mediaRoles = mediaRoles.sorted { $0.rawValue < $1.rawValue }
+        self.headline = headline
         self.filterText = filterText
         self.observedAt = observedAt
         self.sortDate = sortDate
@@ -332,6 +336,12 @@ public struct SelectionReadReport: Hashable, Sendable {
     public let scanBudgetReached: Bool
     /// `EXPLAIN QUERY PLAN` lines of the page query, verbatim.
     public let queryPlan: [String]
+    /// Where this walk stopped reading the canonical supply, so the next composition of the same
+    /// context can continue instead of re-ranking the candidates this one already published.
+    ///
+    /// It is the last `origin_record_id` the walk examined, in the supply's own key order — not an
+    /// editorial rank and not a content key. `nil` when the walk read nothing at all.
+    public let nextCursor: Int64?
 
     public init(
         poolLimit: Int,
@@ -341,7 +351,8 @@ public struct SelectionReadReport: Hashable, Sendable {
         stepWindowRows: [Int],
         supplyExhausted: Bool,
         scanBudgetReached: Bool,
-        queryPlan: [String]
+        queryPlan: [String],
+        nextCursor: Int64? = nil
     ) {
         self.poolLimit = poolLimit
         self.pages = pages
@@ -351,6 +362,7 @@ public struct SelectionReadReport: Hashable, Sendable {
         self.supplyExhausted = supplyExhausted
         self.scanBudgetReached = scanBudgetReached
         self.queryPlan = queryPlan
+        self.nextCursor = nextCursor
     }
 }
 
@@ -399,6 +411,23 @@ public struct SelectionDraft: Hashable, Sendable {
         self.readReport = readReport
         self.strictChoiceCount = strictChoiceCount
         self.supplyExhausted = supplyExhausted
+    }
+
+    /// The same draft offering other choices, in the order given.
+    public func offering(_ choices: [SelectionChoice]) -> SelectionDraft {
+        SelectionDraft(
+            context: context,
+            editorialRevision: editorialRevision,
+            algorithmVersion: algorithmVersion,
+            selectionSchemaVersion: selectionSchemaVersion,
+            supplyGeneration: supplyGeneration,
+            seed: seed,
+            choices: choices,
+            clusters: clusters,
+            readReport: readReport,
+            strictChoiceCount: strictChoiceCount,
+            supplyExhausted: supplyExhausted
+        )
     }
 
     /// The relaxed preferences, sorted and deduplicated. A dictionary never decides this order.
@@ -461,16 +490,30 @@ public struct SelectionDraft: Hashable, Sendable {
 
 // MARK: - Published history (repetition window)
 
-/// One already published occurrence. It is what the repetition window counts; the edition id makes the
-/// occurrence distinct even when the content key repeats (plan §8).
+/// One occurrence of content in the published log, as the repetition rule needs to see it.
+///
+/// The revision is part of this identity on purpose: a *distinct* occurrence means a new revision of
+/// content already inside the window, not the same card published twice (ADR-007 D13). Without it the
+/// rule could only count keys, and a composition that appends to the edition the reader is already on —
+/// a replenishment — would republish the page it just published.
 public struct PublishedOccurrence: Hashable, Sendable {
     public let stableKey: SupplyStableKey
+    /// The canonical revision this occurrence froze. A candidate whose revision is already inside the
+    /// window is not a distinct occurrence of the same content.
+    public let originRevisionID: OriginRevisionID
     public let editionID: EditionID
     public let ordinal: Int
     public let publishedAt: Date
 
-    public init(stableKey: SupplyStableKey, editionID: EditionID, ordinal: Int, publishedAt: Date) {
+    public init(
+        stableKey: SupplyStableKey,
+        originRevisionID: OriginRevisionID,
+        editionID: EditionID,
+        ordinal: Int,
+        publishedAt: Date
+    ) {
         self.stableKey = stableKey
+        self.originRevisionID = originRevisionID
         self.editionID = editionID
         self.ordinal = ordinal
         self.publishedAt = publishedAt

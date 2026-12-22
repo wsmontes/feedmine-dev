@@ -204,6 +204,14 @@ final class FeedEngineBoundaryTests: XCTestCase {
 }
 
 final class CatalogUpdateServiceTests: XCTestCase {
+    /// The app reads its own bundle the way it is really packaged. The lookup named a folder the bundle does not
+    /// have, so no launch ever saw its catalogue's manifest: revision 0, and no source count.
+    func testTheShippedBundleCarriesItsCatalogueSnapshot() throws {
+        let snapshot = try XCTUnwrap(CatalogRuntimePaths.live.activeSnapshot(includeManagedSnapshot: false))
+        XCTAssertGreaterThanOrEqual(snapshot.manifest.revision, 6)
+        XCTAssertEqual(snapshot.catalogURL, CatalogRuntime.activeCatalogURL())
+    }
+
     func testNewRevisionStagesAddsDeletesAndActivatesLocalSnapshot() async throws {
         let fixture = try await CatalogUpdateFixture.make(
             bundledFiles: [

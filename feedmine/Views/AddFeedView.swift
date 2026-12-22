@@ -88,7 +88,7 @@ struct AddFeedView: View {
                         showNewCollection = true
                     } label: {
                         Label("New Collection…", systemImage: "folder.badge.plus")
-                            .foregroundStyle(engine.accent)
+                            .foregroundStyle(engine.ink)
                     }
                     .accessibilityIdentifier("add-feed-new-collection")
                 } header: {
@@ -155,7 +155,7 @@ struct AddFeedView: View {
                         }
                         if filedSourceCount > 0, let selectedCollectionName {
                             Label("\(filedSourceCount) saved to \(selectedCollectionName)", systemImage: "folder.fill")
-                                .foregroundStyle(engine.accent)
+                                .foregroundStyle(engine.ink)
                                 .font(.caption)
                         }
                         if result.unreachableCount > 0 {

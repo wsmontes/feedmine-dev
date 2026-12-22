@@ -286,11 +286,11 @@ final class FeedmineUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 20), "Unified search field must open")
         guard field.exists else { return }
         field.tap()
-        field.typeText("Turk Astronomi")
+        field.typeText("Astronomia Online")
         field.typeText("\n")
 
         XCTAssertTrue(app.staticTexts["Sources"].waitForExistence(timeout: 12))
-        let recoveredSource = app.staticTexts["Türk Astronomi Derneği (TAD)"].firstMatch
+        let recoveredSource = app.staticTexts["Astronomía Online"].firstMatch
         XCTAssertTrue(
             recoveredSource.waitForExistence(timeout: 8),
             "A recovered source must be discoverable through its analyzed catalog metadata"
@@ -298,7 +298,7 @@ final class FeedmineUITests: XCTestCase {
         recoveredSource.tap()
 
         XCTAssertTrue(
-            app.navigationBars["Türk Astronomi Derneği (TAD)"].waitForExistence(timeout: 8),
+            app.navigationBars["Astronomía Online"].waitForExistence(timeout: 8),
             "The recovered source result must open its exact source view"
         )
         XCTAssertTrue(
@@ -525,10 +525,7 @@ final class FeedmineUITests: XCTestCase {
     private func waitForFeedItemIdentifiers(timeout: TimeInterval) -> [String] {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
-            let identifiers = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "feed-item-"))
-                .allElementsBoundByIndex
-                .map(\.identifier)
+            let identifiers = FeedSurface.onScreenCardIDs(app)
             if !identifiers.isEmpty { return identifiers }
             usleep(100_000)
         } while Date() < deadline

@@ -6,6 +6,32 @@ import Foundation
 /// The resulting `[String: Double]` dictionary is then passed to SourceScheduler,
 /// Reservoir, coverage mining, progressive fetch, and cold start — all O(1) lookups.
 enum PresetScorer {
+    /// The sources a scoring preset stands for: the best of the catalogue by its own multiplier.
+    ///
+    /// The bar is set over every candidate, so a small language does not lower it; when few of the scoped
+    /// sources reach it, the best of them make the feed instead.
+    static func preferred(
+        _ scoped: [FeedSource],
+        of candidates: [FeedSource],
+        by preset: PresetSelector,
+        profile: CuratedProfileDefinition?
+    ) -> [FeedSource] {
+        let atLeast = 200
+        guard scoped.count > atLeast else { return scoped }
+        let scores = buildMultipliers(preset: preset, sources: candidates, curatedProfile: profile)
+        let share = preset == .editorial(.globalMix) ? 0.5 : 0.05
+        let ranked = candidates.map { scores[$0.url] ?? 1 }.sorted(by: >)
+        guard !ranked.isEmpty else { return scoped }
+        let bar = ranked[min(ranked.count - 1, Int(Double(ranked.count) * share))]
+        let missing = buildMultipliers(
+            preset: preset, sources: scoped.filter { scores[$0.url] == nil }, curatedProfile: profile
+        )
+        func score(_ source: FeedSource) -> Double { scores[source.url] ?? missing[source.url] ?? 1 }
+        let best = scoped.filter { score($0) > bar }
+        guard best.count < atLeast else { return best }
+        return Array(scoped.sorted { score($0) > score($1) }.prefix(atLeast))
+    }
+
     /// Build a dictionary mapping source URL → scoring multiplier for the given preset.
     ///
     /// - Parameters:

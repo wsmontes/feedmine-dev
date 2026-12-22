@@ -989,6 +989,11 @@ final class FeedStore {
     var whatsNewItems: [FeedItem] { whatsNewManager.whatsNewItems }
 
     private var hasStarted = false             // guards one-time startup work
+    /// The saved filters, or the first launch's language default, are in effect.
+    @ObservationIgnored private var hasSettledFilters = false
+    /// The launch is under way and the filters read as empty because they have not been restored yet.
+    /// Whoever fetches for the reader's filters waits for this instead of fetching for none.
+    var isRestoringFilters: Bool { hasStarted && !hasSettledFilters }
     private let usesPersistentStorage: Bool
     nonisolated private static let coldStartMinimumSourceCount = 100
     nonisolated private static let coldStartCatalogSourceCount = 240
@@ -1063,7 +1068,7 @@ final class FeedStore {
     private var progressiveFetchTask: Task<Void, Never>?
     private var coverageMiningTask: Task<Void, Never>?
     private var isCoverageMiningActive = false
-    private var backgroundRefreshTask: Task<Void, Never>?
+    private(set) var backgroundRefreshTask: Task<Void, Never>?
     private var smartFeedMaintenanceTask: Task<Void, Never>?
     private var smartFeedRefreshesInFlight: Set<Int64> = []
     private var activityState: FeedActivityState = .active
@@ -2034,12 +2039,13 @@ final class FeedStore {
 
     // MARK: - Start (cold + warm)
 
+    #if DEBUG
     /// The environment this launch's timings were measured in.
     ///
     /// Free space is not decoration: on this machine the *same* SQLite read took 24 894 ms with 1,4 GiB free
     /// and 128 ms with 2,7 GiB free (`[Reload] phases dbMs=…`), a factor of 194. A timing without the
     /// free-space figure beside it cannot be compared with any other run — including a run of the release
-    /// bar on a different day.
+    /// bar on a different day. Debug only: reading free space for a log is not a use the App Store accepts.
     private func logPerformanceEnvironment() {
         let home = URL(fileURLWithPath: NSHomeDirectory())
         let values = try? home.resourceValues(forKeys: [
@@ -2055,6 +2061,7 @@ final class FeedStore {
         )
         Log.feed.info("[PerfEnv] freeImportant=\(important) freeAvailable=\(available) physicalMemory=\(memory) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled ? 1 : 0) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
     }
+    #endif
 
     /// Publish the page a cold-start batch has earned, and end the initial runway.
     ///
@@ -2110,6 +2117,20 @@ final class FeedStore {
         }
     }
 
+    /// Set language default on first launch — only applies when no
+    /// persisted language filter was restored before it.
+    private func applyLanguageDefaultIfNeeded() {
+        guard !Settings.hasInitializedLanguageDefault else { return }
+        if let lang = Locale.current.language.languageCode?.identifier {
+            let availableLangs = Self.normalizedLanguageSet(registry.sources.compactMap(\.language))
+            if availableLangs.contains(lang) {
+                activeLanguages = [lang]
+                persistFilters()
+            }
+        }
+        Settings.hasInitializedLanguageDefault = true
+    }
+
     /// One-time startup: parse OPML, start the network monitor, hydrate from
     /// SQLite, snapshot the What's New baseline, and kick off the first fetch.
     /// Idempotent — calling it again (e.g. the view reappearing) is a no-op;
@@ -2118,7 +2139,9 @@ final class FeedStore {
         guard !hasStarted else { return }
         hasStarted = true
         installMediaUpgradeHandler()
+        #if DEBUG
         logPerformanceEnvironment()
+        #endif
         // What the app actually sees in `Settings`, before anything can clear it: a filter that never reaches
         // `restoreFilters` (because it was never visible here) and one that is cleared by the restore are
         // different defects with the same symptom — an unfiltered feed and no explanation.
@@ -2147,71 +2170,94 @@ final class FeedStore {
         // it before touching the bundled catalogue so a retained personal feed
         // can paint from SQLite while OPML/taxonomy startup continues.
         activePreset = Settings.activePreset
-        if case .collection(let collectionID, _) = activePreset {
-            await rebuildPresetMultipliers(for: activePreset)
+        // Who owns the Main Feed in this process, stated once at launch and read here — never negotiated at
+        // runtime. `compose` closes the gate exactly when the resolved mode owns acquisition, so the gate is
+        // that statement (plan §13, contract I-8): with it closed, the legacy lane does not prepare a Main
+        // Feed page *at all*, because the presentation draws the session's page and a page built here could
+        // not reach a reader. Only the page is skipped; every part of the launch a surface still needs runs
+        // below (contract P1.2).
+        //
+        // What this replaces, measured: before the boundary, a `v2Full` launch built the legacy page anyway —
+        // the cached page was restored and published (`page[restore] items=1`), the cold-start loop started
+        // against 200 sources, made 50 requests the gate refused, and settled `.ready` on a page nobody drew.
+        let legacyOwnsMainFeedPage = !LegacyAcquisitionGate.isClosed
+        if legacyOwnsMainFeedPage {
+            // Phase 1: what the legacy lane can put on screen before the catalogue is ready — the whole point
+            // of its ordering, since the cached page is published first and re-stamped as the rest of the
+            // launch completes. Phase 2 is at the end of the launch, once the state it needs is in.
+            if case .collection(let collectionID, _) = activePreset {
+                await rebuildPresetMultipliers(for: activePreset)
 
-            // Taxonomy needs the catalogue before it can be restored safely.
-            // Every other persisted overlay is independent, so restore those
-            // now and apply them to the cache-only first paint as usual.
-            if Settings.hasInitializedLanguageDefault,
-               Settings.filterTaxonomyNodes.isEmpty,
-               case .collection(let currentID, _) = activePreset,
-               currentID == collectionID {
-                restoreFilters()
-                do {
-                    try await hydrateCollectionPresetFromCache(collectionID: collectionID)
-                    if !visibleItems.isEmpty {
-                        display.setIsPreparingInitialRunway(false)
-                        display.setLoadingState(.idle)
-                        display.setFeedDisplayPhase(.ready(contextID: presentationEpoch))
+                // Taxonomy needs the catalogue before it can be restored safely.
+                // Every other persisted overlay is independent, so restore those
+                // now and apply them to the cache-only first paint as usual.
+                if Settings.hasInitializedLanguageDefault,
+                   Settings.filterTaxonomyNodes.isEmpty,
+                   case .collection(let currentID, _) = activePreset,
+                   currentID == collectionID {
+                    restoreFilters()
+                    do {
+                        try await hydrateCollectionPresetFromCache(collectionID: collectionID)
+                        if !visibleItems.isEmpty {
+                            display.setIsPreparingInitialRunway(false)
+                            display.setLoadingState(.idle)
+                            display.setFeedDisplayPhase(.ready(contextID: presentationEpoch))
+                        }
+                    } catch {
+                        Log.feed.error("early collection preset cache hydration failed: \(error)")
                     }
-                } catch {
-                    Log.feed.error("early collection preset cache hydration failed: \(error)")
+                }
+            } else if activePreset.collectionID == nil,
+                      !activePreset.isSmartFeed,
+                      !activePreset.isLastClicked,
+                      !activePreset.isCuratedFeed {
+                // The same rule, for the common feed, and it is the case that
+                // actually needs it: a warm install already holds a valid page in
+                // SQLite plus a ~14 KB `visible-page-cache.json`, yet that page was
+                // only published after the OPML parse (118 bundled files, ~26 MB
+                // parse cache), the taxonomy load or build (~8.8 MB cache), the
+                // filter restore, the read state and the bookmarks. Measured on a
+                // warm simulator container: first content at ~23 s, against the
+                // release target of one second for a *local* page.
+                //
+                // Restoring the persisted filters first is exactly what makes the
+                // cached page's composition match the one now in effect — the
+                // filters and the cache are both written from `Settings`, so they
+                // agree by construction. Taxonomy-node filters are the exception:
+                // they can only be validated once the taxonomy exists, so that case
+                // keeps the old order and simply waits. Scoring multipliers are not
+                // rebuilt here: the cached page needs filters, not ranking, and the
+                // existing call later in `start()` stays the only writer.
+                if Settings.filterTaxonomyNodes.isEmpty {
+                    restoreFilters()
+                    await loadReadState()
+                    reservoir.readItemIDs = consumedItemIDs
+                    bookmarkedItemIDs = await bookmarkStore.allBookmarkedItemIDsAsync()
+                    // Publish before the catalogue finishes. The rest of `start()` no longer finds an empty feed, so the
+                    // restored items are kept and only re-stamped once the full registry, taxonomy and read state are in —
+                    // the page never goes back to the waiting screen.
+                    await restorePreparedPageIfAny(generation: filterGeneration, reason: "launch")
                 }
             }
-        } else if activePreset.collectionID == nil,
-                  !activePreset.isSmartFeed,
-                  !activePreset.isLastClicked,
-                  !activePreset.isCuratedFeed {
-            // The same rule, for the common feed, and it is the case that
-            // actually needs it: a warm install already holds a valid page in
-            // SQLite plus a ~14 KB `visible-page-cache.json`, yet that page was
-            // only published after the OPML parse (118 bundled files, ~26 MB
-            // parse cache), the taxonomy load or build (~8.8 MB cache), the
-            // filter restore, the read state and the bookmarks. Measured on a
-            // warm simulator container: first content at ~23 s, against the
-            // release target of one second for a *local* page.
-            //
-            // Restoring the persisted filters first is exactly what makes the
-            // cached page's composition match the one now in effect — the
-            // filters and the cache are both written from `Settings`, so they
-            // agree by construction. Taxonomy-node filters are the exception:
-            // they can only be validated once the taxonomy exists, so that case
-            // keeps the old order and simply waits. Scoring multipliers are not
-            // rebuilt here: the cached page needs filters, not ranking, and the
-            // existing call later in `start()` stays the only writer.
-            if Settings.filterTaxonomyNodes.isEmpty {
-                restoreFilters()
-                await loadReadState()
-                reservoir.readItemIDs = consumedItemIDs
-                bookmarkedItemIDs = await bookmarkStore.allBookmarkedItemIDsAsync()
-                // Publish before the catalogue finishes. The rest of `start()` no longer finds an empty feed, so the
-                // restored items are kept and only re-stamped once the full registry, taxonomy and read state are in —
-                // the page never goes back to the waiting screen.
-                await restorePreparedPageIfAny(generation: filterGeneration, reason: "launch")
-            }
-        }
 
-        // On the first installation the full OPML registry and taxonomy still
-        // need to be reconstructed. Start a small, language-matched network
-        // race from the bundled compiled catalog while that CPU work runs so
-        // first content is not serialized behind thousands of OPML files.
-        if activePreset.collectionID == nil && !activePreset.isSmartFeed {
-            firstLaunchBootstrapTask = startFirstLaunchBootstrapIfNeeded()
+            // On the first installation the full OPML registry and taxonomy still
+            // need to be reconstructed. Start a small, language-matched network
+            // race from the bundled compiled catalog while that CPU work runs so
+            // first content is not serialized behind thousands of OPML files.
+            if activePreset.collectionID == nil, !activePreset.isSmartFeed {
+                firstLaunchBootstrapTask = startFirstLaunchBootstrapIfNeeded()
+            }
         }
 
         let endOPMLMetric = FeedMetrics.beginInterval("OPML.load")
         await registry.loadFromOPML()
+        // The runtime's first page waits for the filters. Only a saved topic needs the taxonomy to be
+        // validated, so every other launch settles them here rather than after the taxonomy is built.
+        if !legacyOwnsMainFeedPage, Settings.filterTaxonomyNodes.isEmpty {
+            restoreFilters()
+            applyLanguageDefaultIfNeeded()
+            hasSettledFilters = true
+        }
         startupTotalSourceCount = registry.sourceCount
         // Dynamic target: the progress bar denominator reflects the actual
         // number of enabled sources, not a hardcoded 100. Capped at 100
@@ -2268,19 +2314,8 @@ final class FeedStore {
             Task { await rebuildPresetMultipliers() }
         }
 
-        // Set language default on first launch — only applies when no
-        // persisted language filter was restored above.
-        if !Settings.hasInitializedLanguageDefault {
-            let deviceLang = Locale.current.language.languageCode?.identifier
-            if let lang = deviceLang {
-                let availableLangs = Self.normalizedLanguageSet(registry.sources.compactMap(\.language))
-                if availableLangs.contains(lang) {
-                    activeLanguages = [lang]
-                    persistFilters()
-                }
-            }
-            Settings.hasInitializedLanguageDefault = true
-        }
+        applyLanguageDefaultIfNeeded()
+        hasSettledFilters = true
 
         let endReadStateMetric = FeedMetrics.beginInterval("ReadState.load")
         await loadReadState()
@@ -2290,6 +2325,52 @@ final class FeedStore {
         // main actor during startup.
         bookmarkedItemIDs = await bookmarkStore.allBookmarkedItemIDsAsync()
         startSmartFeedMaintenance(initialDelay: 30)
+
+        // The work that is *not* the page runs either way: the What's New surface's own baseline and seed,
+        // and the legacy database's maintenance. Neither is acquisition and neither is the Main Feed page, so
+        // the statement below has no business stopping them (contract P1.2 — disable the *page*, not the
+        // surfaces that still depend on the store).
+        //
+        // Snapshot baseline for "What's New" — persisted so items don't vanish
+        // just because the app restarted. Falls back to now on first launch.
+        if let persisted = UserDefaults.standard.object(forKey: Self.lastWhatsNewSeenAtKey) as? Date {
+            whatsNewManager.whatsNewBaselineDate = persisted
+        } else {
+            whatsNewManager.whatsNewBaselineDate = Date()
+        }
+
+        // Seed What's New from local data now. Fresh network candidates arrive
+        // through the starter/progressive pipeline, so a second 30-source
+        // booster would only compete with first paint for bandwidth.
+        refreshWhatsNew(shouldBoost: false)
+
+        // Maintenance is deliberately outside the startup runway. On a fresh
+        // database even VACUUM can contend with ingestion and delay first paint.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled else { return }
+            await self?.performLightExpurgo()
+        }
+        Task.detached(priority: .background) { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            guard !Task.isCancelled else { return }
+            await self?.performHeavyMaintenance()
+        }
+
+        // Everything below is the Main Feed page and nothing else: the late cached-page restore, the
+        // collection/last-clicked/smart-feed branches, the cold-start bootstrap with its whole-catalogue
+        // deadlines, the slow-drip refresh, the coverage mining, and the watchdog that settles the page's
+        // phase. Everything a surface still needs has already run — the catalogue, the taxonomy, the filters,
+        // the preset multipliers, the read state, the bookmarks, the What's New seed and the database
+        // maintenance.
+        //
+        // So this is the same statement as above, at the phase boundary the interleaving forced: the last
+        // part of the launch a launching app needs is done, and the rest is a page. With the gate closed it
+        // is not built (contract P1.2).
+        guard legacyOwnsMainFeedPage else {
+            await loadStoredSelection()
+            return
+        }
 
         // Warm start: collection presets can address sources that are absent
         // from the bundled registry, so hydrate their exact member URLs instead
@@ -2374,14 +2455,6 @@ final class FeedStore {
             prefetchUpcoming()
         }
 
-        // Snapshot baseline for "What's New" — persisted so items don't vanish
-        // just because the app restarted. Falls back to now on first launch.
-        if let persisted = UserDefaults.standard.object(forKey: Self.lastWhatsNewSeenAtKey) as? Date {
-            whatsNewManager.whatsNewBaselineDate = persisted
-        } else {
-            whatsNewManager.whatsNewBaselineDate = Date()
-        }
-
         // Collection presets own an explicit source set, including personal
         // sources that do not exist in (or depend on) the enabled catalogue.
         // Cache hydration above owns first paint; refresh the same members
@@ -2435,11 +2508,6 @@ final class FeedStore {
         // preparation state until the 100-source runway is actually ready;
         // showing "no articles" while useful collection is in flight is false.
         display.setLoadingState(visibleItems.isEmpty ? .initial : .idle)
-
-        // Seed What's New from local data now. Fresh network candidates arrive
-        // through the starter/progressive pipeline, so a second 30-source
-        // booster would only compete with first paint for bandwidth.
-        refreshWhatsNew(shouldBoost: false)
 
         // Offline fast path: skip the cold-start network loop entirely when
         // connectivity is already KNOWN to be unavailable. Each fetch attempt
@@ -2594,19 +2662,6 @@ final class FeedStore {
         // Slow-drip background refresh — keeps the database and What's New
         // fed with fresh content continuously while the app is in foreground.
         startBackgroundRefresh()
-
-        // Maintenance is deliberately outside the startup runway. On a fresh
-        // database even VACUUM can contend with ingestion and delay first paint.
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
-            guard !Task.isCancelled else { return }
-            await self?.performLightExpurgo()
-        }
-        Task.detached(priority: .background) { [weak self] in
-            try? await Task.sleep(for: .seconds(60))
-            guard !Task.isCancelled else { return }
-            await self?.performHeavyMaintenance()
-        }
 
         // Startup watchdog: if the phase never left .preparing, force the
         // transition so the loading screen can never linger forever. Fires
@@ -4170,6 +4225,25 @@ final class FeedStore {
         isSearchLoading = false
     }
 
+    /// Runs `work` over the groups in order, `lanes` at a time. A group that answers `false` closes its lane.
+    static func sweep<Group: Sendable>(
+        _ groups: [Group],
+        lanes: Int,
+        _ work: @escaping @MainActor (Group) async -> Bool
+    ) async {
+        var waiting = groups.makeIterator()
+        await withTaskGroup(of: Bool.self) { tasks in
+            for _ in 0..<max(1, lanes) {
+                guard let group = waiting.next() else { break }
+                tasks.addTask { await work(group) }
+            }
+            while let goesOn = await tasks.next() {
+                guard goesOn, let group = waiting.next() else { continue }
+                tasks.addTask { await work(group) }
+            }
+        }
+    }
+
     private func runRemoteSearchSweep(
         expression: SearchExpression,
         includeSources: Bool,
@@ -4215,12 +4289,16 @@ final class FeedStore {
             return
         }
 
-        let batchSize = 32
-        for start in stride(from: 0, to: sources.count, by: batchSize) {
+        // Small groups in parallel: a source that never answers holds its own group, not the search.
+        let batchSize = 16
+        let chunks = stride(from: 0, to: sources.count, by: batchSize).map {
+            Array(sources[$0..<min($0 + batchSize, sources.count)])
+        }
+        await Self.sweep(chunks, lanes: 4) { [weak self] chunk in
+            guard let self else { return false }
             guard !Task.isCancelled,
                   isSearching,
-                  generation == searchGeneration else { return }
-            let chunk = Array(sources[start..<min(start + batchSize, sources.count)])
+                  generation == searchGeneration else { return false }
             // P3/P8: the sweep leads only what no other producer is already refilling; a chunk with nothing
             // left to lead still advances the scan cursor so the progress denominator cannot stall.
             let grant = claimSourceDemand(chunk.map(\.url), purpose: .searchSweep)
@@ -4233,16 +4311,15 @@ final class FeedStore {
                     searchTotalSourceCount,
                     searchScannedSourceCount + chunk.count
                 )
-                continue
+                return true
             }
-            let result = await fetcher.fetchAll(
-                grantedChunk,
-                maxConcurrent: min(16, chunk.count)
-            )
+            let result = await LegacyAcquisitionGate.$readerAsked.withValue(true) {
+                await fetcher.fetchAll(grantedChunk, maxConcurrent: 6)
+            }
             finishSourceDemand(grant, outcomes: result.sourceOutcomes)
             guard !Task.isCancelled,
                   isSearching,
-                  generation == searchGeneration else { return }
+                  generation == searchGeneration else { return false }
 
             let itemCounts = Dictionary(
                 grouping: result.items,
@@ -4270,7 +4347,7 @@ final class FeedStore {
             let actualNew = await persistFetchedItems(result.items)
             guard !Task.isCancelled,
                   isSearching,
-                  generation == searchGeneration else { return }
+                  generation == searchGeneration else { return false }
             if !actualNew.isEmpty {
                 searchDiscoveredItemCount += actualNew.count
                 collectWhatsNewCandidates(actualNew)
@@ -4288,6 +4365,7 @@ final class FeedStore {
                 includeContents: includeContents,
                 generation: generation
             )
+            return true
         }
     }
 
@@ -4623,7 +4701,7 @@ final class FeedStore {
         registry.toggleSource(sourceURL)
         if !wasEnabled {
             // Enabling a single feed — fetch it immediately
-            if let source = registry.sources.first(where: { $0.url == sourceURL }) {
+            if !LegacyAcquisitionGate.isClosed, let source = registry.sources.first(where: { $0.url == sourceURL }) {
                 // Same pattern as setRegionEnabled: hold a reference so a
                 // rapid toggle can cancel the in-flight enable, and guard on
                 // filterGeneration so stale fetches never publish results
@@ -4736,6 +4814,13 @@ final class FeedStore {
         presetRebuildTask = Task { [weak self] in
             guard let self else { return }
             await self.rebuildPresetMultipliers(for: preset)
+            guard !LegacyAcquisitionGate.isClosed else {
+                // The runtime's session draws every other selection: only the stored ones are read here.
+                guard !Task.isCancelled, self.activePreset == preset else { return }
+                self.restartActiveSearchIfNeeded()
+                await self.loadStoredSelection()
+                return
+            }
             guard !Task.isCancelled, self.activePreset == preset,
                   self.presetGeneration == capturedGeneration else { return }
             self.restartActiveSearchIfNeeded()
@@ -4886,6 +4971,41 @@ final class FeedStore {
         display.setLoadingState(.idle)
     }
 
+    /// Reads the page of a selection made of stored posts, which no feed runtime composes.
+    private func loadStoredSelection() async {
+        if let smartFeedID = activePreset.smartFeedID {
+            await loadSmartFeedFeed(id: smartFeedID)
+        } else if activePreset.isLastClicked {
+            await loadLastClickedFeed()
+        } else {
+            return
+        }
+        display.setIsPreparingInitialRunway(false)
+        display.setLoadingState(.idle)
+        display.setFeedDisplayPhase(
+            visibleItems.isEmpty ? .empty(contextID: presentationEpoch) : .ready(contextID: presentationEpoch)
+        )
+    }
+
+    /// Moves when the sources a preset stands for do, without the preset itself changing.
+    private(set) var presetSourcesRevision = 0
+
+    /// The sources the active preset narrows the feed to, or `nil` when it narrows nothing.
+    func presetSources() async throws -> PresetSources? {
+        switch activePreset {
+        case .collection(let id, _):
+            let members = try await sourceCollectionStore.members(collectionID: id)
+            return .members(members.map { registry.source(forURL: $0.sourceURL) ?? sourceReference(for: $0).feedSource })
+        case .curatedFeed(let id, _):
+            guard let curated = try await curatedFeedStore.curatedFeed(id: id) else { return nil }
+            return .preferred(by: activePreset, profile: curated.definition)
+        case .editorial(.everything), .everything, .lastClicked, .smartFeed:
+            return nil
+        case .editorial:
+            return .preferred(by: activePreset, profile: nil)
+        }
+    }
+
     /// Rebuild the `presetMultipliers` dictionary from the current preset
     /// and enabled sources. Called on preset change and source registry reload.
     /// - Parameter expectedPreset: The preset this rebuild was dispatched for.
@@ -4940,6 +5060,8 @@ final class FeedStore {
             activeLanguages = Set(curated.definition.languages)
             hasUserClearedLanguageFilter = false
             persistFilters()
+            // The multipliers weigh the old engine's reservoir; the runtime works out its own sources.
+            guard !LegacyAcquisitionGate.isClosed else { return }
             presetMultipliers = PresetScorer.buildMultipliers(
                 preset: targetPreset,
                 sources: registry.enabledSources,
@@ -4949,6 +5071,7 @@ final class FeedStore {
             if Task.isCancelled { return }
             activeCollectionMemberURLs = []
             presetSourceFilter = nil
+            guard !LegacyAcquisitionGate.isClosed else { return }
             presetMultipliers = PresetScorer.buildMultipliers(
                 preset: targetPreset,
                 sources: registry.enabledSources,
@@ -4968,6 +5091,10 @@ final class FeedStore {
         generation: Int64 = 0
     ) {
         sourceEnablementRefreshTask?.cancel()
+        guard !LegacyAcquisitionGate.isClosed else {
+            sourceEnablementRefreshTask = Task { [weak self] in await self?.loadStoredSelection() }
+            return
+        }
         sourceEnablementRefreshTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, let self else { return }
@@ -5052,6 +5179,8 @@ final class FeedStore {
     /// cold start. Runs alongside the DB seed — if the database has nothing,
     /// this fetches fresh content from the network immediately.
     func fetchWhatsNewBooster() {
+        // Refused while the runtime owns acquisition, like `startBackgroundRefresh`.
+        guard !LegacyAcquisitionGate.isClosed else { return }
         // P2: the booster joins the progressive/bootstrap refill instead of re-requesting enabled endpoints
         // they already hold, and answers from a refill inside the same 15-minute window the showcase uses.
         let enabled = registry.enabledSources
@@ -5894,7 +6023,7 @@ final class FeedStore {
         return matches
     }
 
-    nonisolated private static func coverageSourceMatches(
+    nonisolated static func coverageSourceMatches(
         _ source: FeedSource,
         typeRawValue: String,
         languages: Set<String>,
@@ -6516,7 +6645,10 @@ final class FeedStore {
     /// Slow-drip background refresh — fetches a small batch of sources every
     /// few minutes to keep the database and What's New fed with fresh content.
     /// Complements progressiveFetch (bulk initial fill) with continuous renewal.
-    private func startBackgroundRefresh() {
+    func startBackgroundRefresh() {
+        // While the runtime owns acquisition every fetch here is refused, and each refusal was recorded as a
+        // failure of the source.
+        guard !LegacyAcquisitionGate.isClosed else { return }
         // Collection presets use eager loading — skip the slow-drip refresh.
         // The last-clicked feed must also stay click-only: background fetches
         // would seed non-clicked content into it.
@@ -7085,6 +7217,7 @@ final class FeedStore {
             // Keep current content on screen (optimistic) — don't clear until
             // new content is ready, preventing empty-screen flashes.
             regionToggleTask?.cancel()
+            guard !LegacyAcquisitionGate.isClosed else { return }
             scheduler.prioritize(sourceURLs: sourceURLs)
             resetWhatsNewBaseline()
             regionToggleTask = Task { [weak self] in
@@ -7230,6 +7363,7 @@ final class FeedStore {
             activePreset = refreshedPreset
             Settings.activePreset = refreshedPreset
             await rebuildPresetMultipliers(for: refreshedPreset)
+            presetSourcesRevision &+= 1
             scheduleSourceEnablementRefresh()
         }
         return feed
@@ -7322,13 +7456,15 @@ final class FeedStore {
                 grantedURLs.contains(OPMLParser.normalizeURL($0.url))
             }
             if !grantedSources.isEmpty {
-                let result = await fetcher.fetchStarter(
-                    grantedSources,
-                    maxConcurrent: min(18, responsiveSources.count),
-                    minimumSuccessfulSources: min(8, responsiveSources.count),
-                    minimumItemCount: min(12, responsiveSources.count),
-                    deadline: .seconds(7)
-                )
+                let result = await LegacyAcquisitionGate.$readerAsked.withValue(true) {
+                    await fetcher.fetchStarter(
+                        grantedSources,
+                        maxConcurrent: min(18, responsiveSources.count),
+                        minimumSuccessfulSources: min(8, responsiveSources.count),
+                        minimumItemCount: min(12, responsiveSources.count),
+                        deadline: .seconds(7)
+                    )
+                }
                 for source in grantedSources {
                     scheduler.recordFetch(
                         sourceURL: source.url,
@@ -7884,10 +8020,9 @@ final class FeedStore {
             }
             var refreshSucceeded = true
             if !batch.isEmpty {
-                let result = await fetcher.fetchAll(
-                    batch,
-                    maxConcurrent: min(max(1, maxConcurrent), batch.count)
-                )
+                let result = await LegacyAcquisitionGate.$readerAsked.withValue(true) {
+                    await fetcher.fetchAll(batch, maxConcurrent: min(max(1, maxConcurrent), batch.count))
+                }
                 guard !Task.isCancelled else { return false }
                 refreshSucceeded = result.failedSourceCount < batch.count
                 for source in batch {
@@ -7978,7 +8113,9 @@ final class FeedStore {
             let items = await sourceContentFromCache(source)
             return SourceContentResult(items: items, fetchStatus: .success, fetchedItemCount: 0)
         }
-        let fetchResult = await fetcher.fetch(resolved)
+        let fetchResult = await LegacyAcquisitionGate.$readerAsked.withValue(true) {
+            await fetcher.fetch(resolved)
+        }
         if !fetchResult.items.isEmpty {
             _ = await persistFetchedItems(fetchResult.items)
         }
@@ -8020,6 +8157,7 @@ final class FeedStore {
 
     func addSource(_ source: SourceReference, toCollectionID id: Int64) async throws {
         try await sourceCollectionStore.add(source, to: id)
+        collectionChanged(id)
     }
 
     @discardableResult
@@ -8036,6 +8174,7 @@ final class FeedStore {
             references.append(SourceReference(source: source))
         }
         try await sourceCollectionStore.add(references, to: id)
+        collectionChanged(id)
         return references.count
     }
 
@@ -8047,6 +8186,11 @@ final class FeedStore {
 
     func removeSource(_ sourceURL: String, fromCollectionID id: Int64) async throws {
         try await sourceCollectionStore.remove(sourceURL: sourceURL, from: id)
+        collectionChanged(id)
+    }
+
+    private func collectionChanged(_ id: Int64) {
+        if activePreset.collectionID == id { presetSourcesRevision &+= 1 }
     }
 
     func reorderSourceCollectionMembers(collectionID: Int64, sourceURLs: [String]) async throws {
@@ -8088,7 +8232,9 @@ final class FeedStore {
             sourceOutcomes: [:]
         )
         if !grantedSources.isEmpty {
-            batch = await fetcher.fetchAll(grantedSources, maxConcurrent: min(8, sources.count))
+            batch = await LegacyAcquisitionGate.$readerAsked.withValue(true) {
+                await fetcher.fetchAll(grantedSources, maxConcurrent: min(8, sources.count))
+            }
         }
         if !batch.items.isEmpty {
             _ = await persistFetchedItems(batch.items)

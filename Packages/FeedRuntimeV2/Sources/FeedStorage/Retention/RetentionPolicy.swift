@@ -331,3 +331,49 @@ public struct SqlRetentionRootProvider: RetentionRootProviding {
         )
     }
 }
+
+/// The roots of a reader's own device: images are kept for what is within reach, not for every page ever
+/// published.
+///
+/// Editions and revisions are protected as `SqlRetentionRootProvider` decides. An image is needed by the
+/// pages the reader is on, `reach` cards around where they are, by what they saved, and by work in progress.
+/// The cards of the others stay without their bytes (ADR-001 D14): they are what says a story was seen.
+public struct ReadingRetentionRootProvider: RetentionRootProviding {
+    private let editions: SqlRetentionRootProvider
+    private let reach: Int
+
+    public init(authority: (any BookmarkSubjectProviding)? = nil, reach: Int = 200) {
+        self.editions = SqlRetentionRootProvider(authority: authority)
+        self.reach = reach
+    }
+
+    public var rootSourceDescription: String { editions.rootSourceDescription }
+
+    public func roots(in database: Database) throws -> RetentionRoots {
+        let kept = try editions.roots(in: database)
+        let assets = try Int64.fetchAll(database, sql: """
+            SELECT r.asset_version_id
+                FROM published_asset_ref r
+                JOIN published_card c ON c.publication_card_id = r.publication_card_id
+                JOIN feed_edition e ON e.edition_id = c.edition_id
+                LEFT JOIN session_checkpoint k ON k.edition_id = c.edition_id
+                WHERE (e.state = 'active' OR k.edition_id IS NOT NULL)
+                  AND (k.absolute_ordinal IS NULL OR ABS(c.absolute_ordinal - k.absolute_ordinal) <= ?)
+            UNION
+            SELECT r.asset_version_id
+                FROM published_asset_ref r
+                JOIN published_card c ON c.publication_card_id = r.publication_card_id
+                JOIN legacy_item_map m ON m.origin_record_id = c.origin_record_id
+                JOIN user_state_projection p ON p.subject_id = m.legacy_item_id
+                WHERE p.kind = 'bookmark' AND p.wanted = 1
+            UNION
+            SELECT asset_version_id FROM media_preparation
+                WHERE asset_version_id IS NOT NULL AND state IN ('pending','in_flight')
+            """, arguments: [reach])
+        return RetentionRoots(
+            protectedEditions: kept.protectedEditions,
+            protectedRevisions: kept.protectedRevisions,
+            protectedAssetVersions: Set(assets)
+        )
+    }
+}

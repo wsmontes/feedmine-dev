@@ -200,6 +200,62 @@ final class FeedPreviewPipelineTests: XCTestCase {
 
     // MARK: - Seeding helpers
 
+    /// The first run shapes a feed out of a catalogue of thousands: the preview owes its answer to the cards
+    /// on hand, and must not weigh every source the reader could ever have while the screen waits.
+    /// In the mode that ships, the runtime owns the page and the store's own stays empty for good, so a
+    /// preview read from the store told every new reader that the combination was too specific.
+    func testThePreviewShowsThePageTheRuntimePublished() async throws {
+        let store = try FeedStore(inMemory: true)
+        store.registry.sources = [
+            source(title: "News A", url: "https://news-a.example/feed", category: "News & Current Affairs"),
+            source(title: "Sports A", url: "https://sports-a.example/feed", category: "Sports"),
+        ]
+        let loader = FeedLoader(store: store)
+        let page = [
+            item(id: "sports-1", sourceURL: "https://sports-a.example/feed", category: "Sports"),
+            item(id: "news-1", sourceURL: "https://news-a.example/feed", category: "News & Current Affairs"),
+        ].enumerated().map { ordinal, item in
+            let drawn = MainFeedCardBridge.value(item: item, ordinal: ordinal, presentation: nil, band: .card)
+            return MainFeedRow(card: drawn.card, mediaSlot: drawn.mediaSlot, item: item)
+        }
+        loader.runtimePage = { page }
+
+        let rows = await loader.previewRows(
+            recipe: nil,
+            evidence: CuratedProfileDefinition(weights: ["topic:news-current-affairs": 3])
+        )
+
+        XCTAssertEqual(rows.map(\.item.id), ["news-1", "sports-1"], "the page on screen, what they asked for first")
+    }
+
+    func testThePreviewDoesNotWeighTheWholeCatalogue() async throws {
+        let shown = source(title: "News A", url: "https://news-a.example/feed", category: "News & Current Affairs")
+        let catalogue = (0..<8_000).map {
+            FeedSource(
+                title: "Notícias da região \($0)",
+                url: "https://s\($0).example/feed",
+                category: "Sports",
+                region: "global",
+                language: "pt",
+                sourceDescription: String(repeating: "Notícias, análises e opinião sobre a vida na região. ", count: 4),
+                qualityScore: 90
+            )
+        }
+        let (_, loader) = try await makeStore(
+            sources: [shown] + catalogue,
+            items: [item(id: "news-1", sourceURL: shown.url, category: "News & Current Affairs")]
+        )
+
+        let started = ContinuousClock.now
+        let cards = await loader.previewCuratedCards(
+            recipe: nil,
+            evidence: CuratedProfileDefinition(weights: ["topic:news-current-affairs": 3])
+        )
+
+        XCTAssertEqual(cards.count, 1)
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(1))
+    }
+
     private func makeStore(
         sources: [FeedSource],
         items: [FeedItem]

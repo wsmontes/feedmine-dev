@@ -369,6 +369,25 @@ final class PlanResolverTests: SelectionTestCase {
 
     // MARK: - Policy versioning
 
+    /// A page reopened later is the same view when only the clock moved, and another one when a filter did.
+    func testAStoredRevisionIsRecognisedAcrossClockBuckets() throws {
+        let now = Date(timeIntervalSince1970: 1_797_921_692)
+        let written = try FeedPlanResolver(clock: TestEditorialClock(now: now)).resolve(try makePlan())
+        let later = try FeedPlanResolver(clock: TestEditorialClock(now: now.addingTimeInterval(86_400)))
+            .resolve(try makePlan())
+        XCTAssertNotEqual(later.editorialRevision, written.editorialRevision)
+
+        // The edition may be written well after its session resolved the plan.
+        let createdAt = now.addingTimeInterval(3 * 3_600)
+        XCTAssertEqual(
+            FeedPlanResolver.plan(later, continuing: written.editorialRevision, createdAt: createdAt), written
+        )
+        let other = try FeedPlanResolver(clock: TestEditorialClock(now: now)).resolve(
+            try makePlan(budget: try makeBudget(cardLimit: 7, poolLimit: 50, providerQuota: 2))
+        )
+        XCTAssertNil(FeedPlanResolver.plan(later, continuing: other.editorialRevision, createdAt: createdAt))
+    }
+
     func testDeclaredPolicyVersionMustMatchTheEmbeddedPolicy() throws {
         let plan = try fixturePlan()
         let tampered = FeedPlan(

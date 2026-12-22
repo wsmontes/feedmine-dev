@@ -51,9 +51,13 @@ struct CuratedOnboardingView: View {
 
     var body: some View {
         ZStack {
-            engine.pageBackground.ignoresSafeArea()
-            CuratedBackdrop(accent: engine.accent, imageURLs: ambientImageURLs)
-                .ignoresSafeArea()
+            if stage == .welcome {
+                WelcomeScene.page.ignoresSafeArea()
+            } else {
+                engine.pageBackground.ignoresSafeArea()
+                CuratedBackdrop(accent: engine.accent, imageURLs: ambientImageURLs)
+                    .ignoresSafeArea()
+            }
 
             VStack(spacing: 0) {
                 topBar
@@ -61,7 +65,7 @@ struct CuratedOnboardingView: View {
                     switch stage {
                     case .welcome:
                         WelcomeScene(
-                            accent: engine.accent,
+                            accent: engine.ink,
                             onShape: moveToComposer,
                             onStartBroad: startBroad
                         )
@@ -80,8 +84,9 @@ struct CuratedOnboardingView: View {
                 ))
             }
         }
-        .tint(engine.accent)
-        .preferredColorScheme(nil)
+        .tint(engine.ink)
+        // The welcome's page is navy at every hour, so its colours and the status bar are the dark ones.
+        .preferredColorScheme(stage == .welcome ? .dark : nil)
         .alert(String(localized: "Couldn’t save this feed"), isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
@@ -167,14 +172,14 @@ struct CuratedOnboardingView: View {
         let moreTopics = recipe.topicPreferences
             .filter { $0.value == .more }
             .compactMap { kv in
-                CuratedTopic.allCases.first { $0.featureKey == kv.key }?.displayName
+                CuratedTopic.allCases.first { $0.featureKey == kv.key }?.displayName.shown
             }
         if moreTopics.count == 1 {
             return moreTopics[0]
         } else if moreTopics.count >= 2 {
             return "\(moreTopics[0]) & \(moreTopics[1])"
         }
-        return "My Feed"
+        return "My Feed".shown
     }
 }
 
@@ -292,7 +297,7 @@ struct CuratedProfileControls: View {
                 Image(systemName: style.icon)
                     .foregroundStyle(accent)
                     .frame(width: 22)
-                Text(style.displayName)
+                Text(style.displayName.shown)
                     .font(.subheadline)
                 Spacer()
                 if confidence > 0 {
@@ -326,7 +331,7 @@ struct CuratedProfileControls: View {
                 Image(systemName: topic.icon)
                     .foregroundStyle(accent)
                     .frame(width: 22)
-                Text(topic.displayName)
+                Text(topic.displayName.shown)
                     .font(.subheadline)
                     .lineLimit(1)
                 Spacer()
@@ -497,7 +502,7 @@ private struct CuratedOpenHoodGraphic: View {
 
                 ZStack {
                     Circle()
-                        .fill(accent)
+                        .fill(CircadianEngine.shared.fill)
                         .frame(width: 76, height: 76)
                         .shadow(color: accent.opacity(0.28), radius: 18, y: 7)
                     Image(systemName: "slider.horizontal.3")

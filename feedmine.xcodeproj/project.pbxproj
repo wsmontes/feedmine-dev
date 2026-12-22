@@ -12,7 +12,6 @@
 		C0FEED3B0000000000000001 /* UserStateBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED3A0000000000000001 /* UserStateBridge.swift */; };
 		C0FEED3B0000000000000010 /* FeedStorage in Frameworks */ = {isa = PBXBuildFile; productRef = C0FEED3A0000000000000010 /* FeedStorage */; };
 		C0FEED3B0000000000000002 /* RuntimeV2UserStateBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED3A0000000000000002 /* RuntimeV2UserStateBridgeTests.swift */; };
-		C0FEED3B0000000000000003 /* FeedRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = C0FEED3A0000000000000003 /* FeedRuntime */; };
 		C0FEED2B0000000000000021 /* RuntimeMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000021 /* RuntimeMode.swift */; };
 		C0FEED2B0000000000000022 /* RuntimeCompositionRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000022 /* RuntimeCompositionRoot.swift */; };
 		C0FEED2B00000000000000A6 /* FeedmineEntryPoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000A6 /* FeedmineEntryPoint.swift */; };
@@ -21,7 +20,12 @@
 		C0FEED2B00000000000000A2 /* MainFeedPresentationPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000A2 /* MainFeedPresentationPipeline.swift */; };
 		C0FEED2B00000000000000A3 /* MainFeedRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000A3 /* MainFeedRuntime.swift */; };
 		C0FEED2B00000000000000E5 /* OwnerSwapAcquisitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000E5 /* OwnerSwapAcquisitionTests.swift */; };
+		C0FEED2B00000000000001F2 /* ReaderFilterRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000001F2 /* ReaderFilterRuntimeTests.swift */; };
+		A11C0D7A5700000000000002 /* PaletteContrastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11C0D7A5700000000000001 /* PaletteContrastTests.swift */; };
+		C0FEED2B00000000000001F4 /* FeedHealthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000001F4 /* FeedHealthTests.swift */; };
 		C0FEED2B00000000000000C1 /* SurfaceContextAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000C1 /* SurfaceContextAdapters.swift */; };
+		C0FEED2B00000000000001F1 /* ReaderFilterRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000001F1 /* ReaderFilterRule.swift */; };
+		C0FEED2B00000000000001F3 /* FeedHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000001F3 /* FeedHealth.swift */; };
 		C0FEED2B00000000000000C2 /* CardActionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000C2 /* CardActionBridge.swift */; };
 		C0FEED2B00000000000000C5 /* BackgroundRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000C5 /* BackgroundRefresh.swift */; };
 		C0FEED2B00000000000000C3 /* SurfacePlanMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000C3 /* SurfacePlanMigrationTests.swift */; };
@@ -39,10 +43,8 @@
 		C0FEED2B0000000000000024 /* ShadowComparator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000024 /* ShadowComparator.swift */; };
 		C0FEED2B0000000000000031 /* RuntimeV2ShadowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000031 /* RuntimeV2ShadowTests.swift */; };
 		C0FEED2B00000000000000A4 /* MainFeedRuntimeV2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000A4 /* MainFeedRuntimeV2Tests.swift */; };
-		C0FEED3B0000000000000011 /* FeedStorage in Frameworks */ = {isa = PBXBuildFile; productRef = C0FEED3A0000000000000011 /* FeedStorage */; };
 		C0FEED2B0000000000000001 /* LegacySourceMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000001 /* LegacySourceMapper.swift */; };
 		C0FEED2B0000000000000002 /* LegacyItemMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000002 /* LegacyItemMapper.swift */; };
-		C0FEED2B0000000000000004 /* FeedDomain in Frameworks */ = {isa = PBXBuildFile; productRef = C0FEED2A0000000000000020 /* FeedDomain */; };
 		C0FEED2B0000000000000003 /* LegacyIdentityMapperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000003 /* LegacyIdentityMapperTests.swift */; };
 		C0FEED1B0000000000000001 /* FeedDomain in Frameworks */ = {isa = PBXBuildFile; productRef = C0FEED1A0000000000000001 /* FeedDomain */; };
 		C0FEED1B0000000000000002 /* FeedStorage in Frameworks */ = {isa = PBXBuildFile; productRef = C0FEED1A0000000000000002 /* FeedStorage */; };
@@ -293,7 +295,12 @@
 		C0FEED2A00000000000000A2 /* MainFeedPresentationPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFeedPresentationPipeline.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000A3 /* MainFeedRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFeedRuntime.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000E5 /* OwnerSwapAcquisitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerSwapAcquisitionTests.swift; sourceTree = "<group>"; };
+		C0FEED2A00000000000001F2 /* ReaderFilterRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFilterRuntimeTests.swift; sourceTree = "<group>"; };
+		A11C0D7A5700000000000001 /* PaletteContrastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteContrastTests.swift; sourceTree = "<group>"; };
+		C0FEED2A00000000000001F4 /* FeedHealthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedHealthTests.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000C1 /* SurfaceContextAdapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceContextAdapters.swift; sourceTree = "<group>"; };
+		C0FEED2A00000000000001F1 /* ReaderFilterRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFilterRule.swift; sourceTree = "<group>"; };
+		C0FEED2A00000000000001F3 /* FeedHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedHealth.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000C2 /* CardActionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardActionBridge.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000C5 /* BackgroundRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefresh.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000C3 /* SurfacePlanMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfacePlanMigrationTests.swift; sourceTree = "<group>"; };
@@ -538,9 +545,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C0FEED2B0000000000000004 /* FeedDomain in Frameworks */,
-				C0FEED3B0000000000000011 /* FeedStorage in Frameworks */,
-				C0FEED3B0000000000000003 /* FeedRuntime in Frameworks */,
 				C0FEED4B0000000000000001 /* GRDB in Frameworks */,
 				C0FEED4B0000000000000002 /* FeedKit in Frameworks */,
 			);
@@ -584,6 +588,8 @@
 				C0FEED2A00000000000000A2 /* MainFeedPresentationPipeline.swift */,
 				C0FEED2A00000000000000A3 /* MainFeedRuntime.swift */,
 				C0FEED2A00000000000000C1 /* SurfaceContextAdapters.swift */,
+				C0FEED2A00000000000001F1 /* ReaderFilterRule.swift */,
+				C0FEED2A00000000000001F3 /* FeedHealth.swift */,
 				C0FEED2A00000000000000C2 /* CardActionBridge.swift */,
 				C0FEED2A00000000000000C5 /* BackgroundRefresh.swift */,
 				C0FEED2A00000000000000F1 /* CanonicalContentSearch.swift */,
@@ -713,6 +719,9 @@
 				C0FEED3A0000000000000002 /* RuntimeV2UserStateBridgeTests.swift */,
 				C0FEED2A0000000000000031 /* RuntimeV2ShadowTests.swift */,
 				C0FEED2A00000000000000E5 /* OwnerSwapAcquisitionTests.swift */,
+				C0FEED2A00000000000001F2 /* ReaderFilterRuntimeTests.swift */,
+				A11C0D7A5700000000000001 /* PaletteContrastTests.swift */,
+				C0FEED2A00000000000001F4 /* FeedHealthTests.swift */,
 				C0FEED2A00000000000000A4 /* MainFeedRuntimeV2Tests.swift */,
 				C0FEED2A00000000000000C3 /* SurfacePlanMigrationTests.swift */,
 				C0FEED2A00000000000000C4 /* CardActionBoundaryTests.swift */,
@@ -1031,9 +1040,6 @@
 			);
 			name = feedmineTests;
 			packageProductDependencies = (
-				C0FEED2A0000000000000020 /* FeedDomain */,
-				C0FEED3A0000000000000011 /* FeedStorage */,
-				C0FEED3A0000000000000003 /* FeedRuntime */,
 				C0FEED4A0000000000000001 /* GRDB */,
 				C0FEED4A0000000000000002 /* FeedKit */,
 			);
@@ -1187,6 +1193,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				C0FEED2B00000000000000E5 /* OwnerSwapAcquisitionTests.swift in Sources */,
+				C0FEED2B00000000000001F2 /* ReaderFilterRuntimeTests.swift in Sources */,
+				A11C0D7A5700000000000002 /* PaletteContrastTests.swift in Sources */,
+				C0FEED2B00000000000001F4 /* FeedHealthTests.swift in Sources */,
 				355D2D60D8CF4B12645579EB /* AdaptiveSchedulerTests.swift in Sources */,
 				A1C1D1E1F1A1B1C1D1E1F1A1 /* CatalogIdentityContractTests.swift in Sources */,
 				B34F5D8CE8803D88C8C6BAE0 /* CatalogBrowserViewModelTests.swift in Sources */,
@@ -1336,6 +1345,8 @@
 				C0FEED2B00000000000000A2 /* MainFeedPresentationPipeline.swift in Sources */,
 				C0FEED2B00000000000000A3 /* MainFeedRuntime.swift in Sources */,
 				C0FEED2B00000000000000C1 /* SurfaceContextAdapters.swift in Sources */,
+				C0FEED2B00000000000001F1 /* ReaderFilterRule.swift in Sources */,
+				C0FEED2B00000000000001F3 /* FeedHealth.swift in Sources */,
 				C0FEED2B00000000000000C2 /* CardActionBridge.swift in Sources */,
 				C0FEED2B00000000000000C5 /* BackgroundRefresh.swift in Sources */,
 				C0FEED2B0000000000000023 /* ShadowInputBridge.swift in Sources */,
@@ -1738,10 +1749,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		C0FEED3A0000000000000003 /* FeedRuntime */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = FeedRuntime;
-		};
 		C0FEED4A0000000000000001 /* GRDB */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 38697CADBD0D193BA08ECF3C /* XCRemoteSwiftPackageReference "GRDB.swift" */;
@@ -1755,14 +1762,6 @@
 		C0FEED3A0000000000000010 /* FeedStorage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FeedStorage;
-		};
-		C0FEED3A0000000000000011 /* FeedStorage */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = FeedStorage;
-		};
-		C0FEED2A0000000000000020 /* FeedDomain */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = FeedDomain;
 		};
 		C0FEED1A0000000000000001 /* FeedDomain */ = {
 			isa = XCSwiftPackageProductDependency;

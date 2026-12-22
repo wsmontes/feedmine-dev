@@ -28,6 +28,8 @@ struct FeedItemCardView: View, Equatable {
     /// tap means. Defaulted for callers that have not stated one (`.undecided` draws nothing
     /// protocol-specific), never filled in by guessing from the data.
     var affordances: CardPresentation.Affordances = .undecided
+    /// Set on an episode, whose tap plays: its notes are still one press away.
+    var onOpenPage: (() -> Void)?
     var onBookmark: (() -> Void)? = nil
     var onViewSource: (() -> Void)? = nil
     var onAddSourceToCollection: (() -> Void)? = nil
@@ -37,6 +39,7 @@ struct FeedItemCardView: View, Equatable {
     var onCopy: (() -> Void)? = nil
     var onImageTap: (() -> Void)? = nil
     var isInBookmarkBox: Bool = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("fontSize") private var fontSize = "medium"
     @State private var engine = CircadianEngine.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -57,19 +60,23 @@ struct FeedItemCardView: View, Equatable {
     /// presentation-driven image decisions are correct without rendering.
     var hasImageTest: Bool { hasImage }
 
+    /// The excerpt and the date. The system's secondary and tertiary greys do not reach a readable
+    /// contrast on the card's tinted background.
+    private static let quiet = Color.primary.opacity(0.68)
+
     private var titleFont: Font {
         switch fontSize {
-        case "small": return engine.font(for: .cardTitle, size: 14)
-        case "large": return engine.font(for: .cardTitle, size: 20)
-        default: return engine.font(for: .cardTitle)
+        case "small": return engine.font(for: .cardTitle, size: 14, textSize: textSize)
+        case "large": return engine.font(for: .cardTitle, size: 20, textSize: textSize)
+        default: return engine.font(for: .cardTitle, textSize: textSize)
         }
     }
 
     private var bodyFont: Font {
         switch fontSize {
-        case "small": return .system(size: 12)
-        case "large": return .system(size: 15)
-        default: return .system(size: 13)
+        case "small": return .system(size: CircadianEngine.scaled(12, for: textSize))
+        case "large": return .system(size: CircadianEngine.scaled(15, for: textSize))
+        default: return .system(size: CircadianEngine.scaled(13, for: textSize))
         }
     }
 
@@ -94,7 +101,7 @@ struct FeedItemCardView: View, Equatable {
         if case .placeholder(.podcast) = mediaSlot, mediaSlot.localImage == nil {
             podcastPlaceholder
         } else {
-            placeholderImage(MainFeedCardBridge.placeholderKind(affordances.placeholder))
+            Image(MainFeedCardBridge.placeholderKind(affordances.placeholder).assetName)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .opacity(0.5)
@@ -128,6 +135,9 @@ struct FeedItemCardView: View, Equatable {
                 }
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .clipped()
+                // The title says what the picture illustrates; without a description of its own the picture
+                // is only a nameless stop for VoiceOver.
+                .accessibilityHidden(true)
                 .overlay {
                     if onImageTap != nil {
                         Color.clear
@@ -168,7 +178,7 @@ struct FeedItemCardView: View, Equatable {
             // Excerpt
             Text(item.excerpt)
                 .font(bodyFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Self.quiet)
                 .lineLimit(3)
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
@@ -177,7 +187,7 @@ struct FeedItemCardView: View, Equatable {
             HStack {
                 Text(formattedDate(item.publishedAt))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Self.quiet)
                 Spacer()
             }
             .padding(.horizontal, 12)
@@ -212,7 +222,7 @@ struct FeedItemCardView: View, Equatable {
                     if case .placeholder(.podcast) = mediaSlot, mediaSlot.localImage == nil {
                         podcastPlaceholder
                     } else {
-                        placeholderImage(MainFeedCardBridge.placeholderKind(affordances.placeholder))
+                        Image(MainFeedCardBridge.placeholderKind(affordances.placeholder).assetName)
                             .resizable()
                             .scaledToFill()
                     }
@@ -252,15 +262,15 @@ struct FeedItemCardView: View, Equatable {
                     .padding(.top, 4)
 
                 Text(item.excerpt)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: CircadianEngine.scaled(11, for: textSize)))
+                    .foregroundStyle(Self.quiet)
                     .lineLimit(2)
                     .padding(.top, 3)
 
                 HStack {
                     Text(formattedDate(item.publishedAt))
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Self.quiet)
                     Spacer()
                 }
                 .padding(.top, 4)
@@ -282,19 +292,6 @@ struct FeedItemCardView: View, Equatable {
                 .padding(.leading, 1)
         }
         .contextMenu { cardContextMenu }
-    }
-
-    /// Decorative placeholder asset for one content kind and the active circadian palette, e.g.
-    /// "Placeholder-Video-amber". The kind is the presentation's decision (PR-13); this only turns it
-    /// into an asset name.
-    private func placeholderImage(_ kind: PlaceholderKind) -> Image {
-        let suffix = CircadianEngine.shared.paletteFamily.placeholderSuffix
-        switch kind {
-        case .video: return Image("Placeholder-Video-\(suffix)")
-        case .podcast: return Image("Placeholder-Podcast-\(suffix)")
-        case .forum: return Image("Placeholder-Forum-\(suffix)")
-        case .article: return Image("Placeholder-Article-\(suffix)")
-        }
     }
 
     private var podcastPlaceholder: some View {
@@ -477,7 +474,7 @@ struct FeedItemCardView: View, Equatable {
     private func mediaBadge(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.caption2).fontWeight(.heavy)
-            .foregroundStyle(color)
+            .foregroundStyle(color.mix(with: .primary, by: 0.4))
             .padding(.horizontal, 5).padding(.vertical, 1)
             .background(color.opacity(0.1))
             .clipShape(Capsule())
@@ -486,6 +483,11 @@ struct FeedItemCardView: View, Equatable {
     @ViewBuilder
     private var cardContextMenu: some View {
         BookmarkBoxContextMenu(itemID: item.id)
+        if let onOpenPage {
+            Button(action: onOpenPage) {
+                Label(String(localized: "Open Episode Page"), systemImage: "doc.text")
+            }
+        }
         if let onViewSource {
             Button(action: onViewSource) {
                 Label(String(localized: "View Source"), systemImage: "rectangle.stack")

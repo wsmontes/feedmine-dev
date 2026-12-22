@@ -207,16 +207,8 @@ struct CatalogRuntimePaths: Sendable {
         return CatalogRuntimePaths(
             managedRootURL: applicationSupport.appendingPathComponent("ManagedCatalog", isDirectory: true),
             bundledFeedsURL: resources?.appendingPathComponent("Feeds", isDirectory: true),
-            bundledCatalogURL: Bundle.main.url(
-                forResource: "catalog",
-                withExtension: "sqlite",
-                subdirectory: "FeedEngine"
-            ),
-            bundledManifestURL: Bundle.main.url(
-                forResource: "catalog-update-manifest",
-                withExtension: "json",
-                subdirectory: "FeedEngine"
-            )
+            bundledCatalogURL: Bundle.main.url(forResource: "catalog", withExtension: "sqlite"),
+            bundledManifestURL: Bundle.main.url(forResource: "catalog-update-manifest", withExtension: "json")
         )
     }
 
@@ -293,11 +285,6 @@ enum CatalogRuntime {
 
     static func activeCatalogURL() -> URL? {
         activeSnapshot()?.catalogURL
-            ?? Bundle.main.url(
-                forResource: "catalog",
-                withExtension: "sqlite",
-                subdirectory: "FeedEngine"
-            )
             ?? Bundle.main.url(forResource: "catalog", withExtension: "sqlite")
     }
 

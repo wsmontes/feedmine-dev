@@ -1,0 +1,81 @@
+import FeedDomain
+
+/// Whose turn it is: sources queue, and kinds of content alternate.
+///
+/// A source that was shown goes to the end of the queue, and one that never was stands at its head.
+/// Among the sources never shown, and then among the others, the kind shown longest ago goes first.
+struct SourceRotation: Sendable {
+    /// Where each source last appeared in the published log. An absent source was never shown.
+    let lastShown: [EditorialSourceKey: Int64]
+    let previousKind: String?
+    /// The source of the card right above, when this page continues one.
+    let previousSource: EditorialSourceKey?
+    let kind: @Sendable (SupplyCandidate) -> String
+
+    /// Orders a pool, best ranked first, and keeps what one segment may publish.
+    ///
+    /// While others may still come, each source gives one card and then waits for its turn at the end of the
+    /// queue: a short segment is replenished with new sources, while a full one would be the same few names
+    /// over and over. When no new source came, the few that waited longest return. When nobody else will come,
+    /// as on one source's own page, the few there are fill it.
+    ///
+    /// While others may come, a source never follows itself: the page ends there, and the next ones are asked.
+    func arrange(_ choices: [SelectionChoice], limit: Int, moreSourcesMayCome: Bool) -> [SelectionChoice] {
+        var queues: [EditorialSourceKey: ArraySlice<SelectionChoice>] = [:]
+        for choice in choices { queues[choice.candidate.sourceKey, default: []].append(choice) }
+        let now = lastShown.values.max() ?? 0
+        if moreSourcesMayCome {
+            if let previousSource { queues[previousSource] = nil }
+            let rested = queues.filter { source, _ in lastShown[source].map { now - $0 >= Self.rest } ?? true }
+            if rested.isEmpty {
+                let longestWaiting = queues.keys.sorted { lastShown[$0, default: 0] < lastShown[$1, default: 0] }
+                    .prefix(Self.returning)
+                queues = queues.filter { longestWaiting.contains($0.key) }
+            } else {
+                queues = rested
+            }
+        }
+        let perSource = moreSourcesMayCome ? 1 : limit
+
+        var shown = lastShown
+        var turn = now + 1
+        var kindTurns: [String: Int64] = previousKind.map { [$0: turn] } ?? [:]
+        var taken: [EditorialSourceKey: Int] = [:]
+        var result: [SelectionChoice] = []
+        while result.count < limit {
+            var best: (choice: SelectionChoice, round: Int, kind: String, waits: (Int, Int64, Int64))?
+            for (source, queue) in queues {
+                guard let choice = queue.first else { continue }
+                let round = taken[source, default: 0]
+                guard round < perSource else { continue }
+                let kind = kind(choice.candidate)
+                let waits = (shown[source] == nil ? 0 : 1, kindTurns[kind] ?? -1, shown[source] ?? -1)
+                if let best {
+                    if round != best.round { if round > best.round { continue } }
+                    else if waits != best.waits { if waits > best.waits { continue } }
+                    else if best.choice.orderKey < choice.orderKey { continue }
+                }
+                best = (choice, round, kind, waits)
+            }
+            guard let best else { break }
+            let source = best.choice.candidate.sourceKey
+            turn += 1
+            queues[source]?.removeFirst()
+            taken[source, default: 0] += 1
+            shown[source] = turn
+            kindTurns[best.kind] = turn
+            result.append(best.choice)
+        }
+        return result
+    }
+
+    /// How many cards pass before a source speaks again while there are others to bring.
+    private static let rest: Int64 = 100
+    /// How many come back early when no new source came: the feed goes on, and the next ones are asked.
+    static let returning = 4
+
+    /// What the canonical record itself says it is. The app knows more, and may say it instead.
+    static let declaredKind: @Sendable (SupplyCandidate) -> String = { candidate in
+        candidate.mediaRoles.contains(.audio) ? "audio" : candidate.mediaRoles.contains(.video) ? "video" : "text"
+    }
+}

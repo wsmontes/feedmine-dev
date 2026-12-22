@@ -19,6 +19,8 @@ final class RuntimeV2ShadowTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        // The host app closes this at launch; what is tested here is the store that acquires for itself.
+        LegacyAcquisitionGate.open()
         tempDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("runtime-shadow-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)

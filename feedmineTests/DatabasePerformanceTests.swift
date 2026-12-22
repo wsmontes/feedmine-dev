@@ -16,6 +16,8 @@ final class DatabasePerformanceTests: XCTestCase {
     private var store: FeedStore!
 
     override func setUp() async throws {
+        // The host app closes this at launch; what is tested here is the store that acquires for itself.
+        LegacyAcquisitionGate.open()
         store = try FeedStore(inMemory: true)
     }
 
@@ -87,6 +89,15 @@ final class DatabasePerformanceTests: XCTestCase {
         // context it opened*. The old shape started the clock after the setter and read `visibleItems`
         // immediately — the array the setter had just cleared — so the budget timed a getter over nothing.
         store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: ["pt"])
+        let opened = CFAbsoluteTimeGetCurrent()
+
+        // The budget is for the composition. Settling comes after it and also waits, up to the card
+        // queue's own three seconds, for pictures from the fixture's invented hosts: that is the network.
+        while !store.visibleItems.contains(where: { $0.language == "pt" }),
+              CFAbsoluteTimeGetCurrent() - opened < 30 {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let composed = CFAbsoluteTimeGetCurrent() - opened
 
         guard let settlement = await awaitFilterSettlement(of: store, label: "filtered read [lang=pt]") else {
             XCTFail("setFilter opened a context that never reached a terminal publication within 30s (phase \(store.feedDisplayPhase))")
@@ -98,7 +109,7 @@ final class DatabasePerformanceTests: XCTestCase {
         XCTAssertFalse(visible.isEmpty, "the fixture has pt items, so an empty page is a failed composition")
         XCTAssertTrue(visible.allSatisfy { $0.language == "pt" },
                       "a language composition must publish only pt items")
-        XCTAssertLessThan(settlement.seconds, compositionBudgetSeconds,
+        XCTAssertLessThan(composed, compositionBudgetSeconds,
                           "filter composition under \(compositionBudgetSeconds)s")
 
         log.info("  ✅ PASS")

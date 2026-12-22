@@ -37,16 +37,22 @@ final class CardIdentityStabilityTests: XCTestCase {
 
     // MARK: - Refresh
 
-    /// Cards present after launch must survive a pull-to-refresh with their identities and their relative
-    /// order intact. Losing cards, losing all of them, or reordering any of them fails.
-    func testCardOrderStableAfterRefresh() {
+    /// A refresh brings a page, and what the reader already scrolled past does not come back in it: seen
+    /// content leaves the feed. So the page may be entirely new. What it may not be is empty, hold a card
+    /// twice, or shuffle the cards it did keep.
+    func testRefreshBringsAPageWithoutShufflingWhatStayed() {
         launchFeed(profile: "typical")
 
         let before = waitForSettledCards(context: "before refresh")
         pullToRefresh()
         let after = waitForSettledCards(context: "after refresh")
 
-        assertIdentityPreserved(before: before, after: after, context: "after refresh")
+        XCTAssertFalse(after.isEmpty, "a refresh must leave cards on the page; before it held \(before)")
+        XCTAssertEqual(Set(after).count, after.count, "a refresh must not show a card twice: \(after)")
+        XCTAssertEqual(
+            after.filter(before.contains), before.filter(after.contains),
+            "the cards a refresh kept changed their order. Before: \(before). After: \(after)."
+        )
     }
 
     // MARK: - Navigation
@@ -56,7 +62,9 @@ final class CardIdentityStabilityTests: XCTestCase {
         launchFeed(profile: "typical")
 
         let before = waitForSettledCards(context: "before navigation")
-        let card = cards().firstMatch
+        // A podcast's tap plays it; the reader is what an article opens.
+        let card = cards().allElementsBoundByIndex.first { !$0.staticTexts["Podcast"].exists }
+            ?? cards().firstMatch
         guard card.exists else {
             XCTFail("A card must be on screen to navigate from; the feed holds none (expected identifiers beginning with '\(ScreenID.feedItemPrefix)').")
             return
@@ -146,7 +154,7 @@ final class CardIdentityStabilityTests: XCTestCase {
                 if abs(lhs.frame.minY - rhs.frame.minY) > 0.5 { return lhs.frame.minY < rhs.frame.minY }
                 return lhs.frame.minX < rhs.frame.minX
             }
-            .map { $0.identifier }
+            .map { ScreenID.cardIdentity($0.identifier) }
 
         var seen = Set<String>()
         return ordered.filter { seen.insert($0).inserted }

@@ -83,9 +83,10 @@ struct SettingsSheetView: View {
                         } label: {
                             HStack {
                                 Text("Palette Family")
+                                    .foregroundStyle(Color.primary)
                                 Spacer()
                                 Text(selectedPalette.label)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondary)
                                 Image(systemName: "chevron.right")
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
@@ -115,7 +116,7 @@ struct SettingsSheetView: View {
                     if circadianPaletteOn {
                         Text("Colors and typography shift subtly with the time of day. ")
                             + Text("\(CircadianEngine.shared.period.emoji) \(CircadianEngine.shared.period.label) now")
-                            .foregroundStyle(CircadianEngine.shared.accent)
+                            .foregroundStyle(CircadianEngine.shared.ink)
                     }
                 }
 
@@ -168,7 +169,6 @@ struct SettingsSheetView: View {
                     } label: {
                         Label("Clear Read History", systemImage: "eye.slash")
                     }
-                    .disabled(loader.readItemIDs.isEmpty)
                     .confirmationDialog("Clear all read history?", isPresented: $showClearReadConfirmation) {
                         Button("Clear All", role: .destructive) {
                             loader.clearReadHistory()
@@ -251,6 +251,11 @@ struct SettingsSheetView: View {
                         Text("Sources"); Spacer()
                         Text("\(loader.sourceCount) feeds · \(loader.opmlFileCount) files").foregroundStyle(.secondary)
                     }
+                    NavigationLink {
+                        PrivacyPolicyView()
+                    } label: {
+                        Label("Privacy", systemImage: "hand.raised.fill")
+                    }
                     Button {
                         hasSeenOnboarding = false
                     } label: {
@@ -316,7 +321,7 @@ struct SettingsSheetView: View {
                             Spacer()
                             if family == selectedPalette {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(CircadianEngine.shared.accent)
+                                    .foregroundStyle(CircadianEngine.shared.ink)
                             }
                         }
                     }
@@ -359,7 +364,7 @@ struct SettingsSheetView: View {
                             Spacer()
                             if style == selectedFontStyle {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(CircadianEngine.shared.accent)
+                                    .foregroundStyle(CircadianEngine.shared.ink)
                             }
                         }
                     }
@@ -405,7 +410,7 @@ struct SettingsSheetView: View {
                             .foregroundStyle(.secondary)
                         if language.code == localeManager.selectedLanguage.code {
                             Image(systemName: "checkmark")
-                                .foregroundStyle(CircadianEngine.shared.accent)
+                                .foregroundStyle(CircadianEngine.shared.ink)
                         }
                     }
                 }
@@ -432,5 +437,29 @@ extension SettingsSheetView.FontSize {
         case .medium: return .subheadline
         case .large: return .body
         }
+    }
+}
+
+/// The privacy policy, readable without a connection. `docs/release/privacy-policy.md` is the same text for the
+/// web page the App Store links to: change both together.
+struct PrivacyPolicyView: View {
+    var body: some View {
+        List {
+            Section {
+                Text("FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.")
+            }
+            Section("Kept on this device") {
+                Text("Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.")
+            }
+            Section("Sent over the network") {
+                Text("FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.")
+                Text("When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.")
+            }
+            Section("Deleting your data") {
+                Text("Clear your reading history or bookmarks in Settings. Deleting the app removes everything it stored on this device.")
+            }
+        }
+        .navigationTitle("Privacy")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

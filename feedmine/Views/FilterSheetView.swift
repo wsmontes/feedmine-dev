@@ -56,7 +56,7 @@ struct FilterSheetView: View {
 
                         Section("Editorial") {
                             ForEach(FeedPreset.allCases.filter { $0 != .everything }) { preset in
-                                Label(preset.rawValue, systemImage: preset.icon)
+                                Label(preset.rawValue.shown, systemImage: preset.icon)
                                     .tag(PresetSelector.editorial(preset))
                                     .accessibilityIdentifier("preset-option-\(preset.rawValue.identifierSlug)")
                             }
@@ -140,7 +140,7 @@ struct FilterSheetView: View {
                             UISelectionFeedbackGenerator().selectionChanged()
                         } label: {
                             HStack {
-                                Label(type.rawValue, systemImage: type.icon)
+                                Label(type.rawValue.shown, systemImage: type.icon)
                                 Spacer()
                                 if draftContentType == type {
                                     Image(systemName: "checkmark")
@@ -224,7 +224,7 @@ struct FilterSheetView: View {
                             UISelectionFeedbackGenerator().selectionChanged()
                         } label: {
                             HStack {
-                                Label(mood.rawValue, systemImage: mood.icon)
+                                Label(mood.rawValue.shown, systemImage: mood.icon)
                                 Spacer()
                                 if draftMood == mood { Image(systemName: "checkmark").foregroundStyle(.blue) }
                             }

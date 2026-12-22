@@ -1,7 +1,9 @@
 import XCTest
 import UIKit
+import MediaPlayer
 import FeedDomain
 import FeedRuntime
+import FeedStorage
 import FeedUIBridge
 @testable import feedmine
 
@@ -279,6 +281,64 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         )
     }
 
+    /// What a card is — a video, a post of today — shows on it; the session's cards drew neither.
+    func testASessionCardStatesItsKind() throws {
+        func card(_ link: String, published: Date?) throws -> CardPresentation {
+            CardPresentation(
+                id: try PublicationCardID(7), absoluteOrdinal: 0, title: "T", subtitle: nil, media: .none,
+                layout: .textOnly, isBookmarked: false, isRead: false, publishedAt: published, link: URL(string: link)
+            )
+        }
+        func affordances(_ card: CardPresentation) -> CardPresentation.Affordances {
+            MainFeedPresentation.sessionRow(for: card, image: nil, audio: nil).card.affordances
+        }
+        let video = affordances(try card("https://www.youtube.com/watch?v=dQw4w9WgXcQ", published: nil))
+        XCTAssertEqual(video.overlay, .play)
+        XCTAssertEqual(video.badges, [.video])
+        XCTAssertEqual(affordances(try card("https://example.test/a", published: Date())).badges, [.new])
+        let old = affordances(try card("https://example.test/a", published: Date(timeIntervalSinceNow: -200_000)))
+        XCTAssertEqual(old.badges, [])
+        XCTAssertEqual(affordances(try card("https://example.test/a", published: nil)).badges, [])
+    }
+
+    /// Rows that leave the list above the reader change the height above them, and a fast scroll then lands
+    /// many cards away. Passed cards stay as light rows; only their pixels go.
+    func testPassedCardsStayInTheListWithoutTheirPixels() throws {
+        let presentation = makePresentation()
+        let key = "main-feed|preset=everything|box=-"
+        presentation.beginSession(contextKey: key)
+        func window(_ ordinals: Range<Int>, sequence: UInt64, edition: Int64 = 1) throws {
+            let cards = try ordinals.map { ordinal in
+                CardPresentation(
+                    id: try PublicationCardID(edition * 1_000 + Int64(ordinal)), absoluteOrdinal: ordinal,
+                    title: "\(ordinal)", subtitle: nil, media: .local(assetDigest: "d\(ordinal)"),
+                    layout: .hero, isBookmarked: false, isRead: false
+                )
+            }
+            XCTAssertNotNil(presentation.applySnapshot(
+                makeSnapshot(contextKey: key, sequence: sequence, cards: cards, edition: try EditionID(edition)),
+                localMedia: Dictionary(uniqueKeysWithValues: cards.map {
+                    ($0.id, RenderImage(cacheKey: $0.title, image: UIImage()))
+                })
+            ))
+        }
+        func rows() -> [MainFeedRow] { presentation.sections.flatMap(\.rows) }
+
+        try window(0..<18, sequence: 1)
+        try window(10..<28, sequence: 2)
+        XCTAssertEqual(rows().map(\.card.absoluteOrdinal), Array(0..<28))
+        XCTAssertEqual(rows().filter { $0.mediaSlot.localImage != nil }.map(\.card.absoluteOrdinal), Array(10..<28))
+        XCTAssertTrue(rows().allSatisfy(\.mediaSlot.reservesFrame), "the height does not change with the pixels")
+        XCTAssertEqual(presentation.ordinalByItemID.count, 28, "a passed card can still be tapped and located")
+
+        try window(2..<20, sequence: 3)
+        XCTAssertEqual(rows().map(\.card.absoluteOrdinal), Array(0..<28), "going back moves nothing")
+        XCTAssertEqual(rows().filter { $0.mediaSlot.localImage != nil }.map(\.card.absoluteOrdinal), Array(2..<20))
+
+        try window(0..<5, sequence: 4, edition: 2)
+        XCTAssertEqual(rows().map(\.card.absoluteOrdinal), Array(0..<5), "another edition is another list")
+    }
+
     func testCardIdentityIsStableAcrossPublicationsAndDistinctPerItem() {
         let first = MainFeedCardBridge.cardID(forLegacyItemID: "item-a")
         let again = MainFeedCardBridge.cardID(forLegacyItemID: "item-a")
@@ -405,6 +465,114 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertGreaterThanOrEqual(observed, 1)
     }
 
+    // MARK: - P1.2: what the legacy lane has left to do under v2Full
+
+    /// `v2Full` leaves the legacy Main Feed lane with nothing to *prepare*, and this states why for every
+    /// piece that remains.
+    ///
+    /// The legacy preparation has exactly one trigger: a fetched batch (`publishBootstrapSlice` → the image
+    /// prefetch → the reservoir → the preparation coordinator; `flushPendingReservoir` → the legacy runway).
+    /// The gate refuses every feed request, so the trigger never fires: the bootstrap runs, is refused, the
+    /// legacy phase never reaches `.ready`, and no image is prefetched for a page nobody draws. What the
+    /// legacy store still does under `v2Full` — OPML, taxonomy, hydration, the cached page of the previous
+    /// selection, the Smart Feed's own maintenance loop — is required by surfaces this work did not move and
+    /// by ADR-004 D12's rollback window, which is why none of it is deleted here (contract P1.2; §5.2, §12).
+    func testTheLegacyMainFeedLaneHasNothingToPrepareWhileTheRuntimeOwnsIt() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let runtime = MainFeedRuntime.launch(
+            applicationSupportDirectory: directory,
+            defaults: makeDefaults(name: "legacy-inert"),
+            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+        )
+        defer { runtime.stop() }
+
+        // A catalogue the legacy lane would fetch from, and a transport that records what it is asked for.
+        let transport = RecordingFeedTransport()
+        let fetcher = RSSFetcher(transport: transport)
+        let store = try FeedStore(inMemory: true, fetcher: fetcher)
+        store.registry.sources = [
+            FeedSource(
+                title: "Legacy Source",
+                url: "https://legacy.example.test/feed.xml",
+                category: "News",
+                region: "global"
+            )
+        ]
+        let loader = FeedLoader(store: store)
+
+        runtime.attach(loader: loader)
+        XCTAssertTrue(runtime.ownsAcquisition)
+        XCTAssertTrue(LegacyAcquisitionGate.isClosed, "this launch's runtime owns acquisition")
+
+        // The legacy bootstrap, which is the only thing that could prepare a Main Feed page. It does not build
+        // one: the page is what says so, not the request path — a refused request never reaches the transport,
+        // and the gate's refusal count is process-wide, shared with the host application's own launch. Measured
+        // on this same test before the store declined the page: `items=1 phase=ready(contextID: 0)` — the
+        // cached page, restored for a surface the presentation draws as the session's.
+        await loader.start()
+        try? await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(
+            loader.items.isEmpty,
+            "the legacy lane prepared a page for the selection the runtime draws: items=\(loader.items.count)"
+        )
+        let attempts = await fetcher.fetchAttemptCount()
+        XCTAssertEqual(attempts, 0, "and no request left the process")
+        let requested = await transport.requestedURLs()
+        XCTAssertTrue(requested.isEmpty)
+
+        // Nothing was prepared for a page nobody draws: no phase is settled for it either — not by the
+        // cached page, not by the bootstrap, not by the watchdog, whose path the guard returns before.
+        let phase = loader.feedDisplayPhase
+        if case .ready = phase {
+            XCTFail(
+                "the legacy lane settled a phase for a page nobody draws: phase=\(phase) items=\(loader.items.count)"
+            )
+        }
+        XCTAssertEqual(runtime.presentation.pageSource, .sessionSnapshot)
+        XCTAssertTrue(runtime.ownsAcquisition)
+    }
+
+    /// The boundary is a launch fact, not a runtime negotiation, so the reverse half is the launch that
+    /// resolves the other way: with the legacy lane owning Main Feed (`LegacyAcquisitionGate.open()`, which is
+    /// what a persisted mode request produces on the *next* launch — production never leaves `v2Full` at
+    /// runtime), the store prepares and publishes its page again. That is the ADR-004 D12 window: the legacy
+    /// code stays reachable, and a process whose owner is the legacy lane uses all of it.
+    func testTheStorePreparesItsPageAgainWhenTheLaunchOwnerIsTheLegacyLane() async throws {
+        let runtime = MainFeedRuntime.launch(
+            applicationSupportDirectory: temporaryDirectory(),
+            defaults: makeDefaults(name: "owner-legacy"),
+            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+        )
+        runtime.stop()
+
+        let transport = RecordingFeedTransport()
+        let fetcher = RSSFetcher(transport: transport)
+        let store = try FeedStore(inMemory: true, fetcher: fetcher)
+        store.registry.sources = [
+            FeedSource(
+                title: "Legacy Source",
+                url: "https://legacy.example.test/feed.xml",
+                category: "News",
+                region: "global"
+            )
+        ]
+        let loader = FeedLoader(store: store)
+        XCTAssertFalse(LegacyAcquisitionGate.isClosed, "the rollback leaves acquisition to the legacy lane")
+
+        await loader.start()
+        let deadline = Date().addingTimeInterval(5)
+        while await fetcher.fetchAttemptCount() == 0, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        let attempts = await fetcher.fetchAttemptCount()
+        XCTAssertGreaterThan(
+            attempts,
+            0,
+            "with the launch owned by the legacy lane, the store prepares its Main Feed page"
+        )
+    }
+
     // MARK: - The page the screen draws, per selection (plan §17, DoD2)
 
     /// In the acquiring mode the surface the session's plan was built for draws the session and nothing
@@ -518,6 +686,48 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         }
 
         XCTAssertEqual(runtime.catalogueRestartCount, 1)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(runtime.sessionStartCount, 1, "the page the reader is on keeps its one session")
+        XCTAssertTrue(runtime.ownsAcquisition)
+        XCTAssertTrue(LegacyAcquisitionGate.isClosed)
+    }
+
+    /// An editorial change is not a catalogue change: the reader's filters resolve a new plan for the same
+    /// context and reach the live session (contract P0.4). The catalogue owner is not restarted for it,
+    /// and the acquisition gate stays closed.
+    func testAnEditorialChangeReachesTheLiveSessionPlan() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let runtime = MainFeedRuntime.launch(
+            applicationSupportDirectory: directory,
+            defaults: makeDefaults(name: "editorial-change"),
+            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+        )
+        defer { runtime.stop() }
+
+        let store = FeedStore.empty()
+        let loader = FeedLoader(store: store)
+        runtime.attach(loader: loader)
+        XCTAssertEqual(runtime.editorialRestartCount, 0)
+        XCTAssertEqual(runtime.catalogueRestartCount, 0)
+
+        XCTAssertFalse(runtime.isTurningPage)
+        let turned = expectation(description: "the page the filter left is covered")
+        withObservationTracking { _ = runtime.isTurningPage } onChange: { turned.fulfill() }
+
+        // The reader's filter. It is an editorial input of this context — the scope key carries the preset
+        // and the box, not the region — so the session keeps its context and gets a new plan.
+        store.activeRegion = "br"
+
+        let deadline = Date().addingTimeInterval(1)
+        while runtime.editorialRestartCount == 0, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+
+        XCTAssertEqual(runtime.editorialRestartCount, 1, "the filter reached the live plan")
+        await fulfillment(of: [turned], timeout: 1)
+        XCTAssertFalse(runtime.isTurningPage, "and the wait ends with the composition")
+        XCTAssertEqual(runtime.catalogueRestartCount, 0, "and it is not a catalogue change")
         XCTAssertTrue(runtime.ownsAcquisition)
         XCTAssertTrue(LegacyAcquisitionGate.isClosed)
     }
@@ -567,6 +777,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
             runtime.sessionSurface,
             "the screen draws this selection's own legacy page, with its own phase and items"
         )
+        XCTAssertTrue(runtime.showsEndOfFeed(legacyReachedEnd: true))
 
         // And that selection's own content is what the page draws. The store still has it because the
         // gate closes *fetches* (`RSSFetcher.performFetch:131`), not local reads: the local path here is
@@ -584,6 +795,105 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         await waitForPageSource(.sessionSnapshot, in: runtime.presentation)
         XCTAssertEqual(runtime.presentation.sections.flatMap(\.rows).map(\.item.id), ["card:\(card.id)"])
         XCTAssertEqual(runtime.sessionSurface, .content)
+        XCTAssertFalse(runtime.showsEndOfFeed(legacyReachedEnd: true), "the old engine cannot end the session's page")
+    }
+
+    /// Every preset the runtime can compose gets its own session. They used to fall back to the old engine's
+    /// page, whose requests are refused: a new reader finishing the first setup landed on a feed with no network.
+    func testChoosingAPresetOpensASessionForIt() async throws {
+        let (runtime, loader, close) = try launchOn(.everything)
+        defer { close() }
+        XCTAssertEqual(runtime.sessionStartCount, 1)
+
+        let curated = try await loader.createCuratedFeed(name: "Mine", definition: CuratedProfileDefinition(languages: ["en"]))
+        let collection = try await loader.createSourceCollection(name: "Mine")
+        for (index, preset) in [
+            PresetSelector.editorial(.techAndScience),
+            .curatedFeed(curatedFeedID: curated.id, curatedFeedName: "Mine"),
+            .collection(collectionID: collection, collectionName: "Mine"),
+        ].enumerated() {
+            loader.setActivePreset(preset)
+            let deadline = Date().addingTimeInterval(2)
+            while runtime.sessionStartCount < index + 2, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(runtime.sessionStartCount, index + 2, preset.displayName)
+            XCTAssertTrue(try XCTUnwrap(runtime.presentation.sessionContextKey).contains(preset.cacheKey))
+            XCTAssertNotEqual(runtime.presentation.pageSource, .legacyPage, preset.displayName)
+        }
+    }
+
+    /// A photo that could not be downloaded leaves an illustration, never an empty frame.
+    func testEveryPlaceholderIllustrationIsInTheBundle() {
+        for kind in [PlaceholderKind.article, .video, .podcast, .forum] {
+            XCTAssertNotNil(UIImage(named: kind.assetName), kind.assetName)
+        }
+    }
+
+    /// The player shows the picture of the card that was tapped, in the app and on the lock screen.
+    func testThePlayerShowsThePictureOfTheCardThatWasTapped() throws {
+        let player = AudioPlayerManager.shared
+        defer { player.stop() }
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { $0.fill(CGRect(x: 0, y: 0, width: 4, height: 4)) }
+        let episode = makeItem(id: "episode", audioURL: "https://example.test/1.mp3")
+        XCTAssertTrue(player.play(item: episode, artwork: picture))
+        XCTAssertTrue(player.artwork === picture)
+        let shown = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
+        XCTAssertNotNil(shown?.image(at: CGSize(width: 4, height: 4)))
+        player.stop()
+        XCTAssertNil(player.artwork)
+    }
+
+    /// "Clear Read History" has to reach the engine that records what scrolled past, not only the old one.
+    func testClearingReadHistoryReachesTheRuntime() async throws {
+        let (runtime, loader, close) = try launchOn(.everything)
+        defer { close() }
+        let database = try XCTUnwrap(runtime.composition?.full?.database)
+        try UserStateProjectionStore(database: database).apply(
+            kind: .read, subjectID: "a", wanted: true, operationID: "op", at: Date()
+        )
+        loader.clearReadHistory()
+        let deadline = Date().addingTimeInterval(2)
+        while try UserStateProjectionStore(database: database).projection(kind: .read, subjectID: "a") != nil,
+              Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(try UserStateProjectionStore(database: database).projection(kind: .read, subjectID: "a"))
+    }
+
+    /// A Smart Feed's cards are stored matches. A launch that opens on one draws those, not the whole supply
+    /// under its name.
+    func testALaunchOnASmartFeedDoesNotDrawTheMainFeedUnderItsName() async throws {
+        let (runtime, loader, close) = try launchOn(.smartFeed(smartFeedID: 1, smartFeedName: "Swift"))
+        defer { close() }
+        XCTAssertNil(runtime.presentation.sessionContextKey)
+        XCTAssertNil(runtime.sessionSurface)
+        XCTAssertEqual(runtime.sessionStartCount, 0)
+
+        loader.setActivePreset(.everything)
+        let deadline = Date().addingTimeInterval(2)
+        while runtime.sessionStartCount == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(runtime.sessionStartCount, 1, "leaving it opens the runtime's own feed")
+    }
+
+    private func launchOn(_ preset: PresetSelector) throws -> (MainFeedRuntime, FeedLoader, () -> Void) {
+        let previous = Settings.activePreset
+        Settings.activePreset = preset
+        let directory = temporaryDirectory()
+        let runtime = MainFeedRuntime.launch(
+            applicationSupportDirectory: directory,
+            defaults: makeDefaults(name: "preset-session"),
+            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+        )
+        let store = FeedStore.empty()
+        store.setPreset(preset)
+        let loader = FeedLoader(store: store)
+        runtime.attach(loader: loader)
+        return (runtime, loader, {
+            runtime.stop()
+            Settings.activePreset = previous
+            try? FileManager.default.removeItem(at: directory)
+        })
     }
 
     /// A secondary selection may keep its own legacy rows only while the adopted session has not
@@ -676,6 +986,11 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertEqual(
             MainFeedSessionSurface.forSession(snapshot: content, state: .acquiring(sources: 32)),
             .content
+        )
+        // Filters the page was not composed under: its cards are not an answer to them.
+        XCTAssertEqual(
+            MainFeedSessionSurface.forSession(snapshot: content, state: .acquiring(sources: 32), turning: true),
+            .preparing
         )
         // Nothing to acquire from is a definitive answer: the reader is told, rather than left on the
         // preparing surface, and the snapshot is irrelevant to it.
@@ -1219,13 +1534,13 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
             CompactFeedDisplay.forSurface(session: acquiring, loader: loader).content(readyPulse: false)
         )
         let sentence = FeedLoadingDisplay.session(acquiring).detail
+        // The whole sentence never fitted beside four buttons ("8 of 13,059 sources wat…"): the chip draws
+        // the figure that fits and VoiceOver reads the sentence.
         XCTAssertEqual(
             acquiringContent,
-            .figures(counter: "· " + sentence, articles: nil, isComplete: false, label: sentence),
-            "the chip states the acquisition in the loading chrome's own sentence"
+            .figures(counter: "· \(71_234.formatted()) sources", articles: nil, isComplete: false, label: sentence)
         )
-        XCTAssertTrue(acquiringContent.diagnosticValue.contains("32"), acquiringContent.diagnosticValue)
-        XCTAssertTrue(acquiringContent.diagnosticValue.contains("watched"), acquiringContent.diagnosticValue)
+        XCTAssertTrue(sentence.contains("32") && sentence.contains("watched"), sentence)
         XCTAssertFalse(
             acquiringContent.diagnosticValue.contains("verified"),
             "the runtime watches sources; it does not verify them: \(acquiringContent.diagnosticValue)"
@@ -1343,20 +1658,15 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
             runtime.sessionChipStatement,
             "another selection's chip is the legacy runway's"
         )
-        // The runway's denominator is `0` here and that is the lane's own answer, not the session's: this
-        // store never called `start()` (which stamps `startupTotalSourceCount` from the bundle's catalogue
-        // manifest) and it has no registry sources either — the empty catalogue is what keeps the session
-        // from starting and publishing while this half runs. What the assertion is for is the lane.
-        XCTAssertEqual(
+        // The history is read from what is stored, so its page settles at once: with nothing in it, it says so
+        // instead of counting articles that no engine is fetching for it.
+        let settled = Date().addingTimeInterval(2)
+        while loader.isPreparingInitialRunway, Date() < settled { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(
             CompactFeedDisplay.forSurface(session: runtime.sessionChipStatement, loader: loader)
-                .content(readyPulse: false),
-            .figures(
-                counter: "· 0/\(loader.startupItemsTarget) articles",
-                articles: nil,
-                isComplete: false,
-                label: "0 of \(loader.startupItemsTarget) articles ready for the first screen, 1 of 0 sources verified"
-            )
+                .content(readyPulse: false)
         )
+        if case .empty = loader.feedDisplayPhase {} else { XCTFail("the phase is \(loader.feedDisplayPhase)") }
 
         // Back on the selection the session owns, the chip is the session's again.
         loader.setActivePreset(.everything)
@@ -1772,13 +2082,14 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         contextKey: String,
         sequence: UInt64,
         cards: [CardPresentation],
+        edition: EditionID? = nil,
         stamp: SessionStamp = SessionStamp(4_242)
     ) -> FeedPresentationSnapshot {
         FeedPresentationSnapshot(
             sessionStamp: stamp,
             sequence: sequence,
             contextKey: contextKey,
-            editionID: nil,
+            editionID: edition,
             editorialRevision: nil,
             renderEnvironment: .unspecified,
             cards: cards
@@ -1903,8 +2214,10 @@ actor ReplenishmentProbe {
     }
 
     func waitForObservations(_ expected: Int) async {
-        for _ in 0..<200 where count < expected {
-            await Task.yield()
+        // By the clock, not by turns: two hundred yields can pass before a busy machine runs the task.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while count < expected, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
         }
     }
 }

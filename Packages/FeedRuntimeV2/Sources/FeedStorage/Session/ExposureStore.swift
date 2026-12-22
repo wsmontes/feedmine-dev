@@ -13,8 +13,9 @@ import FeedDomain
 ///   nor checkpointed, writes zero rows (ADR-007 D11, invariant H-13).
 ///
 /// Projections are updated inside the same transaction as the facts, so a crash can never leave a fact
-/// recorded without its projection. Pruning the fact log is not implemented here, and no code path in
-/// this type deletes a `history_projection` row: it is the retention root ADR-007 D10 protects.
+/// recorded without its projection. Pruning the fact log is not implemented here, and only the reader's
+/// own request (`clearHistory`) deletes a `history_projection` row: it is the retention root ADR-007 D10
+/// protects from every automatic path.
 
 public enum ExposureStoreError: Error, Equatable, Sendable {
     /// A policy version must be immutable: re-declaring it with different knobs is a defect, not an
@@ -119,6 +120,18 @@ public struct ExposureFactStore: Sendable {
                 insertedFactKeys: inserted,
                 replayedFactKeys: replayed,
                 rejection: nil
+            )
+        }
+    }
+
+    /// Forgets everything the reader saw, opened or read. Saved cards are not history and stay.
+    public func clearHistory() throws {
+        try database.write { db in
+            try db.execute(sql: "DELETE FROM exposure_fact")
+            try db.execute(sql: "DELETE FROM history_projection")
+            try db.execute(
+                sql: "DELETE FROM user_state_projection WHERE kind = ?",
+                arguments: [SubjectKind.read.rawValue]
             )
         }
     }

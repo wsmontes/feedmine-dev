@@ -246,3 +246,15 @@ enum MainFeedCardBridge {
         }
     }
 }
+
+extension PlaceholderKind {
+    /// The bundled illustration that fills a photo's space when the photo could not be downloaded.
+    var assetName: String {
+        switch self {
+        case .article: return "Placeholder-Article"
+        case .video: return "Placeholder-Video"
+        case .podcast: return "Placeholder-Podcast"
+        case .forum: return "Placeholder-Forum"
+        }
+    }
+}

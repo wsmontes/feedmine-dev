@@ -42,7 +42,8 @@ final class FailureSeedReplayTests: RuntimeV2TestCase {
                 segmentOrdinal: 0,
                 absoluteOrdinal: 0,
                 record: row,
-                title: "Headline"
+                title: "Headline",
+                revisionTag: "rev-1"
             ),
             assetReferences: []
         )

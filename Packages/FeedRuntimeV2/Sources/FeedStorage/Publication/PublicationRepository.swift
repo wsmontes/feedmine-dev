@@ -583,17 +583,43 @@ public struct PublicationRepository: Sendable {
         }
     }
 
-    /// What this context has already published, oldest first, over its most recent `editions` editions
-    /// (`active` and `superseded`: a purged edition has left the log).
+    /// One bounded page of an edition's cards at or after `fromOrdinal`, in window order.
     ///
-    /// The sequencer's repetition window is the only reader (ADR-007 D13), and it is why the read
-    /// exists: a composition that cannot see what it published last time repeats it, and a reader who
-    /// refreshes five times would be shown the same page five times over.
+    /// This is the read the session's local paging uses. It costs the page rather than the edition, so a
+    /// feed that keeps appending to the edition it is showing does not pay for its whole history on
+    /// every page — and it is why "the page came back empty" is a cheap and decisive statement that the
+    /// edition's published tail has been consumed.
+    public func cards(
+        in editionID: EditionID,
+        fromOrdinal: Int,
+        limit: Int
+    ) throws -> [PublishedCardRecord] {
+        guard limit > 0 else { return [] }
+        return try database.read { db in
+            try Self.cards(db, editionID: editionID, fromOrdinal: fromOrdinal, limit: limit)
+        }
+    }
+
+    /// What this revision of this context has already published, oldest first, over its most recent
+    /// `editions` editions (`active` and `superseded`: a purged edition has left the log).
+    ///
+    /// The sequencer's repetition window is the only reader (ADR-007 D13), and it is why the read exists:
+    /// a composition that cannot see what it published last time repeats it, and a reader who refreshes
+    /// five times would be shown the same page five times over.
+    ///
+    /// The window is scoped to the **editorial revision**, and that scope is the difference between a
+    /// refresh and an editorial change. A refresh is more of the same view, so what that view already
+    /// published is exactly what would be a repetition. A change of filters, language, region or mood is a
+    /// *different* view of the same supply — the reader is asking to see it again through other eyes — so a
+    /// successor composed under a new revision must not be suppressed by the occurrences of the revision
+    /// the reader just left, or the change would publish nothing and look like it did nothing (contract
+    /// I-7, P0.4).
     ///
     /// It reads the card rows and the record's primary identity — never a payload — so a card whose
     /// payload a later build cannot decode still contributes its occurrence.
     public func publishedOccurrences(
         for context: ContextKey,
+        editorialRevision: EditorialRevision,
         editions: Int
     ) throws -> PublishedHistory {
         guard editions > 0 else { return .empty }
@@ -601,18 +627,20 @@ public struct PublicationRepository: Sendable {
             try Row.fetchAll(db, sql: """
                 WITH recent(edition_id) AS (
                     SELECT edition_id FROM feed_edition
-                    WHERE context_key = ? AND state IN ('active', 'superseded')
+                    WHERE context_key = ? AND editorial_revision = ?
+                      AND state IN ('active', 'superseded')
                     ORDER BY edition_id DESC
                     LIMIT ?
                 )
                 SELECT card.edition_id, card.absolute_ordinal, card.observation_at_ms,
+                       card.origin_revision_id,
                        identity.connector_namespace, identity.scope_key, identity.external_key
                 FROM published_card AS card
                 JOIN recent ON recent.edition_id = card.edition_id
                 JOIN origin_record AS record ON record.id = card.origin_record_id
                 JOIN external_identity AS identity ON identity.id = record.primary_identity_id
                 ORDER BY card.edition_id ASC, card.absolute_ordinal ASC
-                """, arguments: [context.canonicalSerialization, editions])
+                """, arguments: [context.canonicalSerialization, editorialRevision.digest, editions])
         }
         var occurrences: [PublishedOccurrence] = []
         occurrences.reserveCapacity(rows.count)
@@ -626,12 +654,80 @@ public struct PublicationRepository: Sendable {
                     scopeKey: row["scope_key"],
                     objectKeyBytes: row["external_key"]
                 ),
+                originRevisionID: try OriginRevisionID(row["origin_revision_id"]),
                 editionID: try EditionID(editionID),
                 ordinal: ordinal,
                 publishedAt: AdmissionTimestamp.date(milliseconds: observedAt)
             ))
         }
         return PublishedHistory(occurrences: occurrences)
+    }
+
+    /// Everything the reader has seen on one surface, whatever filter or launch it was under.
+    ///
+    /// Seen means it scrolled past, not that it was opened. The furthest card reported in an edition
+    /// carries the ones above it, because a fast scroll outruns the per-card reports.
+    public func seenRecords(in scope: HistoryScope) throws -> Set<OriginRecordID> {
+        let ids = try database.read { db in
+            try Int64.fetchAll(db, sql: """
+                WITH reached(edition_id, ordinal) AS (
+                    SELECT card.edition_id, MAX(card.absolute_ordinal)
+                    FROM history_projection AS history
+                    JOIN published_card AS card ON card.publication_card_id = history.card_id
+                    WHERE history.scope = ? AND history.scope_ref = ?
+                    GROUP BY card.edition_id
+                )
+                SELECT DISTINCT card.origin_record_id
+                FROM published_card AS card
+                JOIN reached ON reached.edition_id = card.edition_id
+                    AND card.absolute_ordinal <= reached.ordinal
+                """, arguments: [scope.canonicalName, scope.scopeRef])
+        }
+        return try Set(ids.map { try OriginRecordID($0) })
+    }
+
+    /// The furthest card of one edition the reader has seen, or nil when they saw none of it.
+    public func furthestSeenOrdinal(in editionID: EditionID, scope: HistoryScope) throws -> Int? {
+        try database.read { db in
+            try Int.fetchOne(db, sql: """
+                SELECT MAX(card.absolute_ordinal)
+                FROM history_projection AS history
+                JOIN published_card AS card ON card.publication_card_id = history.card_id
+                WHERE card.edition_id = ? AND history.scope = ? AND history.scope_ref = ?
+                """, arguments: [editionID.rawValue, scope.canonicalName, scope.scopeRef])
+        }
+    }
+
+    /// What one edition already holds.
+    public func publishedRecords(in editionID: EditionID) throws -> Set<OriginRecordID> {
+        let ids = try database.read { db in
+            try Int64.fetchAll(
+                db,
+                sql: "SELECT DISTINCT origin_record_id FROM published_card WHERE edition_id = ?",
+                arguments: [editionID.rawValue]
+            )
+        }
+        return try Set(ids.map { try OriginRecordID($0) })
+    }
+
+    /// Where each source last appeared in the published log. A larger value is more recent.
+    public func lastShownSources() throws -> [EditorialSourceKey: Int64] {
+        let rows = try database.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT source.editorial_key, source.canonicalization_version,
+                       MAX(card.publication_card_id) AS shown
+                FROM published_card AS card
+                JOIN source ON source.id = card.source_id
+                GROUP BY source.id
+                """)
+        }
+        return try rows.reduce(into: [:]) { result, row in
+            let key = try EditorialSourceKey(
+                catalogIdentity: row["editorial_key"],
+                canonicalizationVersion: row["canonicalization_version"]
+            )
+            result[key] = row["shown"]
+        }
     }
 
     public func card(_ cardID: PublicationCardID) throws -> PublishedCardRecord? {
@@ -983,6 +1079,13 @@ public struct PublicationRepository: Sendable {
                 SELECT asset_version_id FROM asset_version
                 WHERE content_digest = ? AND recipe_version = ?
                 """, arguments: [identity.digest, identity.recipeVersion]) {
+                // Bytes retention had released are on disk again, and are held to its limits again.
+                try db.execute(sql: """
+                    UPDATE asset_version SET durability_state = ?, created_at_ms = ?
+                    WHERE asset_version_id = ? AND durability_state = 'bytes_removed'
+                    """, arguments: [
+                    asset.durability.rawValue, PublicationTimestamp.milliseconds(asset.createdAt), existing,
+                ])
                 assetIDs[identity] = existing
                 continue
             }
@@ -1389,15 +1492,39 @@ public struct PublicationRepository: Sendable {
 
     /// Every card of an edition, rebuilt from the card row, its segment and its asset references.
     private static func cards(_ db: Database, editionID: EditionID) throws -> [PublishedCardRecord] {
-        let rows = try Row.fetchAll(db, sql: """
+        try cards(db, editionID: editionID, fromOrdinal: nil, limit: nil)
+    }
+
+    /// A bounded slice of an edition's cards by `absoluteOrdinal`.
+    ///
+    /// Paging an edition must cost the page, not the edition. An edition that keeps appending segments
+    /// (the replenishment path) would otherwise re-read every card it has ever published, and sort them
+    /// in Swift, for every page the window asks for.
+    private static func cards(
+        _ db: Database,
+        editionID: EditionID,
+        fromOrdinal: Int?,
+        limit: Int?
+    ) throws -> [PublishedCardRecord] {
+        var sql = """
             SELECT c.*, s.segment_ordinal AS segment_ordinal,
                    e.editorial_revision AS edition_editorial_revision
             FROM published_card c
             JOIN feed_segment s ON s.edition_id = c.edition_id AND s.segment_id = c.segment_id
             JOIN feed_edition e ON e.edition_id = c.edition_id
             WHERE c.edition_id = ?
-            ORDER BY c.absolute_ordinal
-            """, arguments: [editionID.rawValue])
+            """
+        var arguments: StatementArguments = [editionID.rawValue]
+        if let fromOrdinal {
+            sql += " AND c.absolute_ordinal >= ?"
+            arguments += [fromOrdinal]
+        }
+        sql += " ORDER BY c.absolute_ordinal"
+        if let limit {
+            sql += " LIMIT ?"
+            arguments += [limit]
+        }
+        let rows = try Row.fetchAll(db, sql: sql, arguments: arguments)
         return try rows.map { try cardRecord(db, row: $0) }
     }
 

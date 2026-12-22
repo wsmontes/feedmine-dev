@@ -6,14 +6,13 @@ struct FeedComposerScene: View {
     @Environment(FeedLoader.self) private var loader
     @Environment(CircadianEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @Binding var recipe: FeedRecipeDefinition
     let onSave: () -> Void
     let onStartBroad: () -> Void
     let onReset: () -> Void
 
-    @State private var previewCards: [FeedCardPresentation] = []
+    @State private var previewCards: [MainFeedRow] = []
     @State private var previewTask: Task<Void, Never>?
     @State private var previewState: PreviewState = .preparing
     @State private var isRecomputing = false
@@ -45,6 +44,10 @@ struct FeedComposerScene: View {
         // the cards, and the saved profile, stayed on the previous one.
         .onChange(of: recipe) { _, _ in
             schedulePreviewUpdate()
+        }
+        // The first cards arrive while this screen is already up.
+        .onChange(of: loader.runtimePage?().count) { _, _ in
+            if previewCards.count < 3 { schedulePreviewUpdate() }
         }
         .onDisappear {
             previewTask?.cancel()
@@ -81,18 +84,13 @@ struct FeedComposerScene: View {
 
     private var previewCardsView: some View {
         VStack(spacing: 8) {
-            ForEach(previewCards) { card in
-                let render = MainFeedCardBridge.card(
-                    item: card.item,
-                    presentation: card,
-                    band: .card
-                )
+            ForEach(previewCards) { row in
                 FeedItemCardView(
-                    item: card.item,
-                    isRead: card.isRead,
-                    isBookmarked: card.isBookmarked,
-                    mediaSlot: render.mediaSlot,
-                    affordances: render.card.affordances
+                    item: row.item,
+                    isRead: row.card.isRead,
+                    isBookmarked: row.card.isBookmarked,
+                    mediaSlot: row.mediaSlot,
+                    affordances: row.card.affordances
                 )
                 .padding(.horizontal, 16)
             }
@@ -123,10 +121,10 @@ struct FeedComposerScene: View {
             Image(systemName: "rectangle.stack")
                 .font(.largeTitle)
                 .foregroundStyle(.secondary)
-            Text(String(localized: "This combination is very specific."))
+            Text(String(localized: "Your posts will load when you open the feed."))
                 .font(.body)
                 .multilineTextAlignment(.center)
-            Text(String(localized: "Try adjusting one of the controls."))
+            Text(String(localized: "This preview only shows what has already arrived."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -174,7 +172,7 @@ struct FeedComposerScene: View {
                             }
                         ),
                         availableLanguages: loader.availableLanguages,
-                        accent: engine.accent
+                        accent: engine.ink
                     )
 
                     Divider()
@@ -187,7 +185,7 @@ struct FeedComposerScene: View {
                                 recipe.discoveryLevel = val
                             }
                         ),
-                        accent: engine.accent
+                        accent: engine.ink
                     )
 
                     Divider()
@@ -200,7 +198,7 @@ struct FeedComposerScene: View {
                                 recipe.editorialPreferences = prefs
                             }
                         ),
-                        accent: engine.accent
+                        accent: engine.ink
                     )
 
                     Divider()
@@ -210,7 +208,7 @@ struct FeedComposerScene: View {
                     ForEach(CuratedTopic.allCases) { topic in
                         TopicPreferenceRow(
                             topicKey: topic.featureKey,
-                            topicName: topic.displayName,
+                            topicName: topic.displayName.shown,
                             level: Binding(
                                 get: {
                                     recipe.topicPreferences[topic.featureKey, default: .neutral]
@@ -223,7 +221,7 @@ struct FeedComposerScene: View {
                                     }
                                 }
                             ),
-                            accent: engine.accent
+                            accent: engine.ink
                         )
                         Divider().opacity(0.3)
                     }
@@ -238,7 +236,7 @@ struct FeedComposerScene: View {
                                 recipe.mediaTypes = types
                             }
                         ),
-                        accent: engine.accent
+                        accent: engine.ink
                     )
                 }
                 .padding(20)
@@ -255,7 +253,7 @@ struct FeedComposerScene: View {
                             .padding(.vertical, 10)
                     }
                     .buttonStyle(.bordered)
-                    .tint(engine.accent)
+                    .tint(engine.ink)
                     .accessibilityIdentifier("composer-reset")
 
                     Button(action: onStartBroad) {
@@ -265,7 +263,7 @@ struct FeedComposerScene: View {
                             .padding(.vertical, 10)
                     }
                     .buttonStyle(.bordered)
-                    .tint(engine.accent)
+                    .tint(engine.ink)
                     .accessibilityIdentifier("composer-start-broad")
                 }
 
@@ -277,18 +275,15 @@ struct FeedComposerScene: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.roundedRectangle(radius: 16))
-                .tint(engine.accent)
+                .tint(engine.fill)
                 .accessibilityIdentifier("composer-open-feed")
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 12)
         }
-        .background(
-            reduceTransparency
-                ? AnyShapeStyle(engine.pageBackground)
-                : AnyShapeStyle(.regularMaterial)
-        )
+        // Solid: only the plain page is behind it, and secondary text vanished on a material here.
+        .background(Color(.secondarySystemBackground))
         .clipShape(
             UnevenRoundedRectangle(
                 topLeadingRadius: 20,
@@ -327,7 +322,7 @@ struct FeedComposerScene: View {
             }
 
             let evidence = CuratedProfileDefinition(languages: recipe.languages)
-            let cards = await loader.previewCuratedCards(
+            let cards = await loader.previewRows(
                 recipe: recipe,
                 evidence: evidence,
                 limit: 3

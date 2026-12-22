@@ -64,6 +64,7 @@ final class PublicationRepositoryTests: RuntimeV2TestCase {
         epoch: Int64 = 1,
         cardCount: Int = 2,
         media: PublishedMediaSet = .none,
+        mediaRoles: [MediaRole] = [],
         in database: RuntimeDatabase? = nil
     ) throws -> PublishedEdition {
         let database = database ?? self.database
@@ -76,6 +77,7 @@ final class PublicationRepositoryTests: RuntimeV2TestCase {
                 summary: "Excerpt \(index)",
                 publishedAtClaim: TestInstant.epochMilliseconds,
                 observedAt: TestInstant.epochMilliseconds,
+                mediaRoles: mediaRoles,
                 in: database
             )
         }
@@ -109,6 +111,48 @@ final class PublicationRepositoryTests: RuntimeV2TestCase {
             rows: rows,
             receipt: receipt
         )
+    }
+
+    // MARK: - Recordings
+
+    /// A card plays the recording its own revision declared, and a card with none answers nothing.
+    func testAudioAddressesNameEachCardsOwnRecording() throws {
+        let episodes = try publishEdition(cardCount: 2, mediaRoles: [.image, .audio])
+        let repository = MediaCandidateRepository(database: database)
+        XCTAssertEqual(
+            try repository.audioAddresses(for: episodes.receipt.cardIDs),
+            Dictionary(uniqueKeysWithValues: episodes.receipt.cardIDs.enumerated().map {
+                ($0.element, "https://example.test/item-\($0.offset)")
+            })
+        )
+        XCTAssertEqual(try repository.audioAddresses(for: []), [:])
+    }
+
+    func testACardWithOnlyAPictureHasNoAudioAddress() throws {
+        let article = try publishEdition(cardCount: 1, mediaRoles: [.image])
+        XCTAssertEqual(try MediaCandidateRepository(database: database).audioAddresses(for: article.receipt.cardIDs), [:])
+    }
+
+    /// The feed a card came from is the one the catalogue mapped its source to; an unmapped one has none.
+    func testSourceURLsNameTheFeedEachCardCameFrom() throws {
+        let page = try publishEdition(cardCount: 2)
+        let store = LegacyMappingStore()
+        XCTAssertEqual(try store.sourceURLs(for: page.receipt.cardIDs, in: database), [:])
+        try store.recordSourceMapping(
+            LegacySourceMapping(
+                editorialKey: try EditorialSourceKey(catalogIdentity: "catalog:alpha", canonicalizationVersion: 1),
+                catalogSourceID: CatalogSourceID(77),
+                runtimeSourceID: try SourceID(UInt64(page.source)),
+                legacyURL: "https://example.test/feed.xml",
+                mappedAt: TestInstant.epoch
+            ),
+            in: database
+        )
+        XCTAssertEqual(
+            try store.sourceURLs(for: page.receipt.cardIDs, in: database),
+            Dictionary(uniqueKeysWithValues: page.receipt.cardIDs.map { ($0, "https://example.test/feed.xml") })
+        )
+        XCTAssertEqual(try store.sourceURLs(for: [], in: database), [:])
     }
 
     // MARK: - Restoration
@@ -773,8 +817,22 @@ final class PublicationRepositoryTests: RuntimeV2TestCase {
             editorialRevision: try editorialRevision("revision-b"),
             tail: stale.tail
         )
+        // Composed under the revision its own token names: a card of another one is refused before the
+        // edition is even read (`testCardFromAnotherEditorialRevisionCommitsNothing`).
+        let moved = try card(
+            edition: published.edition,
+            record: row,
+            absoluteOrdinal: stale.tail.nextAbsoluteOrdinal,
+            segmentOrdinal: stale.tail.nextSegmentOrdinal,
+            title: "Second segment",
+            primaryText: "Excerpt",
+            sourceDisplayName: "Alpha",
+            sourceID: published.source,
+            publishedAt: nil,
+            revisionTag: "revision-b"
+        )
         XCTAssertThrowsError(
-            try publish(repository, token: otherRevision, cards: [loser])
+            try publish(repository, token: otherRevision, cards: [moved])
         ) { error in
             guard case .editorialRevisionChanged = error as? PublicationFailure else {
                 return XCTFail("expected a revision change, got \(error)")

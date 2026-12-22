@@ -1,0 +1,632 @@
+import FeedConnectorSyndication
+import FeedDomain
+import FeedRuntime
+import FeedUIBridge
+import FeedStorage
+import Foundation
+import XCTest
+@testable import feedmine
+
+/// The reader's filters constrain what Runtime V2 fetches and what it publishes.
+@MainActor
+final class ReaderFilterRuntimeTests: XCTestCase {
+    // MARK: - The rule
+
+    func testLanguageUsesTheSourceAndLetsClearTextOverrideIt() throws {
+        let rule = try rule(languages: ["en"])
+        let english = source("https://a.test/en.xml", language: "en-US")
+        let spanish = source("https://a.test/es.xml", language: "es")
+
+        XCTAssertTrue(rule.admits(try candidate(english, headline: "Post"), source: english))
+        XCTAssertFalse(rule.admits(try candidate(spanish, headline: "Post"), source: spanish))
+        let mislabelled = "El gobierno anunció esta mañana nuevas medidas económicas para ayudar a las familias más afectadas"
+        XCTAssertFalse(
+            rule.admits(try candidate(english, headline: mislabelled), source: english),
+            "clearly Spanish text from a feed labelled English is Spanish, as in the legacy feed"
+        )
+    }
+
+    func testRegionIncludesItsSubregionsOnly() throws {
+        let rule = try rule(region: "countries/brazil")
+        for (region, expected) in [
+            ("countries/brazil", true), ("countries/brazil/sao-paulo", true),
+            ("countries/brazilia", false), ("global", false),
+        ] {
+            let source = source("https://a.test/r.xml", region: region)
+            XCTAssertEqual(rule.admits(try candidate(source), source: source), expected, region)
+        }
+        let unknown = source("https://a.test/unknown.xml")
+        XCTAssertFalse(rule.admits(try candidate(unknown), source: nil), "an unknown region is not a match")
+    }
+
+    func testContentTypeSeparatesTheFourKinds() throws {
+        let article = source("https://a.test/feed.xml")
+        let video = source("https://www.youtube.com/feeds/videos.xml?channel_id=UC1")
+        let forum = source("https://www.reddit.com/r/swift/.rss")
+        let candidates: [(String, SupplyCandidate, FeedSource)] = [
+            ("Articles", try candidate(article), article),
+            ("Videos", try candidate(video), video),
+            ("Podcasts", try candidate(article, media: [.audio]), article),
+            ("Forums", try candidate(forum), forum),
+        ]
+        for type in ["Articles", "Videos", "Podcasts", "Forums"] {
+            let rule = try rule(contentType: type)
+            let admitted = candidates.filter { rule.admits($0.1, source: $0.2) }.map(\.0)
+            XCTAssertEqual(admitted, [type])
+        }
+    }
+
+    func testMoodReadsTheHeadlineAndNotTheSummary() throws {
+        let rule = try rule(mood: "Technical")
+        let source = source("https://a.test/feed.xml")
+        XCTAssertTrue(rule.admits(try candidate(source, headline: "New robot"), source: source))
+        XCTAssertFalse(rule.admits(try candidate(source, headline: "News", summary: "New robot"), source: source))
+    }
+
+    func testTopicsAdmitOnlyTheirSources() throws {
+        let inside = source("https://a.test/inside.xml")
+        let outside = source("https://a.test/outside.xml")
+        let rule = try rule(taxonomyURLs: [inside.id])
+        XCTAssertTrue(rule.admits(try candidate(inside), source: inside))
+        XCTAssertFalse(rule.admits(try candidate(outside), source: outside))
+    }
+
+    func testABookmarkBoxIsNotFiltered() throws {
+        let spanish = source("https://a.test/es.xml", language: "es")
+        let rule = ReaderFilterRule(plan: try plan(
+            languages: ["en"],
+            subject: .savedSubjects(kind: .bookmark, listKey: "1")
+        ).plan)
+        XCTAssertTrue(rule.admits(try candidate(spanish), source: spanish), "a box holds what was saved")
+    }
+
+    // MARK: - What is fetched
+
+    func testTheAcquisitionScopeFollowsTheFilters() async throws {
+        let registry = FeedStore.empty().registry
+        let en = source("https://a.test/en.xml", language: "en")
+        let es = source("https://a.test/es.xml", language: "es")
+        let untagged = source("https://a.test/untagged.xml")
+        let offTopic = source("https://a.test/off.xml", category: "Off", language: "en")
+        let optedOut = source("https://a.test/opted-out.xml", category: "Off", language: "en")
+        registry.sources = [en, es, untagged, offTopic, optedOut]
+        registry.toggleSource(optedOut.url)
+        registry.setCategoryEnabled("Off", enabled: false)
+
+        func scope(_ plan: ResolvedFeedPlan) async -> [String] {
+            await ReaderFilterRule.scope(for: plan.plan, registry: registry).map(\.url)
+        }
+        let all = await scope(try plan())
+        XCTAssertEqual(all, [en.url, es.url, untagged.url], "no filter reads the enabled sources")
+        let english = await scope(try plan(languages: ["en"]))
+        XCTAssertEqual(english, [en.url, untagged.url], "an untagged source is decided per item")
+        let topic = await scope(try plan(taxonomyURLs: [offTopic.id, optedOut.id]))
+        XCTAssertEqual(topic, [offTopic.url], "a chosen topic overrides its category, never an explicit opt-out")
+    }
+
+    func testACollectionFetchesExactlyItsSourcesUnderTheFilters() async throws {
+        let registry = FeedStore.empty().registry
+        registry.sources = [source("https://a.test/other.xml", language: "en")]
+        let mine = source("https://mine.test/en.xml", language: "en")
+        let spanish = source("https://mine.test/es.xml", language: "es")
+        let plan = try plan(languages: ["en"], preset: "collection:1")
+        let scoped = await ReaderFilterRule.scope(for: plan.plan, registry: registry, preset: .members([mine, spanish]))
+        XCTAssertEqual(scoped.map(\.url), [mine.url])
+        let none = await ReaderFilterRule.scope(for: plan.plan, registry: registry, preset: .members([]))
+        XCTAssertTrue(none.isEmpty, "an empty collection is empty, not everything")
+        let rule = ReaderFilterRule(plan: plan.plan)
+        XCTAssertTrue(rule.admits(try candidate(mine), source: mine))
+        XCTAssertFalse(rule.admits(try candidate(spanish), source: nil), "stored posts of other sources stay out")
+    }
+
+    func testAScoringPresetFetchesTheSourcesItPutsFirst() async throws {
+        let registry = FeedStore.empty().registry
+        let plain = (0..<960).map { source("https://a.test/plain-\($0).xml", language: "en") }
+        let science = (0..<40).map { source("https://a.test/science-\($0).xml", category: "Science", language: "en") }
+        let portuguese = (0..<250).map { source("https://a.test/pt-\($0).xml", language: "pt") }
+        registry.sources = plain + science + portuguese
+        let preset = PresetSources.preferred(by: .editorial(.techAndScience), profile: nil)
+        let few = await ReaderFilterRule.scope(
+            for: try plan(preset: "editorial:Tech & Science").plan, registry: registry, preset: preset
+        )
+        XCTAssertEqual(few.count, 200, "a preset few sources fit is filled with the next best")
+        XCTAssertEqual(Set(few.map(\.url)).intersection(science.map(\.url)).count, 40, "and has all that do")
+        let everything = await ReaderFilterRule.scope(for: try plan().plan, registry: registry, preset: nil)
+        XCTAssertEqual(everything.count, 1_250)
+
+        let many = (0..<300).map { source("https://b.test/science-\($0).xml", category: "Science", language: "en") }
+        registry.sources = (0..<20_000).map { source("https://b.test/plain-\($0).xml", language: "en") } + many
+        let enough = await ReaderFilterRule.scope(
+            for: try plan(preset: "editorial:Tech & Science").plan, registry: registry, preset: preset
+        )
+        XCTAssertEqual(Set(enough.map(\.url)), Set(many.map(\.url)), "with enough of its own it takes nothing else")
+    }
+
+    // MARK: - The running session
+
+    /// The defect as the reader saw it: English selected, Spanish cards on screen.
+    func testChangingTheLanguageFetchesAndPublishesOnlyThatLanguage() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+
+        let english = try plan(languages: ["en"])
+        await fixture.full.planReplaced(
+            english,
+            descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [fixture.english])
+        )
+
+        let edition = try XCTUnwrap(try fixture.repository.activeEdition(for: english.context))
+        XCTAssertEqual(edition.editorialRevision, english.editorialRevision)
+        XCTAssertEqual(
+            try fixture.repository.cards(in: edition.editionID).map(\.payload.title),
+            ["Example post in English"]
+        )
+        await fixture.full.teardown()
+    }
+
+    /// A filter tapped while a page is being composed is not lost: the session ends on the new plan.
+    func testAFilterChangedDuringACompositionIsStillApplied() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        StubURLProtocol.delay(0.4)
+        async let watching: Void = fixture.full.watch(
+            descriptors: fixture.descriptors, sources: fixture.sources
+        ) { _ in }
+        let deadline = Date().addingTimeInterval(5)
+        while StubURLProtocol.requests().isEmpty, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        let english = try plan(languages: ["en"])
+        let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: [fixture.english])
+        let first = Task { await fixture.full.planReplaced(english, descriptors: descriptors) }
+        while fixture.full.currentPlan()?.editorialRevision != english.editorialRevision, Date() < deadline {
+            await Task.yield()
+        }
+        // One tap can state the same filters more than once, and no statement of them ends before the page.
+        await fixture.full.planReplaced(english, descriptors: descriptors)
+        XCTAssertEqual(
+            try fixture.repository.activeEdition(for: english.context)?.editorialRevision,
+            english.editorialRevision,
+            "the change is over when its page is there: the screen covers the old one until then"
+        )
+        XCTAssertEqual(
+            fixture.delivered.last?.snapshot.editorialRevision,
+            english.editorialRevision,
+            "and there means on the screen: stored but not handed over, the old page would show again"
+        )
+        await first.value
+        await watching
+
+        let edition = try XCTUnwrap(try fixture.repository.activeEdition(for: english.context))
+        XCTAssertEqual(edition.editorialRevision, english.editorialRevision)
+        XCTAssertEqual(
+            try fixture.repository.cards(in: edition.editionID).map(\.payload.title),
+            ["Example post in English"]
+        )
+        await fixture.full.teardown()
+    }
+
+    /// Images are kept up to a limit, and leaving the app is when it is applied, not every single time.
+    func testLeavingTheAppReleasesImagesOverTheLimit() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        let account = RetentionCoordinator(database: fixture.database, clock: SystemEditorialClock())
+        XCTAssertNil(try account.lastRun())
+
+        await fixture.full.lifecycleChanged(.background)
+        let first = try XCTUnwrap(try account.lastRun())
+        XCTAssertEqual(
+            try RetentionPolicyStore(database: fixture.database).policy(.publishedAssetBytes)?.maxBytes,
+            256 * 1024 * 1024
+        )
+        XCTAssertNil(
+            try RetentionPolicyStore(database: fixture.database).policy(.publication),
+            "no page is ever purged: its cards say what was already seen"
+        )
+        await fixture.full.lifecycleChanged(.active)
+        await fixture.full.lifecycleChanged(.background)
+        XCTAssertEqual(try account.lastRun()?.runID, first.runID)
+        await fixture.full.teardown()
+    }
+
+    /// Filters are restored before the catalogue is. The page waits for it instead of guessing.
+    func testAFilterChosenBeforeTheCatalogueAppliesWhenItArrives() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        let english = try plan(languages: ["en"])
+        await fixture.full.planReplaced(english)
+        XCTAssertNil(try fixture.repository.activeEdition(for: english.context))
+
+        await fixture.full.watch(
+            descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [fixture.english]),
+            sources: fixture.sources
+        ) { _ in }
+
+        let edition = try XCTUnwrap(try fixture.repository.activeEdition(for: english.context))
+        XCTAssertEqual(edition.editorialRevision, english.editorialRevision)
+        XCTAssertEqual(try fixture.repository.cards(in: edition.editionID).count, 1)
+        await fixture.full.teardown()
+    }
+
+    /// A relaunch reads the saved filters before it decides what to fetch, and the count on screen follows a
+    /// filter changed later.
+    func testALaunchWithASavedLanguageNeverWatchesTheUnfilteredCatalogue() async throws {
+        // Every saved filter is stated, not only the one under test: the host app's own are read otherwise.
+        let keys = [
+            "filterRegion", "filterTaxonomyNodes", "filterContentType", "filterMood", "filterSetAt",
+            "filterAutoExpire", "filterLanguages", "hasInitializedLanguageDefault",
+        ]
+        let saved = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        defer { for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) } }
+        Settings.filterRegion = nil
+        Settings.filterTaxonomyNodes = []
+        Settings.filterContentType = "All"
+        Settings.filterMood = "All"
+        Settings.filterAutoExpire = false
+        Settings.filterLanguages = ["pt"]
+        Settings.hasInitializedLanguageDefault = true
+        Settings.filterSetAt = Date().timeIntervalSince1970
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("saved-filter-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let runtime = MainFeedRuntime.launch(
+            applicationSupportDirectory: directory,
+            defaults: try XCTUnwrap(UserDefaults(suiteName: "saved-filter-\(UUID().uuidString)")),
+            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+        )
+        defer { runtime.stop() }
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher())
+        let loader = FeedLoader(store: store)
+        runtime.attach(loader: loader)
+        let starting = Task { await loader.start() }
+        defer { starting.cancel() }
+
+        func watched(where accepts: (Int) -> Bool) async throws -> Int? {
+            let deadline = Date().addingTimeInterval(40)
+            while Date() < deadline {
+                if case .acquiring(let count) = runtime.sessionState, accepts(count) { return count }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return nil
+        }
+        let first = try await watched { _ in true }
+        let portuguese = loader.enabledSources.filter { ["pt", nil].contains(FeedStore.normalizedLanguageCode($0.language)) }
+        XCTAssertEqual(first, portuguese.count, "of \(loader.enabledSources.count) enabled sources")
+
+        await starting.value
+        store.activeLanguages = []
+        let all = try await watched { $0 != first }
+        XCTAssertEqual(all, loader.enabledSources.count)
+    }
+
+    /// Sources with nothing to offer are not the end of the feed: it ends when the whole catalogue has been
+    /// asked, and then it stops asking.
+    func testQuietSourcesDoNotEndTheFeedBeforeTheCatalogueDoes() async throws {
+        let plan = try plan(languages: ["en"])
+        let fixture = try await RunningFixture(plan: plan)
+        defer { fixture.close() }
+        let late = FeedSource(
+            title: "Late", url: "https://feeds.example.test/late.xml", category: "News", language: "en"
+        )
+        let quiet = (0..<16).map {
+            FeedSource(title: "Q\($0)", url: "https://feeds.example.test/quiet-\($0).xml", category: "News", language: "en")
+        }
+        StubURLProtocol.answer { request in
+            switch request.url?.lastPathComponent {
+            case "en.xml": (200, [:], Data(RunningFixture.rss(title: "Example post in English").utf8))
+            case "late.xml": (200, [:], Data(RunningFixture.rss(title: "A later post in English").utf8))
+            default: (200, [:], Data(RunningFixture.rss(title: nil).utf8))
+            }
+        }
+        let sources = [fixture.english] + quiet + [late]
+        await fixture.full.watch(
+            descriptors: V2AcquisitionSourceDescriptor.descriptors(for: sources),
+            sources: Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+        ) { _ in }
+
+        func titles() throws -> [String?] {
+            guard let edition = try fixture.repository.activeEdition(for: plan.context) else { return [] }
+            return try fixture.repository.cards(in: edition.editionID, fromOrdinal: 0, limit: 50).map(\.payload.title)
+        }
+        XCTAssertEqual(try titles(), ["Example post in English"])
+
+        // The reader stays at the end of the page and keeps touching it.
+        func pullAtTheTail(until done: (RunwayTailState?) throws -> Bool) async throws {
+            for _ in 0..<60 {
+                let tail = await fixture.full.runwayStatus()?.tail
+                if try done(tail) { return }
+                let last = await fixture.full.currentSnapshot()?.cards.last?.absoluteOrdinal ?? 0
+                await fixture.full.viewportChanged(firstVisibleOrdinal: last, lastVisibleOrdinal: last, anchor: nil)
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        try await pullAtTheTail { _ in try titles().count == 2 }
+        XCTAssertEqual(try titles(), ["Example post in English", "A later post in English"])
+
+        try await pullAtTheTail { if case .exhausted = $0 { true } else { false } }
+        let tail = await fixture.full.runwayStatus()?.tail
+        guard case .exhausted = tail else { return XCTFail("the feed never ended: \(String(describing: tail))") }
+    }
+
+    /// Reopened hours later, the stored page goes on: its revision carries the clock it was written under,
+    /// and appending under today's was refused until the feed gave up for good.
+    func testAPageReopenedLaterKeepsGrowing() async throws {
+        let now = Date()
+        let fixture = try await RunningFixture(plan: try plan(at: now.addingTimeInterval(-2 * 3_600)))
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        let later = try plan(at: now)
+        let stored = try XCTUnwrap(try fixture.repository.activeEdition(for: later.context))
+        let count = try fixture.repository.cards(in: stored.editionID).count
+        await fixture.full.teardown()
+
+        StubURLProtocol.answer { request in
+            let title = request.url?.lastPathComponent == "en.xml" ? "A later post in English" : "Otra noticia nueva"
+            return (200, [:], Data(RunningFixture.rss(title: title).utf8))
+        }
+        try await fixture.open(later)
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        for _ in 0..<40 where try fixture.repository.cards(in: stored.editionID).count == count {
+            await fixture.full.viewportChanged(firstVisibleOrdinal: count - 1, lastVisibleOrdinal: count - 1, anchor: nil)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+
+        XCTAssertEqual(try fixture.repository.activeEdition(for: later.context)?.editionID, stored.editionID)
+        XCTAssertGreaterThan(try fixture.repository.cards(in: stored.editionID).count, count)
+        await fixture.full.teardown()
+    }
+
+    /// A feed that ended is asked again when the reader comes back or the network does.
+    func testAFeedThatEndedGoesOnWhenTheReaderReturns() async throws {
+        let plan = try plan()
+        let fixture = try await RunningFixture(plan: plan)
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        let edition = try XCTUnwrap(try fixture.repository.activeEdition(for: plan.context)).editionID
+        func count() throws -> Int { try fixture.repository.cards(in: edition).count }
+        let before = try count()
+        for _ in 0..<60 {
+            await fixture.full.viewportChanged(firstVisibleOrdinal: before - 1, lastVisibleOrdinal: before - 1, anchor: nil)
+            if case .exhausted = await fixture.full.runwayStatus()?.tail { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard case .exhausted = await fixture.full.runwayStatus()?.tail else { return XCTFail("it never ended") }
+
+        StubURLProtocol.answer { _ in (200, [:], Data(RunningFixture.rss(title: "Posted meanwhile").utf8)) }
+        await fixture.full.readerReturned()
+        for _ in 0..<40 where try count() == before { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertGreaterThan(try count(), before)
+        await fixture.full.teardown()
+    }
+
+    /// The episode's address was stored with the post and never left the database: the card had no headphones,
+    /// and a tap opened a page instead of playing.
+    func testAnEpisodeReachesTheScreenReadyToPlay() async throws {
+        let plan = try plan()
+        let fixture = try await RunningFixture(plan: plan)
+        defer { fixture.close() }
+        StubURLProtocol.answer { _ in
+            (200, [:], Data(RunningFixture.rss(title: "An episode", audio: "https://cdn.example.test/one.mp3").utf8))
+        }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        for _ in 0..<40 where fixture.delivered.last?.snapshot.cards.isEmpty != false {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let (snapshot, media) = try XCTUnwrap(fixture.delivered.last)
+        let presentation = MainFeedPresentation(store: FeedScreenStore(intentHandler: { _ in }))
+        presentation.beginSession(contextKey: snapshot.contextKey)
+        presentation.catalogued = { url in
+            fixture.sources.values.first { $0.id == OPMLParser.normalizeURL(url) }
+        }
+        XCTAssertNotNil(presentation.applySnapshot(
+            snapshot, localMedia: media.images, audio: media.audio, sources: media.sources
+        ))
+        let row = try XCTUnwrap(presentation.sections.first?.rows.first)
+        XCTAssertEqual(row.item.audioPlaybackURL?.absoluteString, "https://cdn.example.test/one.mp3")
+        // "View Source" and "Add Source to Collection" find the source by this address.
+        XCTAssertTrue(fixture.sources.values.map { OPMLParser.normalizeURL($0.url) }
+            .contains(OPMLParser.normalizeURL(row.item.sourceURL)), row.item.sourceURL)
+        XCTAssertEqual(row.item.category, "News")
+        XCTAssertEqual(row.item.language, presentation.catalogued(row.item.sourceURL)?.language)
+        XCTAssertNotNil(row.item.language)
+        XCTAssertEqual(row.card.affordances.badges, [.podcast])
+        XCTAssertEqual(row.card.affordances.overlay, .headphones)
+        let offer = try CardActionBridge.offer(
+            item: row.item, card: row.card, editionID: try XCTUnwrap(snapshot.editionID), capabilityGeneration: 1
+        )
+        XCTAssertEqual(offer?.action.kind, .mediaPlayback)
+        await fixture.full.teardown()
+    }
+
+    /// The old engine's drip has nothing to do while its fetches are refused, and each refusal was written
+    /// down as a failure of a healthy source.
+    func testTheOldEngineDoesNotDripWhileTheRuntimeOwnsAcquisition() {
+        defer { LegacyAcquisitionGate.open() }
+        let store = FeedStore.empty()
+        LegacyAcquisitionGate.close()
+        store.startBackgroundRefresh()
+        XCTAssertNil(store.backgroundRefreshTask)
+        store.fetchWhatsNewBooster()
+        XCTAssertNil(store.whatsNewManager.whatsNewBoosterTask)
+        LegacyAcquisitionGate.open()
+        store.fetchWhatsNewBooster()
+        XCTAssertNotNil(store.whatsNewManager.whatsNewBoosterTask)
+        store.startBackgroundRefresh()
+        XCTAssertNotNil(store.backgroundRefreshTask)
+        store.stopBackgroundRefresh()
+    }
+
+    /// A page stored under other filters cannot go on: the reader gets one under theirs.
+    func testAPageStoredUnderAnotherFilterIsReplacedOnReopening() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        await fixture.full.teardown()
+
+        let english = try plan(languages: ["en"])
+        try await fixture.open(english)
+        await fixture.full.watch(
+            descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [fixture.english]), sources: fixture.sources
+        ) { _ in }
+
+        XCTAssertEqual(
+            try fixture.repository.activeEdition(for: english.context)?.editorialRevision, english.editorialRevision
+        )
+        await fixture.full.teardown()
+    }
+
+    // MARK: - Fixtures
+
+    private func rule(
+        region: String = "", contentType: String = "All", languages: [String] = [],
+        mood: String = "All", taxonomyURLs: [String] = []
+    ) throws -> ReaderFilterRule {
+        ReaderFilterRule(plan: try plan(
+            region: region, contentType: contentType, languages: languages, mood: mood, taxonomyURLs: taxonomyURLs
+        ).plan)
+    }
+
+    private func plan(
+        region: String = "", contentType: String = "All", languages: [String] = [],
+        mood: String = "All", taxonomyURLs: [String] = [], subject: SubjectSelection? = nil,
+        preset: String = "", at date: Date = Date()
+    ) throws -> ResolvedFeedPlan {
+        try FeedSurfaceCatalog.resolvedPlan(
+            .main,
+            inputs: FeedSurfaceCatalog.Inputs(
+                scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan", presetIdentity: preset, region: region,
+                contentType: contentType, languages: languages, mood: mood, taxonomyURLs: taxonomyURLs,
+                subjectSelection: subject
+            ),
+            clock: FixedSurfaceClock(milliseconds: Int64(date.timeIntervalSince1970 * 1000))
+        )
+    }
+
+    private func source(
+        _ url: String, category: String = "News", region: String = "global", language: String? = nil
+    ) -> FeedSource {
+        FeedSource(title: "Source", url: url, category: category, region: region, language: language)
+    }
+
+    private func candidate(
+        _ source: FeedSource, headline: String = "Post", summary: String = "", media: [MediaRole] = []
+    ) throws -> SupplyCandidate {
+        SupplyCandidate(
+            stableKey: SupplyStableKey(
+                namespace: ConnectorNamespace("test"), scopeKey: "s", objectKeyBytes: Data(headline.utf8)
+            ),
+            originRecordID: try OriginRecordID(1),
+            originRevisionID: try OriginRevisionID(1),
+            payloadDigestHex: "00",
+            sourceKey: try EditorialSourceKey(catalogIdentity: source.id, canonicalizationVersion: 1),
+            providerKey: nil,
+            mediaRoles: media,
+            headline: headline,
+            filterText: headline + "\n" + summary,
+            observedAt: Date(),
+            sortDate: Date(),
+            sortDateIsFallback: false,
+            sortDatePolicyVersion: 1
+        )
+    }
+}
+
+/// A live `v2Full` runtime over two stubbed feeds, one English and one Spanish.
+@MainActor
+private final class RunningFixture {
+    let english = FeedSource(
+        title: "EN", url: "https://feeds.example.test/en.xml", category: "News", language: "en"
+    )
+    let spanish = FeedSource(
+        title: "ES", url: "https://feeds.example.test/es.xml", category: "News", language: "es"
+    )
+    let full: V2FullRuntime
+    let database: RuntimeDatabase
+    let repository: PublicationRepository
+    private(set) var delivered: [(snapshot: FeedPresentationSnapshot, media: SnapshotMedia)] = []
+    private let directory: URL
+    private let session: URLSession
+
+    var descriptors: [V2AcquisitionSourceDescriptor] { V2AcquisitionSourceDescriptor.descriptors(for: [spanish, english]) }
+    var sources: [String: FeedSource] { [english.id: english, spanish.id: spanish] }
+
+    init(plan: ResolvedFeedPlan) async throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reader-filter-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        StubURLProtocol.reset()
+        StubURLProtocol.answer { request in
+            let isEnglish = request.url?.lastPathComponent == "en.xml"
+            return (200, ["ETag": "\"v1\""], Data(Self.rss(
+                title: isEnglish ? "Example post in English" : "Una noticia de ejemplo en español"
+            ).utf8))
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        session = URLSession(configuration: configuration)
+
+        database = try RuntimeDatabase(location: RuntimeDatabaseLocation(directory: directory))
+        let transport = PolicyEnforcingHTTPTransport(session: session)
+        let clock = SystemEditorialClock()
+        full = V2FullRuntime(
+            database: database,
+            acquisition: V2Acquisition(database: database, transport: transport, clock: clock),
+            transport: transport,
+            assetRoot: directory.appendingPathComponent("assets", isDirectory: true),
+            clock: clock
+        )
+        repository = PublicationRepository(database: database)
+        try await open(plan)
+    }
+
+    /// Opens the reader's session, and again after a teardown: a relaunch over the same stored page.
+    func open(_ plan: ResolvedFeedPlan) async throws {
+        await full.start(
+            plan: FeedSurfaceContext(
+                row: FeedSurfaceCatalog.plan(for: .main),
+                contextKey: plan.context,
+                plan: plan,
+                editionID: try EditionID(1)
+            ),
+            renderEnvironment: MainFeedPresentation.renderEnvironment(),
+            userActions: NoUserActions(),
+            onSnapshot: { [weak self] in self?.delivered.append(($0, $1)) }
+        )
+    }
+
+    func close() {
+        StubURLProtocol.reset()
+        session.invalidateAndCancel()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    nonisolated static func rss(title: String?, audio: String? = nil) -> String {
+        let item = title.map {
+            """
+            <item><title>\($0)</title>
+            <link>https://example.test/\($0.count)</link><guid isPermaLink="false">\($0)</guid>
+            <pubDate>Mon, 15 Sep 2026 10:00:00 GMT</pubDate>\(audio.map {
+                "<enclosure url=\"\($0)\" type=\"audio/mpeg\" length=\"1\"/>"
+            } ?? "")</item>
+            """
+        }
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel><title>Channel</title><link>https://example.test/</link>
+        <description>A channel</description>\(item ?? "")</channel></rss>
+        """
+    }
+}
+
+private struct NoUserActions: FeedSessionUserActions {
+    struct Unused: Error {}
+    func setBookmarked(cardID: PublicationCardID, wanted: Bool, operationID: String) async throws -> FeedSessionUserState {
+        throw Unused()
+    }
+    func setRead(cardID: PublicationCardID, operationID: String) async throws -> FeedSessionUserState {
+        throw Unused()
+    }
+}

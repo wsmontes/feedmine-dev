@@ -67,6 +67,59 @@ final class BackgroundRefreshDemandTests: XCTestCase {
         return (store, fetcher)
     }
 
+    // MARK: - The owner swap (contract I-9, P1.1)
+
+    /// Records the demand the loader routed, and answers with a report that says so.
+    @MainActor
+    private final class SpyBackgroundOwner: RuntimeBackgroundRefreshing {
+        private(set) var demands: [BackgroundRefreshDemand] = []
+
+        func runBackgroundMaintenance(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport {
+            demands.append(demand)
+            var report = BackgroundRefreshDemandReport()
+            report.newItems = 42
+            return report
+        }
+    }
+
+    /// The demand goes to the owner that owns acquisition in this process: with a runtime composed it is
+    /// served by the runtime and the legacy pipeline issues no request, and with the runtime gone the same
+    /// demand falls back to the pipeline. The second half is what makes the first mean "routed", not
+    /// "skipped".
+    func testABackgroundDemandIsServedByTheRuntimeOwnerWhenOneIsComposed() async throws {
+        let transport = ScriptedFeedTransport()
+        let (store, fetcher) = try makeStore(transport: transport, urls: [endpointA, endpointB])
+        let loader = FeedLoader(store: store)
+
+        let previous = RuntimeAcquisitionProvider.owner
+        let owner = SpyBackgroundOwner()
+        RuntimeAcquisitionProvider.adopt(owner)
+        defer {
+            if let previous {
+                RuntimeAcquisitionProvider.adopt(previous)
+            } else {
+                RuntimeAcquisitionProvider.resign(owner)
+            }
+        }
+
+        let served = await loader.runBackgroundRefresh(demand())
+        XCTAssertEqual(owner.demands.count, 1, "the runtime owner was asked")
+        XCTAssertEqual(served.newItems, 42, "and its report is what comes back")
+        let attempsWhileOwned = await fetcher.fetchAttemptCount()
+        XCTAssertEqual(attempsWhileOwned, 0, "the legacy pipeline was never asked")
+        let requestsWhileOwned = await transport.requests()
+        XCTAssertTrue(requestsWhileOwned.isEmpty, "and no request left the process")
+
+        RuntimeAcquisitionProvider.resign(owner)
+        _ = await loader.runBackgroundRefresh(demand())
+        let attemptsAfterResign = await fetcher.fetchAttemptCount()
+        XCTAssertGreaterThan(
+            attemptsAfterResign,
+            0,
+            "with no runtime owner the pipeline serves the same demand"
+        )
+    }
+
     // MARK: - No double acquisition
 
     /// The pair: while a foreground producer holds both endpoints, the background demand issues no

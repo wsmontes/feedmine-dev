@@ -11,7 +11,7 @@ struct MiniPlayerBar: View {
                 // Progress bar
                 GeometryReader { geo in
                     Capsule()
-                        .fill(CircadianEngine.shared.accent.opacity(0.25))
+                        .fill(CircadianEngine.shared.ink.opacity(0.25))
                         .frame(height: 3)
                         .overlay(alignment: .leading) {
                             Capsule()
@@ -24,7 +24,14 @@ struct MiniPlayerBar: View {
 
                 HStack(spacing: 12) {
                     // Artwork
-                    if !artworkFailed,
+                    if let artwork = player.artwork {
+                        Image(uiImage: artwork)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 40, height: 40)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .accessibilityHidden(true)
+                    } else if !artworkFailed,
                        let url = item.bestImageURL ?? item.imageURL,
                        let imageURL = URL(string: url) {
                         CachedAsyncImage(url: imageURL, onResult: { success in
@@ -114,7 +121,16 @@ struct FullPlayerView: View {
                 Spacer()
 
                 // Artwork — long press for context menu
-                if !artworkFailed,
+                if let artwork = player.artwork {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 280, height: 280)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                        .shadow(radius: 20)
+                        .accessibilityHidden(true)
+                        .contextMenu { playerContextMenu }
+                } else if !artworkFailed,
                    let item = player.currentItem,
                    let url = item.bestImageURL ?? item.imageURL,
                    let imageURL = URL(string: url) {
@@ -158,7 +174,7 @@ struct FullPlayerView: View {
                     ), in: 0...max(player.duration, 1), onEditingChanged: { editing in
                         if !editing { player.commitScrub() }
                     })
-                    .tint(CircadianEngine.shared.accent)
+                    .tint(CircadianEngine.shared.ink)
 
                     HStack {
                         Text(player.currentTimeFormatted)
@@ -192,7 +208,7 @@ struct FullPlayerView: View {
                     } label: {
                         Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 64))
-                            .foregroundStyle(CircadianEngine.shared.accent)
+                            .foregroundStyle(CircadianEngine.shared.ink)
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.6), value: player.isPlaying)

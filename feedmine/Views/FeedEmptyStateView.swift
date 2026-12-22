@@ -252,19 +252,19 @@ struct FeedEmptyStateView: View {
             // Progress spinner during refresh — shows work is happening
             if display.isRefreshing {
                 ProgressView()
-                    .tint(engine.accent)
+                    .tint(engine.ink)
                     .scaleEffect(1.2)
             }
 
             // Icon
             ZStack {
                 Circle()
-                    .fill(engine.accent.opacity(0.1))
+                    .fill(engine.ink.opacity(0.1))
                     .frame(width: 100, height: 100)
 
                 Image(systemName: display.iconName)
                     .font(.system(size: 40))
-                    .foregroundStyle(engine.accent)
+                    .foregroundStyle(engine.ink)
             }
 
             // Title
@@ -317,7 +317,7 @@ struct FeedEmptyStateView: View {
                             .frame(maxWidth: 200)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(engine.accent)
+                        .tint(engine.fill)
                         .controlSize(.large)
                     } else {
                         Button {
@@ -340,7 +340,7 @@ struct FeedEmptyStateView: View {
                             .frame(maxWidth: 200)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(engine.accent)
+                        .tint(engine.fill)
                         .controlSize(.large)
 
                         if let tip = display.disabledSourcesTip {

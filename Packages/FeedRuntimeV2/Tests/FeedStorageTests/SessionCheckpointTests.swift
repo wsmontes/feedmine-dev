@@ -111,6 +111,31 @@ final class SessionCheckpointTests: RuntimeV2TestCase {
         )
     }
 
+    /// Clearing history is the reader's own request, so nothing they saw or opened outlives it. What they
+    /// saved is not history and stays.
+    func testClearingHistoryForgetsWhatWasSeenAndKeepsWhatWasSaved() throws {
+        let published = try publishEdition()
+        let edition = published.edition.editionID
+        let store = ExposureFactStore(database: database)
+        _ = try store.append(
+            [try seenFact(edition: edition, card: published.cards[1].payload.cardID)],
+            policy: .baseline
+        )
+        let states = UserStateProjectionStore(database: database)
+        for kind in [SubjectKind.read, .bookmark] {
+            try states.apply(kind: kind, subjectID: "a", wanted: true, operationID: "\(kind)", at: TestInstant.epoch)
+        }
+        XCTAssertEqual(try repositories().seenRecords(in: .main).count, 2)
+
+        try store.clearHistory()
+
+        XCTAssertEqual(try repositories().seenRecords(in: .main), [])
+        XCTAssertEqual(try store.factCount(), 0)
+        XCTAssertEqual(try rowCount("history_projection"), 0)
+        XCTAssertNil(try states.projection(kind: .read, subjectID: "a"))
+        XCTAssertEqual(try states.projection(kind: .bookmark, subjectID: "a")?.wanted, true)
+    }
+
     private func enteredFact(
         edition: EditionID,
         card: PublicationCardID,

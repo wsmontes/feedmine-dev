@@ -22,14 +22,23 @@ struct V2AcquisitionSourceDescriptor: Hashable, Sendable {
     /// editorial identity (ADR-005 D5).
     let endpoint: URL
     let title: String
+    var kind: MediaKind = .text
+    /// The reader added this source; it did not come with the app.
+    var isPersonal = false
 }
 
 /// What composing the owner did, so a launch can report it rather than assert it.
 struct V2AcquisitionReport: Equatable, Sendable {
+    /// How many targets this launch holds now. A launch registers the catalogue in bounded slices, so
+    /// this grows as the supply walk advances past the sources it has already finished.
     var watched: Int = 0
     var registered: Int = 0
     var reused: Int = 0
     var refused: [String] = []
+
+    var diagnostic: String {
+        "watched=\(watched) registered=\(registered) reused=\(reused) refused=\(refused.count)"
+    }
 }
 
 /// What the owner has done since launch. Counts only, never content (plan §16).
@@ -85,14 +94,17 @@ private final class ConnectorRegistry: Sendable {
 /// It is an actor because the counters and the registered catalogue are shared mutable state; the
 /// connector and the coordinator are `Sendable` values it holds.
 actor V2Acquisition: FeedCompositionAcquiring {
-    /// How many of the catalogue's sources one launch watches.
-    /// The purpose budgets already bound how much one episode may *fetch* (four targets for the
-    /// bootstrap), so this is not the fetch bound — it is the bound on how much target state one launch
-    /// registers, allocates and holds connectors for. It is deliberately larger than one episode so
-    /// successive demands walk through the catalogue instead of refetching the same four sources, and
-    /// it is deliberately finite so a catalogue of thirteen thousand sources is not thirteen thousand
-    /// `source` rows, targets and connectors built on the launch path.
-    static let launchWindow = 32
+    /// How many of the catalogue's sources one episode may consult, and therefore how wide the window of
+    /// the catalogue the coordinator is shown is.
+    ///
+    /// It comes from the purpose budgets themselves (`PurposeBudget.targets`), which is what actually
+    /// bounds an episode's work: showing the coordinator more than an episode can fetch registers and
+    /// prepares sources that episode will never ask, and showing it fewer makes the walk miss sources.
+    /// The name says what it bounds — how much of the catalogue is *in flight* — and deliberately not how
+    /// much of the catalogue the product can ever explore: `acquire` moves the window as demand persists,
+    /// so the universe the feed walks is the whole enabled catalogue (contract P0.2, I-3: this used to be
+    /// a fixed launch prefix, which made a concurrency bound an accidental universe bound).
+    let windowWidth: Int
 
     private let database: RuntimeDatabase
     private let coordinator: AcquisitionCoordinator
@@ -107,7 +119,26 @@ actor V2Acquisition: FeedCompositionAcquiring {
     /// gate) instead of rebuilding one per episode.
     private let connectors = ConnectorRegistry()
 
+    /// The launch's whole catalogue, the window of it the coordinator is shown, and where that window
+    /// starts. The window is what bounds the targets in flight; the cursor is what makes the walk reach
+    /// the rest of the catalogue instead of pinning the feed to the same prefix forever.
+    private var descriptors: [V2AcquisitionSourceDescriptor] = []
+    /// The order of the sources never asked before. The app's is `newcomers`; the catalogue's own is the
+    /// default, so a test can say which source comes first.
+    private let ordersNewcomers: @Sendable ([V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor]
+    private var catalogueCursor = 0
+    /// Which `watch` the cursor belongs to. An episode suspended across a new one must not move its walk.
+    private var watchGeneration = 0
+    /// How many sources the walk has passed since one last gave something. A full lap is the end.
+    private var quietSources = 0
     private var catalogue: [AcquisitionTarget] = []
+    /// The targets this launch has already composed, by catalogue key, so re-entering a window costs no
+    /// durable writes and — more importantly — no rebuilt connector: a host's backoff state lives in its
+    /// connector, and rebuilding one per window shift would forget it. It is pruned to the windows the
+    /// walk is actually near, so a long session that crosses the whole catalogue does not accumulate one
+    /// connector per source it has ever reached.
+    private var composed: [String: (target: AcquisitionTarget, source: any AcquisitionSource)] = [:]
+    private var report = V2AcquisitionReport()
     private var counters = V2AcquisitionCounters()
 
     init(
@@ -115,52 +146,177 @@ actor V2Acquisition: FeedCompositionAcquiring {
         transport: any HTTPTransport,
         clock: any EditorialClock,
         budgets: AcquisitionBudgetTable = .baseline,
-        limits: SyndicationHTTPLimits = SyndicationHTTPLimits()
+        limits: SyndicationHTTPLimits = SyndicationHTTPLimits(),
+        ordersNewcomers: @escaping @Sendable (
+            [V2AcquisitionSourceDescriptor]
+        ) -> [V2AcquisitionSourceDescriptor] = { $0 }
     ) {
+        self.ordersNewcomers = ordersNewcomers
         self.database = database
         self.clock = clock
         self.budgets = budgets
         self.transport = transport
         self.limits = limits
+        self.windowWidth = max(
+            1,
+            max(budgets[.bootstrap].targets, budgets[.activeRunway].targets)
+        )
         let connectors = self.connectors
         // The resolver is a compile-time mapping taken where the runtime is composed: the acquisition
         // layer never looks a connector up by matching a protocol string (ADR-005 D2).
+        let width = windowWidth
         self.coordinator = AcquisitionCoordinator(
             resolver: AcquisitionSourceResolver { target in connectors.source(for: target.id) },
             budgets: budgets,
             targetStore: targetStore,
-            clock: clock
+            clock: clock,
+            // One number decides how many sources a turn asks: the budget. A bound of its own here asked four
+            // of the eight, by registration order, and the walk went back over the ones already asked.
+            bound: FrontierBound(head: width, active: width)
         )
     }
 
     // MARK: - Composition
 
-    /// Watches the sources this launch will acquire from.
+    /// Takes the sources this launch will acquire from and registers the window that starts at the head
+    /// of them.
     ///
     /// Every step here is durable and idempotent, so a relaunch reuses what the last one registered
-    /// instead of creating a second source, target or binding for the same catalogue key.
+    /// instead of creating a second source, target or binding for the same catalogue key. The window
+    /// moves as demand persists (`advanceCatalogue`), so the sources this launch *can* reach are the
+    /// whole enabled catalogue and not the first slice of it (contract P0.2, I-3).
     func watch(_ descriptors: [V2AcquisitionSourceDescriptor]) -> V2AcquisitionReport {
-        var report = V2AcquisitionReport()
-        var targets: [AcquisitionTarget] = []
-        for descriptor in descriptors.prefix(Self.launchWindow) {
-            do {
-                let composed = try compose(descriptor, report: &report)
-                targets.append(composed.target)
-                connectors.store(composed.source, for: composed.target.id)
-            } catch {
-                // A source whose identity cannot be stated is reported and skipped: refusing the whole
-                // launch because one catalogue entry is malformed would take the feed down with it.
-                report.refused.append("\(descriptor.catalogKey): \(error)")
-            }
-        }
-        report.watched = targets.count
-        catalogue = targets
+        self.descriptors = queue(descriptors)
+        watchGeneration += 1
+        catalogueCursor = 0
+        quietSources = 0
+        composed = [:]
+        report = V2AcquisitionReport()
+        registerWindow()
         return report
     }
 
+    /// What an episode may consult: as many sources as it can pay for, from the window's head. Offered more,
+    /// the coordinator picks by its own order, and the walk would step over the ones it left out.
+    private func head(of budget: PurposeBudget) -> [AcquisitionTarget] {
+        Array(catalogue.prefix(max(1, budget.targets)))
+    }
+
+    /// Every source may have something again: the reader came back, or the network did.
+    func startNewLap() { quietSources = 0 }
+
+    /// The line the sources wait in: the ones never asked, then the others from the longest ago. Without
+    /// it every launch, and every filter, starts again at the same first few names.
+    private func queue(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+        let asked: [String: Int64]
+        do {
+            asked = try mappings.lastAcquired(targetPrefix: Self.targetPrefix, in: database)
+        } catch {
+            Log.feed.error("runtime-v2 source-queue-unreadable error=\(String(describing: error))")
+            asked = [:]
+        }
+        return Self.line(
+            descriptors, asked: asked, now: Int64(clock.now.timeIntervalSince1970 * 1000), ordersNewcomers: ordersNewcomers
+        )
+    }
+
+    /// The reader's own sources go first, and again an hour after they were asked: behind a catalogue of
+    /// thousands, the end of the line is never.
+    static func line(
+        _ descriptors: [V2AcquisitionSourceDescriptor],
+        asked: [String: Int64],
+        now: Int64,
+        ordersNewcomers: ([V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor]
+    ) -> [V2AcquisitionSourceDescriptor] {
+        let hourAgo = now - 3_600_000
+        let isDue: (V2AcquisitionSourceDescriptor) -> Bool = {
+            $0.isPersonal && (asked[$0.catalogKey] ?? .min) < hourAgo
+        }
+        let personal = descriptors.filter(isDue)
+        let others = personal.isEmpty ? descriptors : descriptors.filter { !isDue($0) }
+        return waiting(personal, asked: asked, ordersNewcomers: ordersNewcomers)
+            + waiting(others, asked: asked, ordersNewcomers: ordersNewcomers)
+    }
+
+    private static func waiting(
+        _ descriptors: [V2AcquisitionSourceDescriptor],
+        asked: [String: Int64],
+        ordersNewcomers: ([V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor]
+    ) -> [V2AcquisitionSourceDescriptor] {
+        let newcomers = descriptors.filter { asked[$0.catalogKey] == nil }
+        let returning = descriptors
+            .compactMap { descriptor in asked[descriptor.catalogKey].map { (date: $0, descriptor: descriptor) } }
+            .sorted { $0.date < $1.date }
+            .map(\.descriptor)
+        return ordersNewcomers(newcomers) + returning
+    }
+
+    /// Shuffled, with the kinds of content taking turns, so any few consecutive sources are a mix.
+    static func newcomers(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+        let kinds = Dictionary(grouping: descriptors.shuffled(), by: \.kind).values.shuffled()
+        return (0..<(kinds.map(\.count).max() ?? 0)).flatMap { turn in
+            kinds.compactMap { turn < $0.count ? $0[turn] : nil }
+        }
+    }
+
+    private static let targetPrefix = "syndication:source:"
+
+    /// The descriptors the window holds: the bounded run of the catalogue that starts at the cursor.
+    ///
+    /// It does not wrap. A wrapped window would put the head of the catalogue back beside the tail, and
+    /// the frontier prefers the lowest target id — which is the earliest-registered source — so a walk
+    /// that reached the end would start asking the beginning again instead of the sources it had not
+    /// reached. Reaching the end restarts the walk at the beginning, which is the cycle, not a window.
+    private var windowDescriptors: [V2AcquisitionSourceDescriptor] {
+        guard !descriptors.isEmpty else { return [] }
+        let start = min(catalogueCursor, descriptors.count - 1)
+        return Array(descriptors[start...].prefix(windowWidth))
+    }
+
+    /// Makes the window at the cursor the catalogue the coordinator sees, composing the sources that
+    /// entered it and reusing the ones already composed for this launch.
+    private func registerWindow() {
+        var targets: [AcquisitionTarget] = []
+        for descriptor in windowDescriptors {
+            if let existing = composed[descriptor.catalogKey] {
+                targets.append(existing.target)
+                report.reused += 1
+                continue
+            }
+            do {
+                let composedSource = try compose(descriptor)
+                composed[descriptor.catalogKey] = composedSource
+                connectors.store(composedSource.source, for: composedSource.target.id)
+                targets.append(composedSource.target)
+            } catch {
+                // A source whose identity cannot be stated is reported and skipped rather than refusing
+                // the launch: one malformed catalogue entry must not take the feed down with it.
+                report.refused.append("\(descriptor.catalogKey): \(error)")
+            }
+        }
+        catalogue = targets
+        report.watched = targets.count
+        // Keep the composed connectors bounded: the window and the one before it are all the walk can
+        // reach again without re-reading the catalogue, and an unbounded cache would hold one connector
+        // per source this launch has ever reached.
+        if composed.count > windowWidth * 4 {
+            let live = Set(targets.map(\.id))
+            composed = composed.filter { _, entry in live.contains(entry.target.id) }
+        }
+    }
+
+    /// Moves the window forward by `step` sources. The walk is round-robin over the launch's catalogue:
+    /// every source is reachable, and none is a permanent head (contract P0.2).
+    private func advanceCatalogue(by step: Int) {
+        guard !descriptors.isEmpty else { return }
+        let bounded = max(1, min(step, descriptors.count))
+        catalogueCursor = (catalogueCursor + bounded) % descriptors.count
+        quietSources += bounded
+        registerWindow()
+    }
+
     private func compose(
-        _ descriptor: V2AcquisitionSourceDescriptor,
-        report: inout V2AcquisitionReport
+        _ descriptor: V2AcquisitionSourceDescriptor
     ) throws -> (target: AcquisitionTarget, source: any AcquisitionSource) {
         let identity = LegacySourceMapper.catalogIdentity(
             key: descriptor.catalogKey,
@@ -208,7 +364,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
             bindingGeneration: binding.generation
         )
 
-        let targetID = AcquisitionTargetID("syndication:source:\(sourceID.rawValue)")
+        let targetID = AcquisitionTargetID("\(Self.targetPrefix)\(sourceID.rawValue)")
         let snapshot: AcquisitionTargetSnapshot
         if let existing = try targetStore.snapshot(for: targetID, in: database) {
             snapshot = existing
@@ -270,7 +426,8 @@ actor V2Acquisition: FeedCompositionAcquiring {
         let purpose = Self.purpose(for: reason)
         let budget = budgets[purpose]
         // One window per episode: usage is counted per purpose per window, and a composition is the
-        // window (ADR-005 D9).
+        // window (ADR-005 D9). It is reset once here, so the slices registered below share the same
+        // budget: extending the catalogue adds candidates, never budget.
         await coordinator.resetUsage(for: purpose)
         let demand = AcquisitionDemand(
             purpose: purpose,
@@ -278,29 +435,154 @@ actor V2Acquisition: FeedCompositionAcquiring {
             deficit: SupplyDeficit(items: plan.budget.cardLimit),
             deadline: at.addingTimeInterval(budget.timeLimit.isFinite ? budget.timeLimit : 20)
         )
-        let summary = await coordinator.run(demand, catalogue: catalogue, in: database)
+        let generation = watchGeneration
+        var summary = await coordinator.run(demand, catalogue: head(of: budget), in: database)
+        var episode = summary
+        // The window moves by what this episode actually consulted, so successive demands walk through
+        // the catalogue instead of re-asking the same head forever (contract P0.2, I-3). An episode that
+        // admitted nothing is worth one more window inside the same budget — the sources it consulted had
+        // nothing new, and the ones behind it have not been asked. Bounded, so a composition that walks
+        // into a stretch of quiet sources answers with what it has instead of sweeping the catalogue.
+        var passes = 0
+        var extensions = 0
+        while generation == watchGeneration {
+            if summary.stop == .exhausted {
+                // The whole window has no eligible work left: skip it rather than stepping through it.
+                advanceCatalogue(by: head(of: budget).count)
+                extensions += 1
+            } else {
+                // Exactly the targets this episode consulted: the window's head is those targets, so the
+                // next window starts where this one stopped and no source is skipped.
+                advanceCatalogue(by: max(1, summary.targets))
+            }
+            if summary.admittedObservations > 0 { quietSources = 0 }
+            // One dead site must not cost the page the sources behind it.
+            guard episode.admittedBatches == 0 || episode.targets < budget.targets,
+                  passes < Self.maximumCataloguePassesPerEpisode,
+                  extensions < Self.maximumCatalogueExtensionsPerEpisode,
+                  !descriptors.isEmpty,
+                  Self.hasBudgetLeft(summary.stop)
+            else { break }
+            passes += 1
+            summary = await coordinator.run(demand, catalogue: head(of: budget), in: database)
+            episode = episode.followed(by: summary)
+        }
+        summary = episode
         counters.episodes += 1
         let episodeNumber = counters.episodes
         let targetCount = catalogue.count
-        // Two numbers, because they answer different questions and used to share one label: `catalogue` is how
-        // many targets this launch registered (`launchWindow`), `budgetTargets` is how many this *episode* may
-        // fetch (`PurposeBudget.targets` for the resolved purpose). The line said `targets=` for the first,
-        // which reads as the second — the distinction `launchWindow`'s own doc draws ("this is not the fetch
-        // bound"). The catalogue count stays in the line because the registration statement's `watched=` is
-        // the same quantity and comparing them is how both were shown to be one launch's.
+        let catalogueSize = descriptors.count
+        let cursor = catalogueCursor
+        // Two numbers, because they answer different questions and used to share one label: `catalogue` is
+        // how many targets the current window holds (a slice of the launch's catalogue), `budgetTargets`
+        // is how many this *episode* may fetch (`PurposeBudget.targets` for the resolved purpose). The old
+        // line said `targets=` for the first, which reads as the second — the distinction the window's own
+        // doc draws. `cursor` is where the window starts, which is how far the supply walk has reached.
         Log.feed.info(
-            "runtime-v2 episode=\(episodeNumber) purpose=\(purpose.rawValue) reason=\(reason.rawValue) catalogue=\(targetCount) budgetTargets=\(budget.targets) pulls=\(summary.pulls) admitted=\(summary.admittedBatches) observations=\(summary.admittedObservations) stop=\(Self.describe(summary.stop))"
+            "runtime-v2 episode=\(episodeNumber) purpose=\(purpose.rawValue) reason=\(reason.rawValue) catalogue=\(targetCount) of=\(catalogueSize) cursor=\(cursor) windowAdvances=\(passes) extensions=\(extensions) budgetTargets=\(budget.targets) pulls=\(summary.pulls) admitted=\(summary.admittedBatches) observations=\(summary.admittedObservations) stop=\(Self.describe(summary.stop))"
         )
+        count(summary)
+        // A walk replaced while this ran has everything still to ask.
+        summary.catalogueRemains = quietSources < descriptors.count
+        return summary
+    }
+
+    private func count(_ summary: AcquisitionRunSummary) {
         counters.pulls += summary.pulls
         counters.admittedBatches += summary.admittedBatches
         counters.admittedObservations += summary.admittedObservations
         counters.duplicateBatches += summary.duplicateBatches
         counters.refusedBatches += summary.refusedBatches
         counters.lastStop = Self.describe(summary.stop)
-        return summary
     }
 
     func currentCounters() -> V2AcquisitionCounters { counters }
+
+    /// One bounded background demand, served by this launch's acquisition owner.
+    ///
+    /// "Background execution produces bounded demand against the same effective acquisition owner and
+    /// canonical admission path used by foreground execution. Only the budget/purpose changes" (contract
+    /// I-9). So this adds no engine, no fetcher and no tree: it charges one `backgroundMaintenance`
+    /// episode to the same coordinator, walks the same catalogue window, and what it fetches is admitted
+    /// by the same engine the foreground feed reads from.
+    ///
+    /// The purpose's table row bounds targets, requests and bytes; the caller's deadline — the remaining
+    /// BGTask window — bounds the time, because `backgroundMaintenance` deliberately has no time limit of
+    /// its own (ADR-005 D9).
+    func runBackgroundMaintenance(
+        items: Int,
+        deadline: Date,
+        at: Date
+    ) async -> AcquisitionRunSummary? {
+        guard !catalogue.isEmpty else { return nil }
+        let purpose = AcquisitionPurpose.backgroundMaintenance
+        let budget = budgets[purpose]
+        await coordinator.resetUsage(for: purpose)
+        let demand = AcquisitionDemand(
+            purpose: purpose,
+            holderID: "background-maintenance",
+            deficit: SupplyDeficit(items: max(1, items)),
+            deadline: min(deadline, at.addingTimeInterval(budget.timeLimit.isFinite ? budget.timeLimit : .infinity))
+        )
+        let generation = watchGeneration
+        var summary = await coordinator.run(demand, catalogue: head(of: budget), in: database)
+        var episode = summary
+        var passes = 0
+        var extensions = 0
+        while generation == watchGeneration {
+            if summary.stop == .exhausted {
+                advanceCatalogue(by: head(of: budget).count)
+                extensions += 1
+            } else {
+                advanceCatalogue(by: max(1, summary.targets))
+            }
+            guard summary.admittedBatches == 0,
+                  passes < Self.maximumCataloguePassesPerEpisode,
+                  extensions < Self.maximumCatalogueExtensionsPerEpisode,
+                  !descriptors.isEmpty,
+                  Self.hasBudgetLeft(summary.stop),
+                  Date() < deadline
+            else { break }
+            passes += 1
+            summary = await coordinator.run(demand, catalogue: head(of: budget), in: database)
+            episode = episode.followed(by: summary)
+        }
+        summary = episode
+        counters.episodes += 1
+        let episodeNumber = counters.episodes
+        let backgroundCatalogue = catalogue.count
+        let backgroundCatalogueSize = descriptors.count
+        let backgroundCursor = catalogueCursor
+        Log.feed.info(
+            "runtime-v2 episode=\(episodeNumber) purpose=\(purpose.rawValue) reason=background catalogue=\(backgroundCatalogue) of=\(backgroundCatalogueSize) cursor=\(backgroundCursor) windowAdvances=\(passes) extensions=\(extensions) budgetTargets=\(budget.targets) pulls=\(summary.pulls) admitted=\(summary.admittedBatches) observations=\(summary.admittedObservations) stop=\(Self.describe(summary.stop))"
+        )
+        count(summary)
+        return summary
+    }
+
+    /// The watch statement as it stands now, including every slice registered after the launch one.
+    func currentReport() -> V2AcquisitionReport { report }
+
+    /// How many windows one episode may open while looking for supply. A bound, not a product assumption
+    /// (§8.6): the next demand continues from where this one stopped, so a single episode never has to
+    /// sweep the catalogue.
+    static let maximumCataloguePassesPerEpisode = 4
+
+    /// How many *whole* windows one episode may skip. A window whose every target has no eligible work
+    /// left is skipped outright, and the bound is what keeps a catalogue of thirteen thousand silent
+    /// sources from being swept inside one composition.
+    static let maximumCatalogueExtensionsPerEpisode = 2
+
+    /// Whether the stop left the purpose able to pay for another window. A budget stop, a deadline or a
+    /// cancellation is the episode's answer, not a reason to try the next window with the same budget.
+    static func hasBudgetLeft(_ stop: AcquisitionStopReason) -> Bool {
+        switch stop {
+        case .cancelled, .deadlineReached, .budgetStop:
+            return false
+        case .planCompleted, .satisfied, .exhausted, .degraded, .refused, .transportFailure:
+            return true
+        }
+    }
 
     /// The frontier's own answer to "is there more work", for diagnostics.
     func frontierState() async -> String { String(describing: await coordinator.frontierState) }
@@ -328,6 +610,23 @@ actor V2Acquisition: FeedCompositionAcquiring {
     }
 }
 
+private extension AcquisitionRunSummary {
+    /// Both runs of one episode as one: what they did adds up, and the last one says why it stopped.
+    func followed(by next: AcquisitionRunSummary) -> AcquisitionRunSummary {
+        AcquisitionRunSummary(
+            purpose: purpose,
+            stop: next.stop,
+            targets: targets + next.targets,
+            pulls: pulls + next.pulls,
+            admittedBatches: admittedBatches + next.admittedBatches,
+            admittedObservations: admittedObservations + next.admittedObservations,
+            duplicateBatches: duplicateBatches + next.duplicateBatches,
+            refusedBatches: refusedBatches + next.refusedBatches,
+            bytes: bytes + next.bytes
+        )
+    }
+}
+
 extension V2AcquisitionSourceDescriptor {
     /// The catalogue's enabled sources as acquisition work.
     ///
@@ -346,7 +645,9 @@ extension V2AcquisitionSourceDescriptor {
                 catalogKey: source.id,
                 compactID: CatalogSourceID(CatalogIdentity.sourceID(for: SourceKey(source.id)).rawValue),
                 endpoint: endpoint,
-                title: source.title
+                title: source.title,
+                kind: source.isYouTube ? .video : source.mediaKind,
+                isPersonal: source.region == "imported"
             )
         }
     }

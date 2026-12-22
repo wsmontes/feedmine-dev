@@ -410,9 +410,16 @@ private final class ScriptedBackgroundTask: BackgroundTaskHandle {
         completions.append(success)
     }
 
-    /// What `BGTaskScheduler` does when the window closes.
+    /// What `BGTaskScheduler` does when the window closes: it calls the handler on a queue of its own, and
+    /// a handler that belongs to the main actor ends the app there.
     func expire() {
-        expirationHandler?()
+        nonisolated(unsafe) let handler = expirationHandler
+        let returned = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            handler?()
+            returned.signal()
+        }
+        returned.wait()
     }
 }
 

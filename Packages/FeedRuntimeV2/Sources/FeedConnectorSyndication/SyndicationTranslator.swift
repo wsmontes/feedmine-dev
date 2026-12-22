@@ -258,7 +258,10 @@ public struct SyndicationTranslator: Sendable {
                 declaredVersionAt: item.pubDate ?? item.dublinCore?.dcDate,
                 secondaryLinks: Self.enclosureLinks(item),
                 provider: SyndicationAttribution.itemProvider(item, fallback: channelProvider),
-                mediaCandidates: SyndicationAttribution.mediaCandidates(item)
+                mediaCandidates: SyndicationAttribution.mediaCandidates(
+                    item,
+                    channelCover: rss.iTunes?.iTunesImage?.attributes?.href ?? rss.image?.url
+                )
             )
             switch assemble(
                 parsed,

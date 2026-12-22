@@ -106,7 +106,9 @@ final class FeedSessionTests: XCTestCase {
         composer: SpySessionComposer,
         userActions: SpyUserActions = SpyUserActions(),
         clock: TestMonotonicClock = TestMonotonicClock(),
-        windowConfiguration: FeedWindowConfiguration = .baseline
+        windowConfiguration: FeedWindowConfiguration = .baseline,
+        supplyPressure: FeedSessionSupplyPressure? = nil,
+        resumesAfterSeen: Bool = false
     ) throws -> FeedSession {
         FeedSession(
             state: FeedSessionState(
@@ -129,8 +131,53 @@ final class FeedSessionTests: XCTestCase {
             composer: composer,
             userActions: userActions,
             clock: clock,
-            editorialClock: TestEditorialClock(now: SessionFixture.instant)
+            editorialClock: TestEditorialClock(now: SessionFixture.instant),
+            supplyPressure: supplyPressure,
+            resumesAfterSeen: resumesAfterSeen
         )
+    }
+
+    private func see(_ card: PublishedCardRecord) throws {
+        _ = try ExposureFactStore(database: database).append([
+            ExposureFact(
+                type: .viewportEntered,
+                editionID: card.payload.editionID,
+                cardID: card.payload.cardID,
+                scope: .main,
+                bootSessionID: "boot",
+                observedAtMs: 1_000,
+                policyVersion: ExposurePolicy.baseline.version
+            ),
+        ], policy: .baseline)
+    }
+
+    /// Closing and reopening the app must not bring back what already scrolled past.
+    func testAReopenedFeedStartsAfterWhatWasSeen() async throws {
+        let published = try publishEdition(count: 6)
+        try see(published.cards[2])
+
+        let feed = try makeSession(
+            context: published.context, composer: SpySessionComposer(), resumesAfterSeen: true
+        )
+        let resumed = await feed.start()
+        XCTAssertEqual(resumed?.cards.map(\.absoluteOrdinal), [3, 4, 5])
+        await feed.teardown()
+
+        let box = try makeSession(context: published.context, composer: SpySessionComposer())
+        let whole = await box.start()
+        XCTAssertEqual(whole?.cards.count, 6, "a box shows the reader's own set, seen or not")
+        await box.teardown()
+    }
+
+    func testAFeedSeenToItsEndAsksForNewContentWhenReopened() async throws {
+        let published = try publishEdition(count: 3)
+        try see(published.cards[2])
+        let composer = SpySessionComposer()
+        let feed = try makeSession(context: published.context, composer: composer, resumesAfterSeen: true)
+        _ = await feed.start()
+        await feed.drainPendingWork()
+        XCTAssertEqual(composer.composeCallCount, 1)
+        await feed.teardown()
     }
 
     /// Publishes a successor edition for the same context, reusing the canonical rows of the first.
@@ -194,6 +241,63 @@ final class FeedSessionTests: XCTestCase {
             )
         )
         return try XCTUnwrap(try repository.edition(draft.editionID))
+    }
+
+    /// Appends one more segment to an active edition — what a replenishment composition produces — and
+    /// returns the edition as the session would read it back plus the cards the segment added.
+    @discardableResult
+    private func appendSegment(
+        to edition: EditionSnapshot,
+        count: Int
+    ) throws -> (edition: EditionSnapshot, cards: [PublishedCardRecord]) {
+        let token = try repository.token(for: edition.editionID)
+        let firstOrdinal = edition.tail.absoluteOrdinal + 1
+        let cards = try (0..<count).map { offset in
+            CardInsertRecord(
+                frozen: try PublishedCardPayload.Frozen(
+                    editionID: edition.editionID,
+                    segmentOrdinal: edition.tail.nextSegmentOrdinal,
+                    absoluteOrdinal: firstOrdinal + offset,
+                    origin: PublishedOrigin(
+                        originRecordID: try OriginRecordID(Int64(firstOrdinal + offset + 200)),
+                        originRevisionID: try OriginRevisionID(Int64(firstOrdinal + offset + 200)),
+                        sourceID: nil,
+                        providerID: nil,
+                        sourceDisplayName: "Source",
+                        providerDisplayName: nil
+                    ),
+                    title: "Appended \(firstOrdinal + offset)",
+                    primaryText: "Excerpt \(firstOrdinal + offset)",
+                    publishedAt: SessionFixture.instant,
+                    publishedAtKind: .authored,
+                    observationAt: SessionFixture.instant,
+                    media: .none,
+                    primaryAction: nil,
+                    interactionSummary: nil,
+                    renderContract: RenderContract.resolved(media: .none),
+                    editorialRevision: edition.editorialRevision,
+                    publicationSchemaVersion: PublicationSchema.currentVersion
+                ),
+                assetReferences: []
+            )
+        }
+        _ = try repository.commit(
+            SegmentCommitRequest(
+                token: token,
+                segmentOrdinal: edition.tail.nextSegmentOrdinal,
+                absoluteOrdinalStart: firstOrdinal,
+                segmentSeed: Data("appended-segment".utf8),
+                policyRevision: edition.editorialRevision.digest,
+                committedAt: SessionFixture.instant,
+                activation: .append,
+                cards: cards,
+                assets: [],
+                mediaPreparations: [],
+                pinnedRevisions: []
+            )
+        )
+        let updated = try XCTUnwrap(try repository.edition(edition.editionID))
+        return (updated, try repository.cards(in: edition.editionID, fromOrdinal: firstOrdinal, limit: .max))
     }
 
     private func checkpoint(
@@ -491,6 +595,359 @@ final class FeedSessionTests: XCTestCase {
         let untouched = published.cards[1].payload.cardID
         let other = try HistoryProjectionStore(database: database).projection(scope: .main, cardID: untouched)
         XCTAssertNil(other?.readAtMs ?? nil, "an unopened card on the same surface stays unread")
+    }
+
+    /// A session opened before the catalogue exists waits instead of publishing an empty edition: an empty
+    /// page is the answer to "there is nothing to show", not to "the supply has not been read yet". The
+    /// composition runs the moment the acquisition owner states its supply (contract P0.3).
+    func testASessionOpenedBeforeItsSupplyComposesOnlyWhenTheSupplyIsStated() async throws {
+        let context = try SessionFixture.context()
+        let composer = SpySessionComposer()
+        let session = FeedSession(
+            state: FeedSessionState(
+                stamp: SessionStamp(1),
+                context: context,
+                historyScope: .main,
+                historyPolicy: try HistoryPolicy(
+                    scope: .main,
+                    applySeen: true,
+                    showOverlay: true,
+                    autoExclude: true,
+                    version: 1
+                ),
+                renderEnvironment: try SessionFixture.renderEnvironment(),
+                supplyIsStated: false
+            ),
+            repository: repository,
+            checkpoints: SessionCheckpointStore(database: database),
+            facts: ExposureFactStore(database: database),
+            composer: composer,
+            userActions: SpyUserActions(),
+            clock: TestMonotonicClock(),
+            editorialClock: TestEditorialClock(now: SessionFixture.instant)
+        )
+
+        _ = await session.start()
+        await session.drainPendingWork()
+        XCTAssertEqual(composer.composeCallCount, 0, "nothing composes against a supply nobody has stated")
+        let beforeSupply = await session.currentSnapshot()
+        XCTAssertNil(beforeSupply, "and nothing is published for the reader to read as empty")
+        let waiting = await session.currentState()
+        XCTAssertEqual(waiting.availability, .restoring)
+        XCTAssertFalse(waiting.supplyIsStated)
+
+        // What the composition path would publish, the moment the catalogue exists.
+        let published = try publishEdition(count: 2)
+        composer.script(FeedSessionComposition(
+            edition: published.edition,
+            cards: published.cards
+        ))
+        await session.supplyStated()
+        await session.drainPendingWork()
+
+        XCTAssertEqual(composer.reasons, [.cold], "the deferred composition is the cold one it owed")
+        let presented = await session.currentState()
+        XCTAssertEqual(presented.availability, .presenting)
+        XCTAssertEqual(presented.visibleEdition, published.edition.editionID)
+        let publishedSnapshot2 = await session.currentSnapshot()
+        XCTAssertEqual(publishedSnapshot2?.cards.count, 2)
+        await session.teardown()
+    }
+
+    /// A session that restored a page composes nothing when the supply is stated: supply becoming
+    /// available is not a reason to replace what the reader is reading (contract I-4/I-7).
+    func testASupplyStatementDoesNotReplaceARestoredPage() async throws {
+        let published = try publishEdition(count: 3)
+        let composer = SpySessionComposer()
+        let session = FeedSession(
+            state: FeedSessionState(
+                stamp: SessionStamp(1),
+                context: published.context,
+                historyScope: .main,
+                historyPolicy: try HistoryPolicy(
+                    scope: .main,
+                    applySeen: true,
+                    showOverlay: true,
+                    autoExclude: true,
+                    version: 1
+                ),
+                renderEnvironment: try SessionFixture.renderEnvironment(),
+                supplyIsStated: false
+            ),
+            repository: repository,
+            checkpoints: SessionCheckpointStore(database: database),
+            facts: ExposureFactStore(database: database),
+            composer: composer,
+            userActions: SpyUserActions(),
+            clock: TestMonotonicClock(),
+            editorialClock: TestEditorialClock(now: SessionFixture.instant)
+        )
+
+        _ = await session.start()
+        await session.supplyStated()
+        await session.drainPendingWork()
+
+        XCTAssertEqual(composer.composeCallCount, 0, "the stored page is the page")
+        let state = await session.currentState()
+        XCTAssertEqual(state.visibleEdition, published.edition.editionID)
+        XCTAssertTrue(state.supplyIsStated)
+        await session.teardown()
+    }
+
+    /// A crate has to keep producing while the reader consumes it: when the local page read finds the
+    /// edition's published tail consumed, the session composes a replenishment for the same context and
+    /// the cards that composition appended join the window the reader is already navigating (I-1, I-2).
+    func testAnExhaustedPageProducesMoreSupplyAndTheWindowKeepsGrowing() async throws {
+        let published = try publishEdition(count: 4)
+        let composer = SpySessionComposer()
+        let session = try makeSession(
+            context: published.context,
+            composer: composer,
+            windowConfiguration: try FeedWindowConfiguration(
+                maximumReferences: 8,
+                decodedByteBudget: 1_000_000,
+                margin: 2
+            )
+        )
+        _ = await session.start()
+        let restores = await session.currentStatistics().restores
+        XCTAssertEqual(restores, 1, "the local edition restores first")
+
+        // What the composition path appends: a further segment of the same edition. The session's own
+        // page read is what decides it has run out, so this is scripted before it asks.
+        let appended = try SessionFixture.cards(edition: published.edition, count: 3, firstOrdinal: 4)
+        composer.script(FeedSessionComposition(edition: published.edition, cards: appended))
+
+        try await scrollToTheEndOfTheEdition(session)
+
+        let statistics = await session.currentStatistics()
+        XCTAssertEqual(statistics.pageExhaustions, 1, "the local page had nothing past the tail")
+        XCTAssertEqual(statistics.supplyRefillsScheduled, 1)
+        XCTAssertEqual(statistics.supplyRefillsPublished, 1)
+        XCTAssertEqual(statistics.supplyRefillsEmpty, 0)
+        XCTAssertEqual(composer.reasons, [.replenishment], "the composition is a replenishment, not a refresh")
+
+        let state = await session.currentState()
+        XCTAssertEqual(state.visibleEdition, published.edition.editionID, "the edition never swapped")
+        XCTAssertGreaterThan(
+            state.window.tailOrdinal ?? -1,
+            3,
+            "the appended cards continued the edition's own ordinal space"
+        )
+        XCTAssertTrue(
+            state.window.contains(cardID: appended[0].payload.cardID),
+            "the appended card is in the window the reader is navigating"
+        )
+        let snapshot = await session.currentSnapshot()
+        XCTAssertTrue(
+            snapshot?.cards.contains { $0.id == appended[0].payload.cardID } == true,
+            "and the published page shows it"
+        )
+        XCTAssertEqual(snapshot?.editionID, published.edition.editionID)
+        await session.teardown()
+    }
+
+    /// Supply that cannot be produced is bounded, never a loop: one checkpoint is attempted
+    /// `maximumSupplyRefillAttempts` times across viewport observations and then the session stops asking.
+    func testSupplyThatCannotBeProducedIsBoundedAtOneCheckpoint() async throws {
+        let published = try publishEdition(count: 4)
+        // No scripted composition: every replenishment fails, which is the worst case for a loop.
+        let composer = SpySessionComposer()
+        let session = try makeSession(
+            context: published.context,
+            composer: composer,
+            windowConfiguration: try FeedWindowConfiguration(
+                maximumReferences: 8,
+                decodedByteBudget: 1_000_000,
+                margin: 2
+            )
+        )
+        _ = await session.start()
+
+        for _ in 0..<6 {
+            await session.send(.viewportChanged(
+                firstVisibleOrdinal: 2,
+                lastVisibleOrdinal: 3,
+                anchor: nil
+            ))
+            await session.drainPendingWork()
+        }
+
+        let statistics = await session.currentStatistics()
+        XCTAssertEqual(statistics.supplyRefillsScheduled, 3, "bounded by the attempt limit")
+        XCTAssertEqual(composer.composeCallCount, 3)
+        let state = await session.currentState()
+        XCTAssertEqual(state.supplyRefill[state.context]?.attempts, 3)
+        XCTAssertEqual(state.window.tailOrdinal, 3, "nothing was invented at the tail")
+        await session.teardown()
+    }
+
+    /// A composition that published nothing leaves the window exactly as it was: the edition's end is
+    /// stated, not filled with repeats.
+    func testAnEmptyReplenishmentChangesNothing() async throws {
+        let published = try publishEdition(count: 4)
+        let composer = SpySessionComposer()
+        let session = try makeSession(
+            context: published.context,
+            composer: composer,
+            windowConfiguration: try FeedWindowConfiguration(
+                maximumReferences: 8,
+                decodedByteBudget: 1_000_000,
+                margin: 2
+            )
+        )
+        _ = await session.start()
+        composer.script(FeedSessionComposition(edition: published.edition, cards: []))
+
+        try await scrollToTheEndOfTheEdition(session)
+
+        let statistics = await session.currentStatistics()
+        XCTAssertEqual(statistics.supplyRefillsEmpty, 1)
+        XCTAssertEqual(statistics.supplyRefillsPublished, 0)
+        XCTAssertEqual(statistics.pageExhaustions, 1)
+        let state = await session.currentState()
+        XCTAssertEqual(state.visibleEdition, published.edition.editionID)
+        XCTAssertEqual(state.window.tailOrdinal, 3, "the edition's own published tail is where it ended")
+        XCTAssertEqual(
+            try repository.cards(in: published.edition.editionID).count,
+            4,
+            "an empty replenishment publishes nothing and deletes nothing"
+        )
+        await session.teardown()
+    }
+
+    /// Scrolls a small window forward until the local page read reports the edition's tail consumed.
+    private func scrollToTheEndOfTheEdition(_ session: FeedSession, limit: Int = 8) async throws {
+        for ordinal in 0...limit {
+            let statistics = await session.currentStatistics()
+            if statistics.pageExhaustions > 0 { return }
+            await session.send(.viewportChanged(
+                firstVisibleOrdinal: ordinal,
+                lastVisibleOrdinal: ordinal,
+                anchor: nil
+            ))
+            await session.drainPendingWork()
+        }
+        XCTFail("the edition never reported its published tail consumed")
+    }
+
+    // MARK: - Supply pressure: the runway owns the decision
+
+    /// The session states *where the reader is* and nothing else: it composes no refill of its own when a
+    /// pressure owner is injected, and the owner's positions are the window the reader is navigating.
+    func testAnExhaustedPageDoesNotRefillWhenAPressureOwnerDecides() async throws {
+        let published = try publishEdition(count: 4)
+        let composer = SpySessionComposer()
+        let pressure = SpySupplyPressure()
+        let session = try makeSession(
+            context: published.context,
+            composer: composer,
+            windowConfiguration: try FeedWindowConfiguration(
+                maximumReferences: 8,
+                decodedByteBudget: 1_000_000,
+                margin: 2
+            ),
+            supplyPressure: pressure.port
+        )
+        _ = await session.start()
+
+        for ordinal in 0...6 {
+            await session.send(.viewportChanged(
+                firstVisibleOrdinal: ordinal,
+                lastVisibleOrdinal: ordinal,
+                anchor: nil
+            ))
+            await session.drainPendingWork()
+        }
+
+        let statistics = await session.currentStatistics()
+        XCTAssertGreaterThanOrEqual(statistics.pageExhaustions, 1, "the fixture has to reach the end")
+        XCTAssertEqual(
+            composer.composeCallCount,
+            0,
+            "an owner decides refills: the session states the position and composes nothing itself"
+        )
+        XCTAssertEqual(
+            statistics.supplyRefillsScheduled,
+            0,
+            "and it keeps none of the heuristic's bookkeeping"
+        )
+        XCTAssertFalse(pressure.observations.isEmpty, "the owner was told where the reader is")
+        let state = await session.currentState()
+        XCTAssertFalse(state.decidesSupplyPressure)
+        await session.teardown()
+        XCTAssertEqual(pressure.cancels, 1, "and the owner's work ends with the session")
+    }
+
+    /// A reader who reached the end of a restored page before the catalogue loaded was told "exhausted". The
+    /// supply arriving has to reopen that, and to restate where the reader waits: they may never move again.
+    func testSupplyArrivingReopensTheEndForAReaderAlreadyWaitingThere() async throws {
+        let published = try publishEdition(count: 4)
+        let pressure = SpySupplyPressure()
+        let session = try makeSession(
+            context: published.context, composer: SpySessionComposer(), supplyPressure: pressure.port
+        )
+        _ = await session.start()
+        await session.send(.viewportChanged(firstVisibleOrdinal: 3, lastVisibleOrdinal: 3, anchor: nil))
+        let before = pressure.observations.count
+
+        await session.supplyStated()
+
+        XCTAssertTrue(pressure.changes.contains { if case .supplyAdvanced = $0 { true } else { false } })
+        XCTAssertEqual(pressure.observations.count, before + 1)
+        await session.teardown()
+    }
+
+    /// A refill with nothing to publish is the owner's honest `exhausted`: the checkpoint does not move and
+    /// the cursor it continues from is the one it was asked about.
+    func testARefillThatPublishesNothingReportsExhaustionAtTheSameCheckpoint() async throws {
+        let published = try publishEdition(count: 4)
+        let composer = SpySessionComposer()
+        let pressure = SpySupplyPressure()
+        let session = try makeSession(context: published.context, composer: composer, supplyPressure: pressure.port)
+        _ = await session.start()
+        composer.script(FeedSessionComposition(edition: published.edition, cards: []))
+
+        let outcome = await session.refill(RunwayRefillRequest(
+            editionID: published.edition.editionID,
+            context: published.context,
+            fromOrdinal: 4,
+            purpose: .readerDemand,
+            itemLimit: 24,
+            byteLimit: 2 * 1024 * 1024,
+            deadline: SessionFixture.instant.addingTimeInterval(10)
+        ))
+
+        XCTAssertEqual(outcome.stop, .exhausted)
+        XCTAssertEqual(outcome.producedItems, 0)
+        XCTAssertEqual(outcome.nextOrdinal, 4, "the cursor does not move on an empty refill")
+        await session.teardown()
+    }
+
+    /// An empty refill with supply left is asked again, a bounded number of times, and is not the end.
+    func testAnEmptyRefillWithSupplyLeftIsRetriedAndIsNotExhaustion() async throws {
+        let published = try publishEdition(count: 4)
+        let composer = SpySessionComposer()
+        let session = try makeSession(
+            context: published.context, composer: composer, supplyPressure: SpySupplyPressure().port
+        )
+        _ = await session.start()
+        composer.script(FeedSessionComposition(edition: published.edition, cards: [], supplyRemains: true))
+
+        let outcome = await session.refill(RunwayRefillRequest(
+            editionID: published.edition.editionID,
+            context: published.context,
+            fromOrdinal: 4,
+            purpose: .readerDemand,
+            itemLimit: 24,
+            byteLimit: 2 * 1024 * 1024,
+            deadline: SessionFixture.instant.addingTimeInterval(10)
+        ))
+
+        XCTAssertEqual(outcome.stop, .supplyRemains)
+        XCTAssertEqual(composer.composeCallCount, 3)
+        XCTAssertEqual(outcome.nextOrdinal, 4)
+        await session.teardown()
     }
 
     /// After teardown the session is inert, and the snapshot stream is finished instead of hanging.

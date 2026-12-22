@@ -210,7 +210,13 @@ final class AccessibilityAuditTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
 
-        try app.performAccessibilityAudit()
+        // Every issue still fails the test (`false` = not handled); it is only named first, because the
+        // failure Xcode records says "Contrast failed" without saying what failed it.
+        try app.performAccessibilityAudit { issue in
+            let subject = issue.element.map { "\($0.elementType.rawValue) id='\($0.identifier)' label='\($0.label.prefix(60))' frame=\($0.frame)" }
+            print("AUDIT \(surface) | \(issue.compactDescription) | \(subject ?? "no element")")
+            return false
+        }
     }
 
     /// Match on identifier across every descendant, in whichever element type the view produced it:

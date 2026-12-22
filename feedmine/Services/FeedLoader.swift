@@ -229,6 +229,7 @@ final class FeedLoader {
         }
     }
     // Single source of truth: all filter state lives in FeedStore
+    var isRestoringFilters: Bool { store.isRestoringFilters }
     var selectedContentType: ContentType { store.activeContentType }
     var selectedMood: MoodFilter { store.activeMood }
     var selectedNodeIDs: Set<String> { store.activeNodeIDs }
@@ -970,7 +971,15 @@ final class FeedLoader {
 
     func clearReadHistory() {
         store.clearReadHistory()
+        clearRuntimeHistory?()
     }
+
+    /// Clears the history the launch's runtime keeps, installed by the runtime that owns the feed.
+    @ObservationIgnored var clearRuntimeHistory: (() -> Void)?
+
+    /// The page the launch's runtime has published, installed by that runtime. The store's own page stays
+    /// empty in that mode, because the store acquires nothing.
+    @ObservationIgnored var runtimePage: (() -> [MainFeedRow])?
 
     func clearAllBookmarks() {
         bookmarkItemIDs.removeAll()
@@ -1072,6 +1081,10 @@ final class FeedLoader {
         get { store.activePreset }
     }
 
+    var presetSourcesRevision: Int { store.presetSourcesRevision }
+
+    func presetSources() async throws -> PresetSources? { try await store.presetSources() }
+
     /// Change the active preset and trigger a feed reload with new scoring.
     func setActivePreset(_ preset: PresetSelector) {
         store.setPreset(preset)
@@ -1081,29 +1094,53 @@ final class FeedLoader {
         try await store.allCuratedFeeds()
     }
 
-    /// Returns items ordered by how well they match a profile, without
-    /// persisting or changing global state. Used for the onboarding preview.
-    func previewCuratedFeed(
-        profile: CuratedProfileDefinition,
-        limit: Int = 5
-    ) -> [FeedItem] {
-        let sources = store.registry.sources
-        let multipliers = CuratedPreferenceEngine.sourceMultipliers(
-            sources: sources,
-            profile: profile
-        )
-        guard !multipliers.isEmpty else {
-            return Array(items.prefix(limit))
+    /// The cards on hand that best match a recipe, as the feed draws them.
+    func previewRows(
+        recipe: FeedRecipeDefinition?,
+        evidence: CuratedProfileDefinition,
+        limit: Int = 3
+    ) async -> [MainFeedRow] {
+        guard let runtimePage else {
+            return await previewCuratedCards(recipe: recipe, evidence: evidence, limit: limit)
+                .enumerated().map { ordinal, card in
+                    let drawn = MainFeedCardBridge.value(
+                        item: card.item, ordinal: ordinal, presentation: card, band: .card
+                    )
+                    return MainFeedRow(card: drawn.card, mediaSlot: drawn.mediaSlot, item: card.item)
+                }
         }
-        return items
-            .map { item -> (FeedItem, Double) in
-                let score = multipliers[item.sourceURL] ?? 1.0
-                return (item, score)
-            }
+        let page = runtimePage()
+        let effective = FeedRecipeResolver.effectiveProfile(recipe: recipe, evidence: evidence)
+        return Self.bestMatches(
+            page,
+            multipliers: await sourceMultipliers(for: page.map(\.item), profile: effective),
+            limit: limit,
+            item: \.item
+        )
+    }
+
+    /// Only the sources of the cards on hand, and away from the main actor: reading one source's
+    /// description costs most of a millisecond, and the catalogue holds tens of thousands.
+    private func sourceMultipliers(
+        for items: [FeedItem], profile: CuratedProfileDefinition
+    ) async -> [String: Double] {
+        let sources = Set(items.map(\.sourceURL)).compactMap { store.registry.source(forURL: $0) }
+        return await Task.detached(priority: .userInitiated) {
+            CuratedPreferenceEngine.sourceMultipliers(sources: sources, profile: profile)
+        }.value
+    }
+
+    /// A recipe that weighs nothing takes the page as it comes; any other keeps what it raises.
+    private static func bestMatches<Card>(
+        _ cards: [Card], multipliers: [String: Double], limit: Int, item: (Card) -> FeedItem
+    ) -> [Card] {
+        guard !multipliers.isEmpty else { return Array(cards.prefix(limit)) }
+        return cards
+            .map { ($0, multipliers[item($0).sourceURL] ?? 1.0) }
             .filter { $0.1 > 1.0 }
             .sorted { $0.1 > $1.1 }
             .prefix(limit)
-            .map { $0.0 }
+            .map(\.0)
     }
 
     /// Returns fully prepared feed cards for the Composer preview zone.
@@ -1120,25 +1157,12 @@ final class FeedLoader {
             evidence: evidence
         )
 
-        let sources = store.registry.sources
-        let multipliers = CuratedPreferenceEngine.sourceMultipliers(
-            sources: sources,
-            profile: effective
+        let candidates = Self.bestMatches(
+            items,
+            multipliers: await sourceMultipliers(for: items, profile: effective),
+            limit: limit * 2,
+            item: { $0 }
         )
-
-        let candidates: [FeedItem]
-        if multipliers.isEmpty {
-            candidates = Array(items.prefix(limit * 2))
-        } else {
-            candidates = items
-                .map { item -> (FeedItem, Double) in
-                    (item, multipliers[item.sourceURL] ?? 1.0)
-                }
-                .filter { $0.1 > 1.0 }
-                .sorted { $0.1 > $1.1 }
-                .prefix(limit * 2)
-                .map { $0.0 }
-        }
 
         guard !candidates.isEmpty else { return [] }
         guard !Task.isCancelled else { return [] }
@@ -1308,11 +1332,18 @@ final class FeedLoader {
         store.setActivityState(state)
     }
 
-    /// One bounded background demand, served by the store that owns acquisition in this process
-    /// (plan §14 PR-15). The loader is the scheduler's owner, not a builder: nothing here constructs a
-    /// second store or fetcher, which is what closes P9.
+    /// One bounded background demand, served by the owner that owns acquisition in this process
+    /// (plan §14 PR-15, contract P1.1).
+    ///
+    /// A launch whose runtime owns acquisition serves it through *that* owner: the legacy path below
+    /// would be a second engine asking for the same bytes, and under `v2Full` the gate refuses its
+    /// requests anyway, so routing there would mean a background refresh that does nothing. Nothing here
+    /// constructs a second store or fetcher, which is what closes P9.
     func runBackgroundRefresh(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport {
-        await store.runBackgroundRefreshDemand(demand)
+        if let owner = RuntimeAcquisitionProvider.owner {
+            return await owner.runBackgroundMaintenance(demand)
+        }
+        return await store.runBackgroundRefreshDemand(demand)
     }
 
     // MARK: - Legacy Global Feeds (kept for backward compat)
@@ -1488,6 +1519,8 @@ final class FeedLoader {
     var lastRefreshDate: Date? { store.lastRefreshDate }
 
     // MARK: - Source helpers
+
+    func source(forURL url: String) -> FeedSource? { store.registry.source(forURL: url) }
 
     func sourceReference(for item: FeedItem) -> SourceReference {
         store.sourceReference(for: item)
@@ -1691,6 +1724,8 @@ final class FeedLoader {
 
     /// After importing new sources: fetch their content immediately and reload the feed.
     private func fetchAndReloadAfterImport(_ sources: [FeedSource]) async {
+        // The runtime watches the registry these sources just joined, and asks them first.
+        guard !LegacyAcquisitionGate.isClosed else { return }
         let batch = Array(sources.prefix(20))  // Cap first fetch to 20 sources
         // P5: imported endpoints are a demand like any other; the reload below still runs unconditionally.
         let grant = store.claimSourceDemand(batch.map(\.url), purpose: .importRefresh)

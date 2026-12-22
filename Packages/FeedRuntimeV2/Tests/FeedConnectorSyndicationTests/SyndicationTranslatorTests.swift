@@ -45,6 +45,65 @@ final class SyndicationTranslatorTests: XCTestCase {
         return String(decoding: bytes[versionStart...], as: UTF8.self)
     }
 
+    // MARK: - Images
+
+    private func images(rssItem: String, channel: String = "") throws -> [String] {
+        let document = """
+            <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" \
+            xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>C</title>\(channel)
+            <item><title>T</title><guid>g</guid><link>https://example.com/posts/one</link>\(rssItem)</item>
+            </channel></rss>
+            """
+        return try translate(document).items[0].observation.mediaCandidates
+            .filter { $0.role != .audio && $0.role != .video }
+            .map(\.resourceURL)
+    }
+
+    /// Most sites declare their photo only inside the article's own markup.
+    func testAnImageInsideTheItemsMarkupIsItsImage() throws {
+        XCTAssertEqual(try images(rssItem: """
+            <description>Short</description><content:encoded><![CDATA[<p>Hi</p>
+            <img src="https://example.com/pixel.gif" width="1" height="1">
+            <img src="data:image/gif;base64,R0" data-src="/a/photo.jpg?w=9&amp;h=8" alt="x">]]></content:encoded>
+            """), ["https://example.com/a/photo.jpg?w=9&h=8"])
+        XCTAssertEqual(
+            try images(rssItem: "<description>&lt;img src='//cdn.example.com/p.png'&gt; text</description>"),
+            ["https://cdn.example.com/p.png"]
+        )
+        XCTAssertEqual(try images(rssItem: "<description>No photo here</description>"), [])
+    }
+
+    func testADeclaredImageWinsOverTheOneInTheMarkup() throws {
+        XCTAssertEqual(try images(rssItem: """
+            <enclosure url="https://example.com/declared.jpg" type="image/jpeg" length="1"/>
+            <description>&lt;img src="https://example.com/inline.jpg"&gt;</description>
+            """), ["https://example.com/declared.jpg"])
+    }
+
+    /// An episode without a cover of its own shows its programme's; an article never shows a site logo.
+    func testAnEpisodeFallsBackToTheProgrammesCover() throws {
+        let cover = #"<itunes:image href="https://example.com/cover.jpg"/>"#
+        XCTAssertEqual(try images(
+            rssItem: #"<enclosure url="https://example.com/e.mp3" type="audio/mpeg" length="1"/>"#,
+            channel: cover
+        ), ["https://example.com/cover.jpg"])
+        XCTAssertEqual(try images(rssItem: "<description>Text</description>", channel: cover), [])
+    }
+
+    /// The parser drops `<media:group>` thumbnails, which is where YouTube declares every one of its own.
+    func testAYouTubeVideoHasItsThumbnail() throws {
+        let entry = try translate("""
+            <feed xmlns="http://www.w3.org/2005/Atom"><title>C</title><entry>
+            <id>yt:video:dQw4w9WgXcQ</id><title>T</title><updated>2026-09-14T10:00:00Z</updated>
+            <link rel="alternate" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"/></entry></feed>
+            """).items[0]
+        XCTAssertEqual(entry.observation.mediaCandidates.map(\.role), [.thumbnail])
+        XCTAssertEqual(
+            entry.observation.mediaCandidates.map(\.resourceURL),
+            ["https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"]
+        )
+    }
+
     // MARK: - RSS
 
     func testRSSItemsBecomeCanonicalObservations() throws {

@@ -617,7 +617,7 @@ public struct MediaPreparation: Sendable {
     ///
     /// This is the renderer-side recovery path after a relaunch: cache miss → local durable bytes →
     /// decode off the caller actor. It intentionally has no URL and therefore cannot initiate network.
-    public func materializeLocal(_ identity: MediaAssetIdentity) async throws -> DecodedImage? {
+    public func materializeLocal(_ identity: MediaAssetIdentity, targetWidth: Int? = nil) async throws -> DecodedImage? {
         if let decoded = await cache.decoded(identity.assetVersionID) {
             return decoded
         }
@@ -636,7 +636,7 @@ public struct MediaPreparation: Sendable {
             byteCount: bytes.count,
             pixelWidth: metadata.pixelWidth,
             pixelHeight: metadata.pixelHeight,
-            targetWidth: identity.pixelWidth
+            targetWidth: targetWidth ?? identity.pixelWidth
         )
         let target: Int?
         switch acceptance {

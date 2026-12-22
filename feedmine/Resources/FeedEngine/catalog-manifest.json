@@ -3,9 +3,9 @@
   "failed_file_count": 0,
   "file_count": 118,
   "invalid_source_count": 0,
-  "node_count": 6450,
+  "node_count": 6447,
   "output": "feedmine/Resources/FeedEngine/catalog.sqlite",
-  "placement_count": 77443,
-  "size_bytes": 117956608,
-  "source_count": 77443
+  "placement_count": 77254,
+  "size_bytes": 117800960,
+  "source_count": 77254
 }

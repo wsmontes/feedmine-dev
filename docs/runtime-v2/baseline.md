@@ -2453,3 +2453,63 @@ being reused), one run from a cleared `DerivedData`:
 So the box's content path is closed end to end on the surface: the reader's saved cards, composed by the box's
 own session, drawn by the presentation, each with the control that belongs to that surface. The regression test
 now asserts that outcome directly instead of preserving a stale skip after the five fixes landed.
+
+### 8.63 The legacy Main Feed page has an owner, and the owner is decided at launch (2026-10-07)
+
+**What was wrong.** Under `v2Full` the legacy lane still prepared a Main Feed page nobody could see. Measured
+on a `v2Full` launch before this change: `page[restore] items=1` (the cached page, restored and published for
+the surface the presentation draws as the session's), a cold-start loop started against 200 sources, 50
+requests made and refused by `LegacyAcquisitionGate`, and `phase=ready(contextID: 0)` settled on that page.
+The contract's P1.2 names this: legacy work whose only purpose is preparing the page V2 already owns.
+
+**The lifecycle, read rather than assumed** (audit `LifecycleAudit`, 2026-10-07; line numbers that day):
+
+- `feedmineApp.swift:221` — `MainFeedRuntime.launch` runs inside `FeedmineApp.init`, i.e. **before any scene**,
+  and `MainFeedRuntime.swift:388` → `RuntimeCompositionRoot.compose` → `RuntimeCompositionRoot.swift:79`
+  `decision.mode.ownsAcquisition` builds the V2 owner while `MainFeedRuntime.swift:445` closes the gate.
+- `FeedScreen.swift:1130` `runtime.attach(loader:)` then `1133` `await loader.start()` → `FeedLoader.swift:729`
+  `await store.start()`. So the owner is known three steps before the legacy store starts.
+- `MainFeedRuntime.stop()` has **no production caller** (its own comment: "Production never calls this (the
+  process is the lifetime)"); the production rollback is the persisted mode request
+  (`RuntimeMode.swift:94`), resolved on the *next* launch.
+
+**The boundary.** One launch fact, read twice in `FeedStore.start()`, never negotiated at runtime:
+`let legacyOwnsMainFeedPage = !LegacyAcquisitionGate.isClosed`. Phase 1 — the cached launch page, the
+collection-preset fast paint and the first-launch race — runs only when the legacy lane owns Main Feed, in the
+order the legacy first paint depends on (its cache publish must precede the catalogue, so the phase cannot
+simply be moved below the shared state). Phase 2 — the late cached-page restore, the
+collection/last-clicked/smart-feed branches, the cold-start bootstrap, the drip, the coverage mining and the
+watchdog — is behind one `guard` once the state every surface needs has run: the catalogue, the taxonomy, the
+filters, the preset multipliers, the language default, the read state, the bookmarks, the What's New seed and
+the database maintenance all stay above it, because they are not the page.
+
+**Rejected design, recorded because it cost the session.** The first attempt added a *coordination protocol*
+between the two owners: `claimSelection`/`ownsSelection`/`resignSelection` on the gate, a per-store claim
+keyed by `ObjectIdentifier`, `claimRuntimeOwnsCurrentSelection` on the loader, a release on `stop()` and on
+every selection move. It measured as complexity, not as a boundary: the gate held one claim, so in a process
+with two stores (the app's and a test's) the second claim silently overwrote the first, and the app's own
+launch went back to preparing the page (`CLAIMDIAG store.start owns=false` beside a claim for the same key).
+The lifecycle audit then showed the release half was unnecessary in production, where the mode is fixed at
+launch by construction. All of it is deleted; what remains is one immutable predicate and two phase
+boundaries.
+
+**Verification (executed, 2026-10-07).** `testTheLegacyMainFeedLaneHasNothingToPrepareWhileTheRuntimeOwnsIt`
+(a `v2Full` launch over a real `FeedStore`/`FeedLoader`): the legacy page is empty, no phase is settled, no
+request leaves the process. `testTheStorePreparesItsPageAgainWhenTheLaunchOwnerIsTheLegacyLane`: with the
+process owned by the legacy lane, the store prepares its page again — the D12 window, reachable because the
+legacy code is intact. `FeedMine-RuntimeV2` plan, `feedmineTests` target: **656 tests, 0 failures**, including
+`MainFeedRuntimeV2Tests` (126), `OwnerSwapAcquisitionTests` (45), `FeedStoreTests` (21) and
+`BackgroundRefreshDemandTests` (8). The UI target is not part of that plan and was not run: the screen's
+source is unchanged, because `MainFeedRuntimeV2Tests` already pins `pageSource == .sessionSnapshot` for the
+owned selection and the legacy page is drawn in no form.
+
+**What is still open in P1.2.** The *startup* page is now the owner's; the *on-demand* renewal paths are not.
+Under `v2Full` these can still prepare or republish the legacy Main Feed page (their fetches are refused, so
+they republish local state): `refreshIfStale` (foreground, network recovery — `FeedScreen.swift:1504`, `:353`),
+`setActivityState(.active)` → `startBackgroundRefresh` (`FeedStore.swift:6280`), the catalog update →
+`reloadActiveCatalogAfterUpdate` → `setFilter` (`FeedStore.swift:2697`), `loadMoreIfNeeded` through
+`MainFeedRuntime.replenish` → `replenishHandler` (`MainFeedRuntime.swift:465`), and the flush pipeline
+(`applyUpdate(.flush)`, `FeedStore.swift:3108`). The next structural step is the same one: a producer that
+exists only to renew the legacy Main Feed page does not start when the runtime owns it — and the two parts of
+`setFilter` (the filter state the session's plan reads, and the page republish) have to be separated, because
+one call currently does both.

@@ -12,7 +12,9 @@ struct WelcomeScene: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var appeared = false
 
-    private let deepNavy = Color(hex: "#050A18")
+    static let page = Color(hex: "#050A18")
+    private let deepNavy = WelcomeScene.page
+    private let quiet = Color(hex: "#B4C0CC")
 
     var body: some View {
         ZStack {
@@ -53,7 +55,7 @@ struct WelcomeScene: View {
                 // Body
                 Text(String(localized: "FeedMine brings together independent publications, podcasts, video channels and public sources. Set the mix yourself — or start broad and explore."))
                     .font(.body)
-                    .foregroundStyle(Color(hex: "#8899AA"))
+                    .foregroundStyle(quiet)
                     .multilineTextAlignment(.center)
                     .lineSpacing(5)
                     .padding(.horizontal, 32)
@@ -64,13 +66,13 @@ struct WelcomeScene: View {
                 // Trust signals
                 HStack(spacing: 12) {
                     trustBadge(String(localized: "On-device"))
-                    Circle().fill(Color(hex: "#8899AA")).frame(width: 2, height: 2)
+                    Circle().fill(quiet).frame(width: 2, height: 2)
                     trustBadge(String(localized: "No account"))
-                    Circle().fill(Color(hex: "#8899AA")).frame(width: 2, height: 2)
+                    Circle().fill(quiet).frame(width: 2, height: 2)
                     trustBadge(String(localized: "Fully editable"))
                 }
                 .font(.caption)
-                .foregroundStyle(Color(hex: "#8899AA"))
+                .foregroundStyle(quiet)
                 .padding(.top, 20)
                 .opacity(appeared ? 1 : 0)
 
@@ -81,6 +83,7 @@ struct WelcomeScene: View {
                     Button(action: onShape) {
                         Text(String(localized: "Shape my feed"))
                             .font(.body.weight(.semibold))
+                            .foregroundStyle(deepNavy)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
                     }
@@ -92,12 +95,14 @@ struct WelcomeScene: View {
                     .offset(y: appeared ? 0 : 12)
                     .accessibilityIdentifier("welcome-shape")
 
-                    Button(String(localized: "Start broad")) {
-                        onStartBroad()
+                    Button(action: onStartBroad) {
+                        // The frame belongs to the label: outside it, only the words themselves can be tapped.
+                        Text(String(localized: "Start broad"))
+                            .font(.subheadline)
+                            .foregroundStyle(quiet)
+                            .frame(minWidth: 120, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(Color(hex: "#8899AA"))
-                    .frame(minHeight: 44)
                     .opacity(appeared ? 1 : 0)
                     .accessibilityIdentifier("welcome-broad")
                 }
@@ -190,6 +195,7 @@ struct WelcomeScene: View {
         HStack(spacing: 4) {
             Image(systemName: "checkmark.shield.fill")
                 .font(.caption2)
+                .accessibilityHidden(true)
             Text(text)
         }
     }

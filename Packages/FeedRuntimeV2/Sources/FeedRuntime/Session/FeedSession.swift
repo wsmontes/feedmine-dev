@@ -38,10 +38,44 @@ public protocol FeedSessionComposer: Sendable {
 public struct FeedSessionComposition: Hashable, Sendable {
     public let edition: EditionSnapshot
     public let cards: [PublishedCardRecord]
+    /// Whether another composition could still find something: an empty one is the end only without this.
+    public let supplyRemains: Bool
 
-    public init(edition: EditionSnapshot, cards: [PublishedCardRecord]) {
+    public init(edition: EditionSnapshot, cards: [PublishedCardRecord], supplyRemains: Bool = false) {
         self.edition = edition
         self.cards = cards
+        self.supplyRemains = supplyRemains
+    }
+}
+
+/// The supply-pressure owner's port: where the reader is, stated to whatever decides what that costs.
+///
+/// The session owns the window, so it is the only thing that can say what the reader's position leaves
+/// behind them. It never composes because it *feels* close to the tail: the owner decides, and asks for
+/// work through its own refill port (`FeedSession: RunwayRefilling`), which is the one composition path.
+///
+/// The closures exist so a composition root can wire an actor (the runway) without either side holding
+/// the other: the session holds the closures, the closures hold the owner weakly.
+public struct FeedSessionSupplyPressure: Sendable {
+    /// Adopts the edition the screen is showing and states the checkpoint its refills continue from.
+    public let activate: @Sendable (EditionID, ContextKey, Int) async -> Void
+    /// The cheap path: one viewport observation. The owner decides, and starts any refill itself.
+    public let observeViewport: @Sendable (RunwayViewportObservation) async -> Void
+    /// A change that can move the supply behind the context (the edition published more).
+    public let noteRelevantChange: @Sendable (RunwayRelevantChange) async -> Void
+    /// Ends the owner's work: teardown, or a context the screen left for good.
+    public let cancel: @Sendable () async -> Void
+
+    public init(
+        activate: @escaping @Sendable (EditionID, ContextKey, Int) async -> Void,
+        observeViewport: @escaping @Sendable (RunwayViewportObservation) async -> Void,
+        noteRelevantChange: @escaping @Sendable (RunwayRelevantChange) async -> Void,
+        cancel: @escaping @Sendable () async -> Void
+    ) {
+        self.activate = activate
+        self.observeViewport = observeViewport
+        self.noteRelevantChange = noteRelevantChange
+        self.cancel = cancel
     }
 }
 
@@ -88,6 +122,12 @@ public struct FeedSessionStatistics: Hashable, Sendable {
     public var compositions: Int = 0
     public var compositionFailures: Int = 0
     public var pagesRead: Int = 0
+    /// Local page reads that found the edition's published tail consumed.
+    public var pageExhaustions: Int = 0
+    /// Replenishments scheduled because the published tail ran out. Bounded per checkpoint.
+    public var supplyRefillsScheduled: Int = 0
+    public var supplyRefillsPublished: Int = 0
+    public var supplyRefillsEmpty: Int = 0
     public var replenishmentsScheduled: Int = 0
     public var checkpointsWritten: Int = 0
     public var exposureFactsPersisted: Int = 0
@@ -100,7 +140,7 @@ public struct FeedSessionStatistics: Hashable, Sendable {
     public var staleEffectsDiscarded: Int = 0
 }
 
-public actor FeedSession {
+public actor FeedSession: RunwayRefilling {
     private var state: FeedSessionState
     private let repository: PublicationRepository
     private let checkpoints: SessionCheckpointStore
@@ -112,9 +152,18 @@ public actor FeedSession {
     private let exposureConfiguration: ExposureTracker.Configuration
     private let pageSize: Int
     private let unconfirmedFactLimit: Int
+    /// The supply-pressure owner, when this launch has one. `nil` leaves the session deciding on its own
+    /// (the heuristic that refills when a local page read comes back empty), which is what a composition
+    /// with no acquisition policy can honestly do.
+    private let pressure: FeedSessionSupplyPressure?
+    /// What the last replenishment said about the supply behind it.
+    private var supplyRemains = false
     /// Where a refused restore writes the failing input it can name. `nil` in a composition with no
     /// diagnostic directory, which is every test and the shadow lane.
     private let failureCapture: (any FailureSeedCapturing)?
+    /// Whether a restored page starts after what the reader has seen. True of a feed; a bookmark box shows
+    /// all of its content every time.
+    private let resumesAfterSeen: Bool
 
     private var started = false
     private var closed = false
@@ -129,6 +178,8 @@ public actor FeedSession {
     /// (ADR-007 D11 rejects a foreign edition, not the one this session was showing a moment ago).
     private var presentedEditions: Set<EditionID> = []
     private var statistics = FeedSessionStatistics()
+    /// The revision of a plan the reader asked for while another composition was running.
+    private var owedRevision: EditorialRevision?
     /// How this launch started, recorded by the first restore of the session (plan §16).
     private var startup: StartupReport?
 
@@ -143,8 +194,11 @@ public actor FeedSession {
         editorialClock: any EditorialClock,
         exposureConfiguration: ExposureTracker.Configuration = .baseline,
         pageSize: Int = 24,
-        failureCapture: (any FailureSeedCapturing)? = nil
+        supplyPressure: FeedSessionSupplyPressure? = nil,
+        failureCapture: (any FailureSeedCapturing)? = nil,
+        resumesAfterSeen: Bool = false
     ) {
+        self.resumesAfterSeen = resumesAfterSeen
         self.state = state
         self.repository = repository
         self.checkpoints = checkpoints
@@ -155,6 +209,9 @@ public actor FeedSession {
         self.editorialClock = editorialClock
         self.exposureConfiguration = exposureConfiguration
         self.pageSize = max(1, pageSize)
+        self.pressure = supplyPressure
+        // The port's presence is what decides who owns supply pressure, so it — not the caller — states it.
+        self.state.decidesSupplyPressure = supplyPressure == nil
         self.unconfirmedFactLimit = max(1, exposureConfiguration.policy.flushFactCount) * 4
         self.failureCapture = failureCapture
     }
@@ -177,6 +234,8 @@ public actor FeedSession {
         guard !closed else { return }
         await dispatch(.consumerClosed, awaitingWork: true)
         closed = true
+        // The pressure owner's work ends with the session that stated the positions it was reacting to.
+        await pressure?.cancel()
         for task in tasks.values {
             task.cancel()
             statistics.cancelledTasks += 1
@@ -193,6 +252,10 @@ public actor FeedSession {
     public func send(_ intent: FeedSessionIntent) async {
         guard !closed else { return }
         await dispatch(.intent(intent), awaitingWork: false)
+        // The reader's position is what the supply-pressure owner reads. It is stated after the window has
+        // moved, and the owner's own viewport path is cheap by construction (no query, no composition):
+        // what the observation costs is decided there, not here (I-20).
+        if case .viewportChanged = intent { await statePosition() }
     }
 
     /// A Dynamic Type, rotation or locale change: materialization only (ADR-002 D7).
@@ -205,6 +268,56 @@ public actor FeedSession {
     public func catalogChangedPassively() async {
         guard !closed else { return }
         await dispatch(.passiveCatalogChange, awaitingWork: false)
+    }
+
+    /// States that the acquisition owner knows what this launch can compose from.
+    ///
+    /// A launch opens the session before its catalogue exists, so that a stored edition paints without
+    /// waiting for OPML (contract I-4, P0.3). Until this call, a session whose restore could not answer
+    /// waits instead of composing — a composition over an empty supply publishes an empty edition, and an
+    /// empty edition is the reader's answer to "there is nothing to show", not to "the supply has not been
+    /// read yet".
+    ///
+    /// - Parameter owed: the plan a page is owed under, when the restored one belongs to another view. It is
+    ///   composed before the reader's position is stated: more of a page about to go is work for nobody.
+    public func supplyStated(owing owed: EditorialRevision? = nil) async {
+        guard !closed else { return }
+        if let owed { owedRevision = owed }
+        let restoredPage = state.window.references.isEmpty ? nil : state.visibleEdition
+        await dispatch(.supplyStated, awaitingWork: true)
+        // A reader may have reached the end of the restored page before this supply existed. A page this
+        // supply just composed has no reader yet: its first viewport says where they are.
+        guard restoredPage != nil else { return }
+        suppliesStated += 1
+        await pressure?.noteRelevantChange(.supplyAdvanced(generation: suppliesStated))
+        await statePosition()
+    }
+
+    /// The reader's plan was replaced: the visible page has to end up under `revision`.
+    ///
+    /// A refresh sent while a composition is running is coalesced into it, and that composition read the
+    /// plan the reader just left. So the revision is remembered and composed for as soon as the context is
+    /// free; a page already under it needs nothing.
+    public func planReplaced(with revision: EditorialRevision) async {
+        guard !closed else { return }
+        owedRevision = revision
+        await composeOwedRevision()
+    }
+
+    /// Returns when no page is being composed and none is owed. `drainPendingWork` cannot say this: a
+    /// composition its caller awaits is in no task, and an owed one starts only after the one before it.
+    public func waitForOwedPage() async {
+        while !closed, !Task.isCancelled, owedRevision != nil || state.pending[state.context] != nil {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private func composeOwedRevision() async {
+        guard let revision = owedRevision, state.pending[state.context] == nil else { return }
+        // Cleared first: one composition per replaced plan, whatever its outcome.
+        owedRevision = nil
+        guard state.editorialRevision != revision else { return }
+        await dispatch(.intent(.refresh), awaitingWork: true)
     }
 
     public func lifecycleChanged(_ lifecycle: FeedSessionLifecycle) async {
@@ -275,6 +388,7 @@ public actor FeedSession {
             }
             await apply(effect, awaitingWork: awaitingWork)
         }
+        await composeOwedRevision()
     }
 
     private func apply(_ effect: FeedSessionEffect, awaitingWork: Bool) async {
@@ -283,6 +397,7 @@ public actor FeedSession {
             await performRestore(context: context, operation: effect.operation)
 
         case let .compose(context, reason, _):
+            if reason == .replenishment { statistics.supplyRefillsScheduled += 1 }
             if awaitingWork {
                 await performCompose(context: context, reason: reason, operation: effect.operation)
             } else {
@@ -372,10 +487,18 @@ public actor FeedSession {
         let checkpoint = try? checkpoints.load(context: context)
         do {
             switch try repository.restore(context: context) {
-            case let .restored(edition, cards):
+            case .restored(let edition, var cards):
                 statistics.restores += 1
+                // Seen content does not come back. A page seen to its end restores to no cards, which is
+                // what asks for a new one.
+                if resumesAfterSeen,
+                   let seen = try repository.furthestSeenOrdinal(in: edition.editionID, scope: state.historyScope) {
+                    cards.removeAll { $0.payload.absoluteOrdinal <= seen }
+                }
                 startup = .warm(edition: edition, cardCount: cards.count)
-                let anchor = checkpoint?.anchor
+                let anchor = (checkpoint?.anchor).flatMap { anchor in
+                    cards.contains { $0.payload.cardID == anchor.cardID } ? anchor : nil
+                }
                 await dispatch(
                     .restored(
                         operation: operation,
@@ -444,6 +567,7 @@ public actor FeedSession {
                 awaitingWork: true
             )
         }
+        await adoptEditionForPressure()
     }
 
     /// Writes the failing input of a refused restore, so the refusal can be re-run instead of
@@ -495,6 +619,14 @@ public actor FeedSession {
                 reason: reason,
                 at: editorialClock.now
             )
+            if reason == .replenishment {
+                supplyRemains = composition.supplyRemains
+                if composition.cards.isEmpty {
+                    statistics.supplyRefillsEmpty += 1
+                } else {
+                    statistics.supplyRefillsPublished += 1
+                }
+            }
             await dispatch(
                 .composed(
                     operation: operation,
@@ -504,6 +636,7 @@ public actor FeedSession {
                 ),
                 awaitingWork: true
             )
+            await adoptEditionForPressure()
         } catch {
             statistics.compositionFailures += 1
             await dispatch(
@@ -520,16 +653,33 @@ public actor FeedSession {
     ) async {
         guard let edition = state.visibleEdition else { return }
         do {
-            let cards = try repository.cards(in: edition)
-                .filter { $0.payload.absoluteOrdinal >= fromOrdinal }
-                .prefix(pageSize)
+            let cards = try repository.cards(
+                in: edition,
+                fromOrdinal: fromOrdinal,
+                limit: pageSize
+            )
             statistics.pagesRead += 1
+            guard !cards.isEmpty else {
+                // The published tail is consumed. This is the moment the loop closes: the session asks
+                // for more supply for the same context instead of letting the scroll end here.
+                statistics.pageExhaustions += 1
+                await dispatch(
+                    .pageExhausted(
+                        operation: operation,
+                        context: context,
+                        edition: edition,
+                        fromOrdinal: fromOrdinal
+                    ),
+                    awaitingWork: true
+                )
+                return
+            }
             await dispatch(
                 .pageLoaded(
                     operation: operation,
                     context: context,
                     edition: edition,
-                    cards: Array(cards),
+                    cards: cards,
                     fromOrdinal: fromOrdinal
                 ),
                 awaitingWork: true
@@ -537,6 +687,7 @@ public actor FeedSession {
         } catch {
             // A local page that cannot be read leaves the window as it is; the next scroll retries.
             statistics.compositionFailures += 1
+            await dispatch(.pageFailed(operation: operation, context: context), awaitingWork: true)
         }
     }
 
@@ -634,6 +785,110 @@ public actor FeedSession {
         } catch {
             statistics.exposureFlushFailures += 1
         }
+    }
+
+    // MARK: - Supply pressure
+
+    /// One bounded refill, asked for by the pressure owner (the runway's `RunwayRefilling` port).
+    ///
+    /// It is the only refill path: the composition it performs is the session's own composition path, and
+    /// the window it grows is the window the reader is navigating. The outcome is stated in the owner's
+    /// terms — how many ordinals the edition gained, where the next refill continues, and why it stopped —
+    /// so the owner's checkpoint, attempts and exhaustion states come from what actually happened.
+    ///
+    /// - Note: the owner's `itemLimit`/`byteLimit`/`deadline` are not enforced here. What one composition
+    ///   publishes is the plan's own budget and the acquisition purpose's own deadline, which are the two
+    ///   bounds the production path already has; inventing a third would either truncate a page the
+    ///   publication contract froze or report a failure that did not happen.
+    public func refill(_ request: RunwayRefillRequest) async -> RunwayRefillOutcome {
+        let stopped = RunwayRefillOutcome(
+            producedItems: 0,
+            producedBytes: 0,
+            consumedSequenceable: 0,
+            nextOrdinal: request.fromOrdinal,
+            stop: .cancelled
+        )
+        guard !closed, request.context == state.context, let edition = state.visibleEdition else {
+            return stopped
+        }
+        let tailBefore = publishedTail(of: edition) ?? (request.fromOrdinal - 1)
+        let failuresBefore = statistics.compositionFailures
+        // A run of sources with nothing to offer is not the end of the feed, so an empty composition is
+        // followed by another while supply remains. Bounded: past it the reader's next move asks again.
+        for _ in 0..<Self.maximumCompositionsPerRefill {
+            supplyRemains = false
+            await dispatch(
+                .supplyRefillRequested(context: request.context, fromOrdinal: request.fromOrdinal),
+                awaitingWork: true
+            )
+            guard !Task.isCancelled else { return stopped }
+            guard supplyRemains, !closed, state.visibleEdition == edition,
+                  statistics.compositionFailures == failuresBefore,
+                  (publishedTail(of: edition) ?? tailBefore) == tailBefore
+            else { break }
+        }
+        guard statistics.compositionFailures == failuresBefore else {
+            return RunwayRefillOutcome(
+                producedItems: 0,
+                producedBytes: 0,
+                consumedSequenceable: 0,
+                nextOrdinal: max(request.fromOrdinal, tailBefore),
+                stop: .failed
+            )
+        }
+        let tailAfter = publishedTail(of: edition) ?? tailBefore
+        let produced = max(0, tailAfter - tailBefore)
+        // Bytes are the estimate of the cards this refill appended, read from their own rows: the window
+        // may have released cards far from the reader already, and a refill's weight is not a property of
+        // where the reader happens to be.
+        let appendedBytes = (try? repository.cards(in: edition, fromOrdinal: tailBefore, limit: .max))
+            .map { records in
+                records.reduce(0) { total, record in
+                    total + FeedCardMaterial(record: record, edition: edition).decodedByteEstimate
+                }
+            } ?? 0
+        return RunwayRefillOutcome(
+            producedItems: produced,
+            producedBytes: appendedBytes,
+            consumedSequenceable: produced,
+            nextOrdinal: max(request.fromOrdinal, tailAfter),
+            stop: produced > 0 ? .delivered : (supplyRemains ? .supplyRemains : .exhausted)
+        )
+    }
+
+    static let maximumCompositionsPerRefill = 3
+    private var suppliesStated: UInt64 = 0
+
+    /// States where the reader is to the supply-pressure owner. Cheap by construction: it reads the window
+    /// the session already holds and hands over numbers, and the owner's `observeViewport` touches no port.
+    ///
+    /// `speed` is zero because this runtime has no measurement for it: the renderer's velocity is not
+    /// plumbed to the session, and inventing a number would make the policy act on a fact nobody measured.
+    private func statePosition() async {
+        guard let pressure, let edition = state.visibleEdition,
+              let observation = RunwayViewportObservation(
+                  window: state.window,
+                  edition: edition,
+                  speed: 0,
+                  sampledAt: editorialClock.now
+              )
+        else { return }
+        await pressure.observeViewport(observation)
+    }
+
+    /// The first ordinal the edition has not published: where a refill continues from.
+    private func publishedTail(of edition: EditionID) -> Int? {
+        guard let snapshot = try? repository.edition(edition) else { return nil }
+        return snapshot.tail.absoluteOrdinal + 1
+    }
+
+    /// Adopts the edition the screen is showing with the pressure owner, and states that it published more
+    /// when it did: both are the owner's checkpoints, and the owner's refills continue from them.
+    private func adoptEditionForPressure() async {
+        guard let pressure, let edition = state.visibleEdition else { return }
+        let next = publishedTail(of: edition) ?? 0
+        await pressure.activate(edition, state.context, next)
+        await pressure.noteRelevantChange(.publishedTailAdvanced(nextOrdinal: next))
     }
 
     // MARK: - Exposure

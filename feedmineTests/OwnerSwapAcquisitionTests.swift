@@ -733,6 +733,562 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         )
     }
 
+    /// One channel with `count` items, so a page and a refill both have something to publish.
+    private static func rss(items count: Int) -> String {
+        let entries = (0..<count).map { index in
+            """
+                <item>
+                  <title>Post \(index)</title>
+                  <link>https://example.test/post-\(index)</link>
+                  <guid isPermaLink="false">post-\(index)</guid>
+                  <pubDate>Mon, 15 Sep 2026 10:00:00 GMT</pubDate>
+                  <description>An excerpt \(index)</description>
+                </item>
+            """
+        }.joined(separator: "\n")
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel>
+          <title>Example Channel</title>
+          <link>https://example.test/</link>
+          <description>A channel</description>
+        \(entries)
+        </channel></rss>
+        """
+    }
+
+    /// Future supply is produced by the *pressure owner*, not by a heuristic in the session.
+    ///
+    /// The runway reads where the reader is, decides the runway is short (the reader is at the
+    /// materialized tail), and asks the session for one bounded refill — which appends a segment to the
+    /// edition the reader is already on. The session's own exhaustion heuristic is off whenever an owner
+    /// is composed, so a second segment here can only come from the owner's decision (contract §6: "Main
+    /// Feed future-supply pressure → Runtime V2 runway/demand").
+    func testTheSupplyPressureOwnerAsksForTheRefillThatGrowsTheEdition() async throws {
+        StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss(items: 30).utf8))
+        let clock = SystemEditorialClock()
+        let plan = try resolvedMainPlan(region: "", clock: clock)
+        let transport = PolicyEnforcingHTTPTransport(session: stubSession)
+        let acquisition = V2Acquisition(database: database, transport: transport, clock: clock)
+        let full = V2FullRuntime(
+            database: database,
+            acquisition: acquisition,
+            transport: transport,
+            assetRoot: directory.appendingPathComponent("assets", isDirectory: true),
+            clock: clock
+        )
+        let surface = FeedSurfaceContext(
+            row: FeedSurfaceCatalog.plan(for: .main),
+            contextKey: plan.context,
+            plan: plan,
+            editionID: try EditionID(1)
+        )
+        await full.start(
+            plan: surface,
+            renderEnvironment: MainFeedPresentation.renderEnvironment(),
+            userActions: UnusedUserActions(),
+            onSnapshot: { _, _ in }
+        )
+        let source = Self.source(url: "https://feeds.example.test/tech.xml")
+        await full.watch(descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [source])) { _ in }
+
+        let repository = PublicationRepository(database: database)
+        let first = try XCTUnwrap(try repository.activeEdition(for: plan.context))
+        let firstTail = first.tail.absoluteOrdinal
+        XCTAssertEqual(firstTail, 23, "the first page is the plan's card limit")
+        XCTAssertEqual(try repository.segments(in: first.editionID).count, 1)
+
+        // The reader is at the materialized tail. That is the whole signal the owner gets.
+        let published = await full.currentSnapshot()
+        let lastVisible = try XCTUnwrap(published?.cards.last?.absoluteOrdinal)
+        await full.viewportChanged(
+            firstVisibleOrdinal: lastVisible,
+            lastVisibleOrdinal: lastVisible,
+            anchor: nil
+        )
+
+        // The refill is the owner's own asynchronous work.
+        var status = await full.runwayStatus()
+        let scheduled = Date().addingTimeInterval(3)
+        while (status?.counters.scheduledRefills ?? 0) == 0, Date() < scheduled {
+            try? await Task.sleep(for: .milliseconds(20))
+            status = await full.runwayStatus()
+        }
+        XCTAssertGreaterThanOrEqual(
+            status?.counters.scheduledRefills ?? 0,
+            1,
+            "the owner asked for a refill: \(String(describing: status?.decision))"
+        )
+
+        // And what it asked for is what happened: a second segment on the same edition.
+        var grown = try XCTUnwrap(try repository.activeEdition(for: plan.context))
+        var after = await full.runwayStatus()
+        var refills = await full.currentStatistics()
+        let deadline = Date().addingTimeInterval(3)
+        while grown.tail.absoluteOrdinal <= firstTail, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+            grown = try XCTUnwrap(try repository.activeEdition(for: plan.context))
+            after = await full.runwayStatus()
+            refills = await full.currentStatistics()
+        }
+        XCTAssertEqual(grown.editionID, first.editionID, "a refill appends; it does not replace the edition")
+        XCTAssertGreaterThan(
+            grown.tail.absoluteOrdinal,
+            firstTail,
+            "the owner's refill produced supply: tail=\(String(describing: after?.tail)) decision=\(String(describing: after?.decision)) refillsPublished=\(refills?.supplyRefillsPublished ?? -1) refillsEmpty=\(refills?.supplyRefillsEmpty ?? -1)"
+        )
+        XCTAssertEqual(try repository.segments(in: first.editionID).count, 2)
+
+        // The owner records the refill when its task completes, which is a turn after the commit it caused.
+        var settled = await full.runwayStatus()
+        let checkpointDeadline = Date().addingTimeInterval(2)
+        while (settled?.tail.nextOrdinal ?? 0) < grown.tail.absoluteOrdinal + 1, Date() < checkpointDeadline {
+            try? await Task.sleep(for: .milliseconds(20))
+            settled = await full.runwayStatus()
+        }
+        XCTAssertEqual(
+            settled?.tail.nextOrdinal,
+            grown.tail.absoluteOrdinal + 1,
+            "the owner's checkpoint moved with the edition it grew: \(String(describing: settled?.tail))"
+        )
+        await full.teardown()
+    }
+
+    /// A background demand is served by the launch's runtime.
+    ///
+    /// One bounded `backgroundMaintenance` episode of the *same* acquisition owner the foreground uses,
+    /// admitted by the same engine, reported in the scheduler's own terms. No second engine and no special
+    /// background fetch path (contract I-9, P1.1) — and the evidence is content: the demand admits supply
+    /// the foreground had not reached yet, from the sources its catalogue walk had not consulted.
+    func testABackgroundDemandIsServedByTheRuntimeOwner() async throws {
+        StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss(items: 3).utf8))
+        let clock = SystemEditorialClock()
+        let plan = try resolvedMainPlan(region: "", clock: clock)
+        let transport = PolicyEnforcingHTTPTransport(session: stubSession)
+        let acquisition = V2Acquisition(database: database, transport: transport, clock: clock)
+        let full = V2FullRuntime(
+            database: database,
+            acquisition: acquisition,
+            transport: transport,
+            assetRoot: directory.appendingPathComponent("assets", isDirectory: true),
+            clock: clock
+        )
+        let surface = FeedSurfaceContext(
+            row: FeedSurfaceCatalog.plan(for: .main),
+            contextKey: plan.context,
+            plan: plan,
+            editionID: try EditionID(1)
+        )
+        await full.start(
+            plan: surface,
+            renderEnvironment: MainFeedPresentation.renderEnvironment(),
+            userActions: UnusedUserActions(),
+            onSnapshot: { _, _ in }
+        )
+        // Twelve sources, so the launch's window and the background demand's window are different ones.
+        let sources = (0..<12).map { index in
+            Self.source(url: "https://feeds.example.test/background-\(index).xml")
+        }
+        await full.watch(descriptors: V2AcquisitionSourceDescriptor.descriptors(for: sources)) { _ in }
+        let foreground = await acquisition.currentCounters()
+        XCTAssertGreaterThan(foreground.admittedObservations, 0, "the foreground published from its window")
+
+        let report = await full.runBackgroundMaintenance(BackgroundRefreshDemand(
+            sourceLimit: 4,
+            maxConcurrency: 2,
+            deadline: .seconds(10),
+            appliedSignals: []
+        ))
+
+        XCTAssertGreaterThan(report.committed, 0, "the runtime owner committed a batch")
+        XCTAssertGreaterThan(report.newItems, 0, "and the items it fetched are canonical supply")
+        XCTAssertGreaterThan(report.led, 0, "led, not shared: this owner holds no cross-demand ledger")
+        XCTAssertEqual(report.shared, 0)
+        XCTAssertFalse(report.cancelled)
+
+        let counters = await acquisition.currentCounters()
+        XCTAssertEqual(counters.episodes, 2, "the launch's episode and the background one")
+        XCTAssertGreaterThan(
+            counters.admittedObservations,
+            foreground.admittedObservations,
+            "the demand admitted through the same engine the foreground reads"
+        )
+        await full.teardown()
+    }
+
+    /// An editorial change reaches the live session.
+    ///
+    /// The reader's filters are inputs of one context, not a new context: `planReplaced` gives the running
+    /// session a new plan, and the session composes a successor edition under the new revision. The
+    /// edition the reader was on stays in the log, and exactly one edition is visible (contract P0.4, I-7;
+    /// the A→B→A half of the same rule is proven where the walk state is decided, in
+    /// `RuntimeFeedSessionComposerTests`).
+    func testAnEditorialChangeComposesASuccessorUnderTheNewRevision() async throws {
+        StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss.utf8))
+        let clock = SystemEditorialClock()
+        let planA = try resolvedMainPlan(region: "", clock: clock)
+        let planB = try resolvedMainPlan(region: "br", clock: clock)
+        XCTAssertEqual(planB.context, planA.context, "a filter is an input of one context")
+        XCTAssertNotEqual(
+            planB.editorialRevision,
+            planA.editorialRevision,
+            "and an editorial input, so the revision moves"
+        )
+
+        let transport = PolicyEnforcingHTTPTransport(session: stubSession)
+        let acquisition = V2Acquisition(database: database, transport: transport, clock: clock)
+        let full = V2FullRuntime(
+            database: database,
+            acquisition: acquisition,
+            transport: transport,
+            assetRoot: directory.appendingPathComponent("assets", isDirectory: true),
+            clock: clock
+        )
+        let surface = FeedSurfaceContext(
+            row: FeedSurfaceCatalog.plan(for: .main),
+            contextKey: planA.context,
+            plan: planA,
+            editionID: try EditionID(1)
+        )
+        await full.start(
+            plan: surface,
+            renderEnvironment: MainFeedPresentation.renderEnvironment(),
+            userActions: UnusedUserActions(),
+            onSnapshot: { _, _ in }
+        )
+        // The catalogue arrives and the cold session publishes its first page. The source is in the region
+        // the reader is about to choose, so the new view has something to publish.
+        let source = FeedSource(
+            title: "Legacy", url: "https://feeds.example.test/tech.xml", category: "News", region: "br"
+        )
+        await full.watch(
+            descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [source]),
+            sources: [source.id: source]
+        ) { _ in }
+
+        let repository = PublicationRepository(database: database)
+        let first = try XCTUnwrap(try repository.activeEdition(for: planA.context))
+        XCTAssertEqual(first.editorialRevision, planA.editorialRevision)
+        XCTAssertFalse(try repository.cards(in: first.editionID).isEmpty, "the first page published")
+
+        // The reader changes a filter. The session keeps its history and its position and composes the new
+        // view as a successor.
+        await full.planReplaced(planB)
+
+        let second = try XCTUnwrap(try repository.activeEdition(for: planA.context))
+        XCTAssertNotEqual(second.editionID, first.editionID, "the new revision is a new edition")
+        XCTAssertEqual(second.editorialRevision, planB.editorialRevision)
+        XCTAssertEqual(second.successorOfEditionID, first.editionID)
+        XCTAssertFalse(try repository.cards(in: second.editionID).isEmpty, "the new view publishes its page")
+        XCTAssertEqual(
+            try repository.edition(first.editionID)?.state,
+            .superseded,
+            "the edition the reader left is retained, not erased"
+        )
+        XCTAssertEqual(try repository.activeEditions().count, 1, "one visible edition per context")
+        let plan = await full.currentPlan()
+        XCTAssertEqual(plan?.editorialRevision, planB.editorialRevision, "the session composes under the new plan")
+        await full.teardown()
+    }
+
+    /// The Main Feed's plan for one region, from the catalogue's own vocabulary.
+    private func resolvedMainPlan(region: String, clock: any EditorialClock) throws -> ResolvedFeedPlan {
+        try FeedSurfaceCatalog.resolvedPlan(
+            .main,
+            inputs: FeedSurfaceCatalog.Inputs(
+                scopeKey: "preset=latest|box=-",
+                planIdentity: "MainFeedPlan",
+                region: region
+            ),
+            clock: clock
+        )
+    }
+
+    /// The reader's own page comes first, and the source catalogue after it.
+    ///
+    /// `V2FullRuntime.start` opens the session on the plan alone: it reads the checkpoint and the stored
+    /// edition and publishes them, with no catalogue, no Selection and no network (ADR-002 D8). The
+    /// catalogue — the slow part of bootstrap, where OPML is parsed — arrives later through
+    /// `watch(descriptors:)`, and must not replace a page the reader already has (contract I-4, P0.3).
+    ///
+    /// The runtime is driven directly with a hand-built surface context instead of through
+    /// `MainFeedRuntime`, which needs a whole `FeedLoader` (OPML, taxonomy, the legacy store) to state
+    /// its plan. What this proves is the ordering the loader path now follows, on the runtime's own
+    /// boundary: the local page is on screen while the acquisition has run zero episodes, and it is still
+    /// there after the watch.
+    func testAStoredEditionPaintsBeforeTheCatalogueIsWatched() async throws {
+        StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss.utf8))
+        let clock = SystemEditorialClock()
+        let plan = try FeedSurfaceCatalog.resolvedPlan(
+            .main,
+            inputs: FeedSurfaceCatalog.Inputs(scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan"),
+            clock: clock
+        )
+        let repository = PublicationRepository(database: database)
+        let edition = try publishStoredEdition(count: 3, plan: plan, repository: repository)
+
+        let transport = PolicyEnforcingHTTPTransport(session: stubSession)
+        let acquisition = V2Acquisition(database: database, transport: transport, clock: clock)
+        let full = V2FullRuntime(
+            database: database,
+            acquisition: acquisition,
+            transport: transport,
+            assetRoot: directory.appendingPathComponent("assets", isDirectory: true),
+            clock: clock
+        )
+        let surface = FeedSurfaceContext(
+            row: FeedSurfaceCatalog.plan(for: .main),
+            contextKey: plan.context,
+            plan: plan,
+            editionID: edition.edition.editionID
+        )
+
+        var delivered: [PublicationCardID] = []
+        await full.start(
+            plan: surface,
+            renderEnvironment: MainFeedPresentation.renderEnvironment(),
+            userActions: UnusedUserActions(),
+            onSnapshot: { snapshot, _ in delivered = snapshot.cards.map(\.id) }
+        )
+
+        // 1. The stored page is live before the catalogue exists. `currentSnapshot` is the session's own
+        //    published state; the callback above is the delivery the screen consumes, and it is asserted
+        //    at the end so this ordering proof never depends on how fast a stream task wakes up.
+        let published = await full.currentSnapshot()
+        XCTAssertEqual(
+            published?.cards.map(\.id),
+            edition.cards.map(\.payload.cardID),
+            "the stored edition reached the screen"
+        )
+        let report = await full.startupReport
+        XCTAssertEqual(report?.classification, .warmRestore, "the run is classified warm, not cold: \(report?.reason ?? "none")")
+        XCTAssertEqual(report?.restoredCardCount, 3)
+        let counters = await acquisition.currentCounters()
+        XCTAssertEqual(counters.episodes, 0, "publishing a local page acquires nothing")
+        XCTAssertTrue(StubURLProtocol.requests().isEmpty, "and it puts no request on the wire")
+
+        // 2. The catalogue follows, and it does not replace the page the reader is on.
+        let source = Self.source(url: "https://feeds.example.test/tech.xml")
+        await full.watch(descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [source])) { _ in }
+        let afterWatch = await full.currentSnapshot()
+        XCTAssertEqual(
+            afterWatch?.cards.map(\.id),
+            edition.cards.map(\.payload.cardID),
+            "the watch registers supply; it does not re-compose a page the reader already has"
+        )
+
+        // 3. And the app's own delivery carries it: the screen's callback saw the stored page.
+        for _ in 0..<50 where delivered.isEmpty {
+            await Task.yield()
+        }
+        XCTAssertEqual(delivered, edition.cards.map(\.payload.cardID))
+        await full.teardown()
+    }
+
+    /// One edition with `count` frozen cards, published the way a launch would leave it behind.
+    @discardableResult
+    private func publishStoredEdition(
+        count: Int,
+        plan: ResolvedFeedPlan,
+        repository: PublicationRepository,
+        at: Date = Date()
+    ) throws -> (edition: EditionSnapshot, cards: [PublishedCardRecord]) {
+        let draft = try repository.beginEdition(
+            context: plan.context,
+            editorialRevision: plan.editorialRevision,
+            epoch: 1,
+            seed: Data("stored-edition-seed".utf8),
+            successorOf: nil,
+            at: at
+        )
+        let token = try repository.token(for: draft.editionID)
+        let cards = try (0..<count).map { index in
+            CardInsertRecord(
+                frozen: try PublishedCardPayload.Frozen(
+                    editionID: draft.editionID,
+                    segmentOrdinal: 0,
+                    absoluteOrdinal: index,
+                    origin: PublishedOrigin(
+                        originRecordID: try OriginRecordID(Int64(index + 1)),
+                        originRevisionID: try OriginRevisionID(Int64(index + 1)),
+                        sourceID: nil,
+                        providerID: nil,
+                        sourceDisplayName: "Stored Source",
+                        providerDisplayName: nil
+                    ),
+                    title: "Stored \(index)",
+                    primaryText: "Excerpt \(index)",
+                    publishedAt: at,
+                    publishedAtKind: .authored,
+                    observationAt: at,
+                    media: .none,
+                    primaryAction: nil,
+                    interactionSummary: nil,
+                    renderContract: RenderContract.resolved(media: .none),
+                    editorialRevision: plan.editorialRevision,
+                    publicationSchemaVersion: PublicationSchema.currentVersion
+                ),
+                assetReferences: []
+            )
+        }
+        _ = try repository.commit(
+            SegmentCommitRequest(
+                token: token,
+                segmentOrdinal: 0,
+                absoluteOrdinalStart: 0,
+                segmentSeed: Data("stored-segment-seed".utf8),
+                policyRevision: plan.editorialRevision.digest,
+                committedAt: at,
+                activation: .activate(successorOf: nil),
+                cards: cards,
+                assets: [],
+                mediaPreparations: [],
+                pinnedRevisions: []
+            )
+        )
+        let stored = try XCTUnwrap(try repository.edition(draft.editionID))
+        return (stored, try repository.cards(in: draft.editionID))
+    }
+
+    /// The catalogue the product can explore is not the slice it registers at launch.
+    ///
+    /// `V2Acquisition` shows the coordinator a bounded window of the launch's sources and moves it as
+    /// demand persists, so a catalogue larger than one window is walkable instead of pinned to its first
+    /// thirty-two sources (contract P0.2, I-3: "the issue is not that 32 is too small — it is that a
+    /// concurrency bound became an accidental universe bound"). The evidence is durable and behavioural:
+    /// a source from beyond the first window is registered *and* fetched.
+    func testTheSourceUniverseAdvancesPastTheFirstRegistrationWindow() async throws {
+        StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss.utf8))
+        let clock = SystemEditorialClock()
+        let sources = (0..<40).map { index in
+            FeedSource(
+                title: "Channel \(index)",
+                url: "https://feeds.example.test/channel-\(index).xml",
+                category: "News",
+                region: "global"
+            )
+        }
+        let acquisition = V2Acquisition(
+            database: database,
+            transport: PolicyEnforcingHTTPTransport(session: stubSession),
+            clock: clock
+        )
+        let watched = await acquisition.watch(V2AcquisitionSourceDescriptor.descriptors(for: sources))
+        let windowWidth = await acquisition.windowWidth
+        XCTAssertEqual(
+            watched.watched,
+            windowWidth,
+            "the launch registers the window an episode can consult, not the whole catalogue"
+        )
+        XCTAssertEqual(try count("acquisition_target"), windowWidth)
+
+        let plan = try FeedSurfaceCatalog.resolvedPlan(
+            .main,
+            inputs: FeedSurfaceCatalog.Inputs(scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan"),
+            clock: clock
+        )
+
+        // Demand persists: every episode moves the window. Bounded, so a walk that never reaches the tail
+        // of the catalogue fails rather than running forever.
+        let tailURL = sources[sources.count - 1].url
+        var episodes = 0
+        while episodes < 40 {
+            episodes += 1
+            _ = await acquisition.acquire(for: plan, reason: .replenishment, at: Date())
+            let fetched = StubURLProtocol.requests().contains { $0.url?.absoluteString == tailURL }
+            if try count("acquisition_target") == sources.count, fetched { break }
+        }
+
+        XCTAssertEqual(
+            try count("acquisition_target"),
+            sources.count,
+            "every source of the catalogue is registered as the window walks it"
+        )
+        let report = await acquisition.currentReport()
+        XCTAssertEqual(report.watched, windowWidth, "the window itself stays bounded")
+
+        // And the tail of the catalogue is fetched, not merely registered: the walk reached it.
+        let requested = StubURLProtocol.requests().compactMap { $0.url?.absoluteString }
+        XCTAssertTrue(
+            requested.contains(tailURL),
+            "the last source of the catalogue is reachable: \(requested.count) requests over \(episodes) episodes"
+        )
+    }
+
+    /// Every launch, and every filter, asks the sources it has not asked yet before it returns to one.
+    func testAnotherLaunchAsksTheSourcesTheLastOneDidNotReach() async throws {
+        StubURLProtocol.answer(status: 200, headers: [:], body: Data(Self.rss.utf8))
+        let clock = SystemEditorialClock()
+        let plan = try FeedSurfaceCatalog.resolvedPlan(
+            .main,
+            inputs: FeedSurfaceCatalog.Inputs(scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan"),
+            clock: clock
+        )
+        let urls = (0..<16).map { "https://feeds.example.test/queue\($0).xml" }
+        let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: urls.map { Self.source(url: $0) })
+        var asked: [Set<String>] = []
+        for _ in 0..<2 {
+            let before = StubURLProtocol.requests().count
+            let launch = V2Acquisition(
+                database: database,
+                transport: PolicyEnforcingHTTPTransport(session: stubSession),
+                clock: clock
+            )
+            _ = await launch.watch(descriptors)
+            _ = await launch.acquire(for: plan, reason: .cold, at: clock.now)
+            asked.append(Set(StubURLProtocol.requests().dropFirst(before).compactMap { $0.url?.absoluteString }))
+        }
+        XCTAssertFalse(asked[0].isEmpty)
+        XCTAssertFalse(asked[1].isEmpty)
+        XCTAssertTrue(asked[1].isDisjoint(with: asked[0]), "asked \(asked.map { $0.map { $0.suffix(8) }.sorted() })")
+    }
+
+    /// A source the reader added stands before a catalogue of thousands, and comes round again every hour:
+    /// at the end of that line it would never be asked twice.
+    func testTheReadersOwnSourcesAreAskedFirst() {
+        func descriptor(_ name: String, personal: Bool = false) -> V2AcquisitionSourceDescriptor {
+            V2AcquisitionSourceDescriptor(
+                catalogKey: name, compactID: CatalogSourceID(1),
+                endpoint: URL(string: "https://feeds.example.test/\(name)")!, title: "", isPersonal: personal
+            )
+        }
+        let hour: Int64 = 3_600_000
+        let now = 100 * hour
+        let line = V2Acquisition.line(
+            [
+                descriptor("asked"), descriptor("new"), descriptor("asked-earlier"),
+                descriptor("mine-just-asked", personal: true), descriptor("mine-asked", personal: true),
+                descriptor("mine-new", personal: true),
+            ],
+            asked: [
+                "asked": now - 2 * hour, "asked-earlier": now - 3 * hour,
+                "mine-just-asked": now - hour / 2, "mine-asked": now - 2 * hour,
+            ],
+            now: now,
+            ordersNewcomers: { $0 }
+        )
+        XCTAssertEqual(
+            line.map(\.catalogKey), ["mine-new", "mine-asked", "new", "asked-earlier", "asked", "mine-just-asked"]
+        )
+    }
+
+    func testNewSourcesArriveAsAMixOfKinds() {
+        func descriptors(_ kind: MediaKind, _ count: Int) -> [V2AcquisitionSourceDescriptor] {
+            (0..<count).map {
+                V2AcquisitionSourceDescriptor(
+                    catalogKey: "\(kind)\($0)", compactID: CatalogSourceID(1),
+                    endpoint: URL(string: "https://feeds.example.test/\(kind)\($0)")!, title: "", kind: kind
+                )
+            }
+        }
+        let all = descriptors(.text, 50) + descriptors(.audio, 5) + descriptors(.video, 5)
+        let queue = V2Acquisition.newcomers(all)
+        XCTAssertEqual(Set(queue), Set(all))
+        for start in stride(from: 0, to: 15, by: 3) {
+            XCTAssertEqual(Set(queue[start..<(start + 3)].map(\.kind)).count, 3)
+        }
+    }
+
     /// A bridge write the schema refuses is a refusal, not silence.
     ///
     /// The value below is the catalogue's `none` — what the composition used to write — which
@@ -815,6 +1371,35 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(attempts, 0, "a request that was never meant to happen is not an attempt")
         XCTAssertTrue(requested.isEmpty, "no request may leave the process")
         XCTAssertEqual(LegacyAcquisitionGate.refusedRequestCount, before + 1)
+    }
+
+    /// The gate stops the old engine from feeding the page. A source the reader opened is not that: refusing it
+    /// left the sheet with nothing but what the old database happened to hold.
+    func testASourceTheReaderOpensIsFetchedWhileTheRuntimeOwnsTheFeed() async throws {
+        let transport = RecordingFeedTransport(body: Self.rss)
+        let store = try FeedStore(
+            inMemory: true, fetcher: RSSFetcher(transport: transport, starterTransport: transport)
+        )
+        LegacyAcquisitionGate.close()
+        defer { LegacyAcquisitionGate.open() }
+        let before = LegacyAcquisitionGate.refusedRequestCount
+
+        let opened = await store.loadSourceContent(
+            SourceReference(source: Self.source(url: "https://feeds.example.test/opened.xml"))
+        )
+        XCTAssertEqual(opened.fetchStatus, .success)
+        XCTAssertFalse(opened.items.isEmpty)
+
+        let id = try await store.createSourceCollection(name: "Mine")
+        try await store.addSource(
+            SourceReference(source: Self.source(url: "https://feeds.example.test/member.xml")), toCollectionID: id
+        )
+        _ = try await store.loadSourceCollectionContent(collectionID: id)
+        let requested = await transport.requestedURLs()
+        XCTAssertEqual(
+            requested, ["https://feeds.example.test/opened.xml", "https://feeds.example.test/member.xml"]
+        )
+        XCTAssertEqual(LegacyAcquisitionGate.refusedRequestCount, before)
     }
 
     func testAnOpenGateFetchesExactlyAsBefore() async throws {
@@ -1178,16 +1763,48 @@ private struct LegacyContainer {
 
 // MARK: - Doubles
 
+/// The durable user-state port a restore-only test never calls: the warm path writes no user state at
+/// all, which is the property the port's absence would hide.
+private struct UnusedUserActions: FeedSessionUserActions {
+    func setBookmarked(
+        cardID: PublicationCardID,
+        wanted: Bool,
+        operationID: String
+    ) async throws -> FeedSessionUserState {
+        FeedSessionUserState(cardID: cardID, bookmarked: wanted, read: false, operationID: operationID)
+    }
+
+    func setRead(cardID: PublicationCardID, operationID: String) async throws -> FeedSessionUserState {
+        FeedSessionUserState(cardID: cardID, bookmarked: false, read: true, operationID: operationID)
+    }
+}
+
 /// One scripted HTTP answer, recording every request the transport actually made.
 final class StubURLProtocol: URLProtocol {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var responder: (@Sendable (URLRequest) -> (Int, [String: String], Data))?
     nonisolated(unsafe) private static var log: [URLRequest] = []
+    nonisolated(unsafe) private static var latency: TimeInterval = 0
 
     static func answer(status: Int, headers: [String: String], body: Data) {
         lock.lock()
         responder = { _ in (status, headers, body) }
         log = []
+        lock.unlock()
+    }
+
+    /// Answers by request, for a test whose feeds differ.
+    static func answer(_ respond: @escaping @Sendable (URLRequest) -> (Int, [String: String], Data)) {
+        lock.lock()
+        responder = respond
+        log = []
+        lock.unlock()
+    }
+
+    /// Holds every answer back, for a test that needs a fetch in flight. `reset()` clears it.
+    static func delay(_ seconds: TimeInterval) {
+        lock.lock()
+        latency = seconds
         lock.unlock()
     }
 
@@ -1201,6 +1818,7 @@ final class StubURLProtocol: URLProtocol {
         lock.lock()
         responder = nil
         log = []
+        latency = 0
         lock.unlock()
     }
 
@@ -1214,6 +1832,7 @@ final class StubURLProtocol: URLProtocol {
             Self.lock.lock()
             Self.log.append(request)
             Self.lock.unlock()
+            if Self.latency > 0 { Thread.sleep(forTimeInterval: Self.latency) }
             answer = current(request)
         } else {
             answer = (500, [:], Data())

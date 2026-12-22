@@ -18,6 +18,11 @@ struct V2MediaPipeline: Sendable {
     let governor: ResourceGovernor
     let preparer: V2MediaPreparer
 
+    /// The widest a card draws, in pixels: a cover published at 3000 is never decoded at 3000.
+    static let targetWidth = 1200
+    /// What the images of published cards may occupy on the device.
+    static let diskBudgetBytes = 256 * 1024 * 1024
+
     init(
         database: RuntimeDatabase,
         transport: any HTTPTransport,
@@ -53,7 +58,7 @@ struct V2MediaPipeline: Sendable {
                 decodeConcurrency: 2,
                 pressureDownloadConcurrency: 1,
                 pressureDecodeConcurrency: 1,
-                diskBudgetBytes: 256 * 1024 * 1024
+                diskBudgetBytes: Self.diskBudgetBytes
             ),
             clock: clock,
             mediaCache: pressure
@@ -81,12 +86,15 @@ struct V2MediaPipeline: Sendable {
         )
     }
 
+    /// What retention may ask of this pipeline: the files it decided to release.
+    var retention: MediaRetentionCollector { MediaRetentionCollector(cache: cache, assets: assets) }
+
     /// Turns one frozen media identity into pixels before the snapshot is exposed to SwiftUI.
     ///
     /// The broker can only use memory/disk here. A missing/corrupt asset returns nil and the published
     /// placeholder remains the renderer's deterministic fallback.
     func prewarm(card: PublishedCardRecord) async -> RenderImage? {
-        guard let media = card.payload.media.primary else { return nil }
+        guard let media = card.payload.media.shown else { return nil }
         guard let digest = try? LocalAssetStore.digest(hex: media.contentDigest),
               let recipe = try? MediaRecipeVersion(media.recipeVersion)
         else { return nil }
@@ -97,7 +105,7 @@ struct V2MediaPipeline: Sendable {
             pixelHeight: media.pixelHeight,
             mimeType: media.mimeType
         )
-        let materialized = await broker.prewarmLocal(identity)
+        let materialized = await broker.prewarmLocal(identity, targetWidth: Self.targetWidth)
         guard let decoded = materialized.decodedImage,
               let image = Self.uiImage(decoded)
         else { return nil }
@@ -222,7 +230,9 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                 continue
             }
 
-            guard let url = URL(string: candidate.resourceURL), url.scheme != nil else {
+            // The system refuses plain HTTP, and nearly every image declared that way is served both ways.
+            let address = candidate.resourceURL.replacing(#/^http:/#.ignoresCase(), with: "https:")
+            guard let url = URL(string: address), url.scheme != nil else {
                 entries.append(placeholder(candidate))
                 continue
             }
@@ -232,7 +242,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                     MediaCandidatePreparationRequest(
                         url: url,
                         role: candidate.role,
-                        targetWidth: 1200,
+                        targetWidth: V2MediaPipeline.targetWidth,
                         mediaTypeHint: candidate.mediaTypeHint,
                         deadline: deadline
                     )

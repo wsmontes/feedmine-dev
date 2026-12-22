@@ -50,6 +50,28 @@ public struct MediaCandidateRepository: Sendable {
         self.database = database
     }
 
+    /// Where each of these cards plays from, for the ones whose revision declared a recording.
+    public func audioAddresses(for cards: [PublicationCardID]) throws -> [PublicationCardID: String] {
+        guard !cards.isEmpty else { return [:] }
+        return try database.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT c.publication_card_id, m.resource_url
+                    FROM published_card c
+                    JOIN media_candidate m ON m.origin_revision_id = c.origin_revision_id AND m.role = 'audio'
+                    WHERE c.publication_card_id IN (\(databaseQuestionMarks(count: cards.count)))
+                    ORDER BY m.position, m.id
+                    """,
+                arguments: StatementArguments(cards.map(\.rawValue))
+            )
+            return try Dictionary(
+                rows.map { (try PublicationCardID($0["publication_card_id"]), $0["resource_url"]) },
+                uniquingKeysWith: { first, _ in first }
+            )
+        }
+    }
+
     /// Candidates for one exact immutable revision, in connector-declared order.
     public func candidates(originRevisionID: OriginRevisionID) throws -> [MediaCandidateSnapshot] {
         try database.read { db in

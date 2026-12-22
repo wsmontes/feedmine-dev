@@ -237,7 +237,23 @@ enum FeedSurface {
             .allElementsBoundByIndex
             .filter { $0.exists }
             .sorted { $0.frame.minY < $1.frame.minY }
-            .map(\.identifier)
+            .map { ScreenID.cardIdentity($0.identifier) }
+    }
+
+    /// The identifiers of the cards on screen, read from one picture of the page. Asking each element in
+    /// turn fails the test when a filter replaces the page between two questions.
+    static func onScreenCardIDs(_ app: XCUIApplication) -> [String] {
+        guard let page = try? app.snapshot() else { return [] }
+        var found: [String] = []
+        func visit(_ element: any XCUIElementSnapshot) {
+            if element.identifier.hasPrefix(ScreenID.feedItemPrefix), !element.frame.isEmpty,
+               element.frame.intersects(page.frame) {
+                found.append(element.identifier)
+            }
+            element.children.forEach(visit)
+        }
+        visit(page)
+        return found
     }
 
     /// Content precondition: fails — it never returns an empty success — so a run cannot be green on

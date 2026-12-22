@@ -437,7 +437,7 @@ public struct RetentionCoordinator: Sendable {
                   AND (? IS NULL OR a.created_at_ms < ?)
                   AND a.asset_version_id NOT IN (
                         SELECT asset_version_id FROM media_preparation
-                        WHERE asset_version_id IS NOT NULL
+                        WHERE asset_version_id IS NOT NULL AND state IN ('pending','in_flight')
                   )
                 ORDER BY a.created_at_ms, a.asset_version_id
                 """, arguments: StatementArguments([ageCutoff, ageCutoff] as [(any DatabaseValueConvertible)?]))

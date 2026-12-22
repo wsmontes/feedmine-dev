@@ -94,11 +94,14 @@ public struct AcquisitionBudgetTable: Hashable, Sendable {
             timeLimit: 20, cancellationOrder: 5
         ),
         .bootstrap: PurposeBudget(
-            targets: 4, requests: 64, bytes: 48 * mebibyte, hosts: 16, connections: 4,
+            targets: 8, requests: 64, bytes: 48 * mebibyte, hosts: 16, connections: 8,
             timeLimit: 25, cancellationOrder: 4
         ),
+        // A source gives one card a turn, so a refill has to reach as many sources as it wants cards. The
+        // same width as the bootstrap: they share one catalogue window, and a narrower one would step over
+        // sources it never asked.
         .activeRunway: PurposeBudget(
-            targets: 2, requests: 8, bytes: 12 * mebibyte, hosts: 4, connections: 2,
+            targets: 8, requests: 32, bytes: 32 * mebibyte, hosts: 8, connections: 8,
             timeLimit: 15, cancellationOrder: 3
         ),
         .speculative: PurposeBudget(

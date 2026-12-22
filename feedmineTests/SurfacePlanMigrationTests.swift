@@ -31,6 +31,27 @@ final class SurfacePlanMigrationTests: XCTestCase {
 
     // MARK: - Registration
 
+    /// One slow publisher holds up its own group of the online search, not the ones after it.
+    func testASlowGroupDoesNotHoldTheRestOfTheSearch() async {
+        var finished: [Int] = []
+        await FeedStore.sweep([0, 1, 2, 3, 4], lanes: 2) { group in
+            if group == 0 { try? await Task.sleep(for: .milliseconds(400)) }
+            finished.append(group)
+            return true
+        }
+        XCTAssertEqual(finished, [1, 2, 3, 4, 0])
+    }
+
+    /// A search the reader changed or closed starts no further group.
+    func testASearchThatEndedStartsNoFurtherGroup() async {
+        var started: [Int] = []
+        await FeedStore.sweep(Array(0..<10), lanes: 2) { group in
+            started.append(group)
+            return false
+        }
+        XCTAssertEqual(started, [0, 1])
+    }
+
     /// Every surface the app renders resolves, and the scope it resolves under is the one the row
     /// declares. A row that forgot a surface, or a surface resolved under another surface's scope,
     /// fails here rather than in production.

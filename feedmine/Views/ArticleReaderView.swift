@@ -83,6 +83,9 @@ struct ArticleWebView: UIViewRepresentable {
         if let url {
             context.coordinator.requestedURL = url
             webView.load(URLRequest(url: url))
+        } else {
+            // No address: the reader is looking at an empty page.
+            context.coordinator.report(succeeded: false)
         }
         return webView
     }
@@ -105,6 +108,33 @@ struct ArticleWebView: UIViewRepresentable {
         /// The URL this representable was last asked to load. It is the only input allowed to restart a
         /// load; the web view's own current URL is not an input.
         var requestedURL: URL?
+        private var hasReported = false
+
+        /// Once per opening: later navigations are the reader's own.
+        func report(succeeded: Bool) {
+            guard !hasReported else { return }
+            hasReported = true
+            FeedHealth.shared.opened(.page, succeeded: succeeded)
+        }
+
+        func webView(
+            _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse
+        ) async -> WKNavigationResponsePolicy {
+            if navigationResponse.isForMainFrame,
+               let status = (navigationResponse.response as? HTTPURLResponse)?.statusCode, status >= 400 {
+                report(succeeded: false)
+            }
+            return .allow
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            report(succeeded: true)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            guard (error as? URLError)?.code != .cancelled else { return }
+            report(succeeded: false)
+        }
 
         deinit {
             progressObservation?.invalidate()

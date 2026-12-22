@@ -31,6 +31,47 @@ public struct LegacyMappingStore: Sendable {
         }
     }
 
+    /// When each catalogue source last delivered content, by catalogue key. One that was only registered,
+    /// because the walk came near it, is not here.
+    /// `targetPrefix` is how the acquisition owner names the target of a runtime source.
+    public func lastAcquired(
+        targetPrefix: String,
+        in database: RuntimeDatabase
+    ) throws -> [String: Int64] {
+        try database.read { database in
+            try Row.fetchAll(database, sql: """
+                SELECT map.catalog_source_key, checkpoint.updated_at
+                FROM legacy_source_map AS map
+                JOIN connector_checkpoint AS checkpoint
+                    ON checkpoint.target_id = ? || map.runtime_source_id
+                WHERE checkpoint.checkpoint_revision > 0
+                """, arguments: [targetPrefix])
+                .reduce(into: [:]) { result, row in result[row["catalog_source_key"]] = row["updated_at"] }
+        }
+    }
+
+    /// The address of the feed each of these cards came from, which is what the reader's own surfaces (a
+    /// source's page, a collection) know a source by.
+    public func sourceURLs(
+        for cards: [PublicationCardID],
+        in database: RuntimeDatabase
+    ) throws -> [PublicationCardID: String] {
+        guard !cards.isEmpty else { return [:] }
+        return try database.read { database in
+            let rows = try Row.fetchAll(database, sql: """
+                SELECT card.publication_card_id, map.legacy_url
+                FROM published_card AS card
+                JOIN legacy_source_map AS map ON map.runtime_source_id = card.source_id
+                WHERE card.publication_card_id IN (\(databaseQuestionMarks(count: cards.count)))
+                ORDER BY map.mapped_at
+                """, arguments: StatementArguments(cards.map(\.rawValue)))
+            return try Dictionary(
+                rows.map { (try PublicationCardID($0["publication_card_id"]), $0["legacy_url"]) },
+                uniquingKeysWith: { first, _ in first }
+            )
+        }
+    }
+
     public func sourceMapping(
         for editorialKey: EditorialSourceKey,
         in database: RuntimeDatabase

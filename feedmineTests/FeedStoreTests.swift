@@ -81,6 +81,8 @@ final class FeedStoreTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // The host app closes this at launch; what is tested here is the store that acquires for itself.
+        LegacyAcquisitionGate.open()
         normalizeSharedFilterStateForTests()
     }
 

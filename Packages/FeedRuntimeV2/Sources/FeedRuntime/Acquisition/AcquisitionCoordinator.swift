@@ -196,6 +196,10 @@ public enum AcquisitionStopReason: Hashable, Sendable {
 public struct AcquisitionRunSummary: Hashable, Sendable {
     public let purpose: AcquisitionPurpose
     public let stop: AcquisitionStopReason
+    /// Targets this episode actually consulted: one work item each. The bound the purpose budget sets on
+    /// an episode is a bound on *this* number, which is why it is reported rather than inferred from the
+    /// pull count (a target pulled twice is one target and two pulls).
+    public let targets: Int
     /// Pulls this demand paid for. A demand that shared another's pending refill pays for none.
     public let pulls: Int
     public let admittedBatches: Int
@@ -203,10 +207,14 @@ public struct AcquisitionRunSummary: Hashable, Sendable {
     public let duplicateBatches: Int
     public let refusedBatches: Int
     public let bytes: Int
+    /// Whether the owner still has sources it has not asked since supply last moved. The coordinator sees
+    /// one window of the catalogue and cannot know, so the catalogue's owner states it.
+    public var catalogueRemains = false
 
     public init(
         purpose: AcquisitionPurpose,
         stop: AcquisitionStopReason,
+        targets: Int = 0,
         pulls: Int = 0,
         admittedBatches: Int = 0,
         admittedObservations: Int = 0,
@@ -216,6 +224,7 @@ public struct AcquisitionRunSummary: Hashable, Sendable {
     ) {
         self.purpose = purpose
         self.stop = stop
+        self.targets = max(0, targets)
         self.pulls = pulls
         self.admittedBatches = admittedBatches
         self.admittedObservations = admittedObservations
@@ -237,6 +246,8 @@ public actor AcquisitionCoordinator {
 
     private struct Tally {
         var pulls = 0
+        /// Work items this episode actually ran, one per target it consulted.
+        var targets = 0
         var admittedBatches = 0
         var admittedObservations = 0
         var duplicateBatches = 0
@@ -245,6 +256,7 @@ public actor AcquisitionCoordinator {
 
         mutating func merge(_ other: Tally) {
             pulls += other.pulls
+            targets += other.targets
             admittedBatches += other.admittedBatches
             admittedObservations += other.admittedObservations
             duplicateBatches += other.duplicateBatches
@@ -279,6 +291,8 @@ public actor AcquisitionCoordinator {
     private let clock: any EditorialClock
 
     private var frontier: AcquisitionFrontier
+    /// How long an episode that already has something to show waits for the sources still answering.
+    private let stragglerPatience: Duration
     private var leases: [AcquisitionTargetID: [AcquisitionLease]] = [:]
     private var inFlight: [AcquisitionTargetID: PendingRefill] = [:]
     private var usageByPurpose: [AcquisitionPurpose: PurposeUsage] = [:]
@@ -291,8 +305,10 @@ public actor AcquisitionCoordinator {
         targetStore: AcquisitionTargetStore = AcquisitionTargetStore(),
         engine: AdmissionEngine = AdmissionEngine(),
         clock: any EditorialClock = SystemEditorialClock(),
-        bound: FrontierBound = FrontierBound()
+        bound: FrontierBound = FrontierBound(),
+        stragglerPatience: Duration = .seconds(3)
     ) {
+        self.stragglerPatience = stragglerPatience
         self.resolver = resolver
         self.budgets = budgets
         self.planner = planner ?? AcquisitionPlanner(budgets: budgets)
@@ -327,15 +343,42 @@ public actor AcquisitionCoordinator {
         if let stop = plan.stop {
             return summary(purpose: demand.purpose, stop: Self.stopReason(for: stop), tally: Tally())
         }
-        var tally = Tally()
-        for item in plan.work {
-            let outcome = await runWorkItem(item, plan: plan, in: database)
-            tally.merge(outcome.tally)
-            if let stop = outcome.stop {
-                return summary(purpose: demand.purpose, stop: stop, tally: tally)
+        // Together, not in turn: the plan already holds no more items than the purpose has connections.
+        let (outcomes, letStragglersGo) = await withTaskGroup(
+            of: (index: Int, outcome: (stop: AcquisitionStopReason?, tally: Tally))?.self
+        ) { group in
+            for (index, item) in plan.work.enumerated() {
+                group.addTask { (index, await self.runWorkItem(item, plan: plan, in: database)) }
             }
+            var outcomes: [Int: (stop: AcquisitionStopReason?, tally: Tally)] = [:]
+            var isWaitingForStragglers = false
+            var letStragglersGo = false
+            for await result in group {
+                // The wait for the stragglers is over.
+                guard let result else {
+                    letStragglersGo = outcomes.count < plan.work.count
+                    group.cancelAll()
+                    continue
+                }
+                outcomes[result.index] = result.outcome
+                if outcomes.count == plan.work.count {
+                    group.cancelAll()
+                } else if result.outcome.tally.admittedBatches > 0, !isWaitingForStragglers {
+                    isWaitingForStragglers = true
+                    let patience = stragglerPatience
+                    group.addTask { try? await Task.sleep(for: patience); return nil }
+                }
+            }
+            return (outcomes.sorted { $0.key < $1.key }.map(\.value), letStragglersGo)
         }
-        return summary(purpose: demand.purpose, stop: .planCompleted, tally: tally)
+        var tally = Tally()
+        for outcome in outcomes {
+            tally.targets += 1
+            tally.merge(outcome.tally)
+        }
+        // A straggler that was let go is not the episode being cancelled.
+        let stops = outcomes.compactMap(\.stop).filter { $0 != .cancelled || !letStragglersGo || Task.isCancelled }
+        return summary(purpose: demand.purpose, stop: stops.first ?? .planCompleted, tally: tally)
     }
 
     private func runWorkItem(
@@ -698,6 +741,7 @@ public actor AcquisitionCoordinator {
         AcquisitionRunSummary(
             purpose: purpose,
             stop: stop,
+            targets: tally.targets,
             pulls: tally.pulls,
             admittedBatches: tally.admittedBatches,
             admittedObservations: tally.admittedObservations,

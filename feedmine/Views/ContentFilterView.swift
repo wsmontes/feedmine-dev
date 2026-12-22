@@ -16,7 +16,7 @@ struct ContentFilterView: View {
                     Toggle(isOn: $store.isEnabled) {
                         Label("Content Filters", systemImage: "eye.slash.fill")
                     }
-                    .tint(engine.accent)
+                    .tint(engine.ink)
 
                     if store.isEnabled && store.totalHiddenToday > 0 {
                         HStack {
@@ -31,7 +31,7 @@ struct ContentFilterView: View {
                                 store.resetDailyCounts()
                             }
                             .font(.caption)
-                            .foregroundStyle(engine.accent)
+                            .foregroundStyle(engine.ink)
                         }
                     }
                 } footer: {
@@ -62,7 +62,7 @@ struct ContentFilterView: View {
                         showAddCustom = true
                     } label: {
                         Label("Add Keywords…", systemImage: "plus.circle")
-                            .foregroundStyle(engine.accent)
+                            .foregroundStyle(engine.ink)
                     }
                 } header: {
                     Text("Custom Rules")
@@ -120,7 +120,7 @@ struct ContentFilterView: View {
             HStack(spacing: 12) {
                 Image(systemName: templateIcon(filter.templateKey))
                     .font(.body)
-                    .foregroundStyle(filter.isEnabled ? engine.accent : .secondary)
+                    .foregroundStyle(filter.isEnabled ? engine.ink : .secondary)
                     .frame(width: 24)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -141,11 +141,11 @@ struct ContentFilterView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(engine.accent.opacity(0.8), in: Capsule())
+                        .background(engine.fill, in: Capsule())
                 }
 
                 Image(systemName: filter.isEnabled ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(filter.isEnabled ? engine.accent : Color.secondary.opacity(0.3))
+                    .foregroundStyle(filter.isEnabled ? engine.ink : Color.secondary.opacity(0.3))
                     .font(.title3)
             }
         }
@@ -159,7 +159,7 @@ struct ContentFilterView: View {
     private func customRow(_ filter: ContentFilter) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "text.word.spacing")
-                .foregroundStyle(filter.isEnabled ? engine.accent : .secondary)
+                .foregroundStyle(filter.isEnabled ? engine.ink : .secondary)
                 .frame(width: 24)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -179,7 +179,7 @@ struct ContentFilterView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(engine.accent.opacity(0.8), in: Capsule())
+                    .background(engine.fill, in: Capsule())
             }
 
             Toggle("", isOn: Binding(
@@ -187,7 +187,7 @@ struct ContentFilterView: View {
                 set: { _ in store.toggle(filter.id) }
             ))
             .labelsHidden()
-            .tint(engine.accent)
+            .tint(engine.ink)
         }
     }
 

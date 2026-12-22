@@ -33,7 +33,8 @@ final class AcquisitionCoordinatorTests: AcquisitionTestCase {
     private func makeCoordinator(
         sources: [AcquisitionTargetID: any AcquisitionSource],
         budgets: AcquisitionBudgetTable = .baseline,
-        bound: FrontierBound = FrontierBound()
+        bound: FrontierBound = FrontierBound(),
+        stragglerPatience: Duration = .seconds(3)
     ) -> AcquisitionCoordinator {
         AcquisitionCoordinator(
             resolver: AcquisitionSourceResolver.mapping(sources),
@@ -41,8 +42,31 @@ final class AcquisitionCoordinatorTests: AcquisitionTestCase {
             targetStore: targetStore,
             engine: engine,
             clock: clock,
-            bound: bound
+            bound: bound,
+            stragglerPatience: stragglerPatience
         )
+    }
+
+    /// One site that does not answer must not hold the page the others already filled.
+    func testASilentSourceDoesNotHoldTheOnesThatAnswered() async throws {
+        try registerTarget("silent")
+        try registerTarget("quick")
+        let silent = try acquisitionTarget("silent")
+        let quick = try acquisitionTarget("quick")
+        let coordinator = makeCoordinator(
+            sources: [
+                silent.id: SilentSource(),
+                quick.id: FakeFiniteConnector(target: quick, script: .init(pages: [["rev-1"]])),
+            ],
+            stragglerPatience: .milliseconds(50)
+        )
+        let started = ContinuousClock.now
+        let summary = await coordinator.run(demand(deficit: 2), catalogue: [silent, quick], in: database)
+
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(3))
+        XCTAssertEqual(summary.admittedBatches, 1)
+        XCTAssertEqual(summary.targets, 2)
+        XCTAssertNotEqual(summary.stop, .cancelled, "the episode finished; only the straggler was let go")
     }
 
     // MARK: - Targets are work, not identity
@@ -340,7 +364,8 @@ final class AcquisitionCoordinatorTests: AcquisitionTestCase {
         let summary = await coordinator.run(demand(), catalogue: [target], in: database)
 
         XCTAssertEqual(summary.stop, .cancelled)
-        XCTAssertNil(await coordinator.degradationReason)
+        let degradation = await coordinator.degradationReason
+        XCTAssertNil(degradation)
         XCTAssertEqual(summary.admittedBatches, 0)
         XCTAssertEqual(try rowCount("origin_record"), 0)
     }
@@ -801,6 +826,14 @@ final class AcquisitionCoordinatorTests: AcquisitionTestCase {
         XCTAssertEqual(try rowCount("origin_revision"), 2)
         let pulls = await source.pullCount
         XCTAssertEqual(pulls, 3, "three demands, three checks: the feed was never frozen")
+    }
+}
+
+/// A server that accepts the connection and says nothing for a long while.
+private struct SilentSource: AcquisitionSource {
+    func pull(_ request: AcquisitionPull) async throws -> AcquisitionSourceEvent {
+        try await Task.sleep(for: .seconds(6))
+        return .upToDate
     }
 }
 

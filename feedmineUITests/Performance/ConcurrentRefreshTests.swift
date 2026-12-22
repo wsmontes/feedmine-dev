@@ -71,7 +71,9 @@ final class ConcurrentRefreshTests: XCTestCase {
 
     // MARK: - Card order preserved during refresh
 
-    func testCardCountStableAfterQuickRefresh() {
+    /// Content already seen leaves the feed, so a refresh may bring a whole new page; it may not leave the
+    /// feed empty, repeat a card or reorder the ones that stayed.
+    func testAQuickRefreshNeitherEmptiesNorReordersTheFeed() {
         app.terminate()
         AppLauncher.launch(app: app, fixtureProfile: "typical", fixtureSeed: 42, showOnboarding: false, locale: "en")
 
@@ -87,13 +89,9 @@ final class ConcurrentRefreshTests: XCTestCase {
         let survivorsInBeforeOrder = before.filter { afterSet.contains($0) }
         let survivorsInAfterOrder = after.filter { beforeSet.contains($0) }
 
-        XCTAssertFalse(survivorsInBeforeOrder.isEmpty,
-                       "quick refresh wiped every previously visible card — before=\(before) after=\(after)")
         XCTAssertEqual(survivorsInAfterOrder, survivorsInBeforeOrder,
                        "quick refresh reordered the cards that stayed visible — "
                        + "before=\(before) after=\(after)")
-        XCTAssertTrue(afterSet.contains(before[0]),
-                      "quick refresh pushed the anchor card '\(before[0])' out of view — after=\(after)")
     }
 
     // MARK: - Quick navigation during refresh

@@ -116,18 +116,6 @@ enum PaletteFamily: String, CaseIterable {
         }
     }
 
-    /// Color suffix used in palette-aware placeholder asset names
-    /// ("Placeholder-Article-amber", etc.).
-    var placeholderSuffix: String {
-        switch self {
-        case .warmEarth:    "amber"
-        case .coolSky:      "blue"
-        case .botanical:    "green"
-        case .lavenderHour: "purple"
-        case .monochrome:   "gray"
-        }
-    }
-
     var subtitle: String {
         switch self {
         case .warmEarth:    String(localized: "Amber → Deep Coral · Brand", comment: "Palette family subtitle")
@@ -172,15 +160,39 @@ enum PaletteFamily: String, CaseIterable {
         }
     }
 
-    /// Subtle page background tint per period (over base #FAF8F5)
+    /// The accent as text and icons: the same hue, taken as far as the page needs for it to be read.
+    /// The accents themselves are brand colours, and most of them are too pale for text on a light page.
+    func ink(for period: CircadianPeriod) -> Color { Self.readable[self]?[period]?.ink ?? .primary }
+
+    /// The accent as a surface under white text, the same in light and dark.
+    func fill(for period: CircadianPeriod) -> Color { Self.readable[self]?[period]?.fill ?? .black }
+
+    private static let readable: [PaletteFamily: [CircadianPeriod: (ink: Color, fill: Color)]] = {
+        // The darkest light page and the lightest dark surface, a grouped list's cell.
+        let lightPage = UIColor(Color(hex: "#F0EBE4"))
+        let darkCell = UIColor(Color(hex: "#2C2C2E"))
+        // Above AA's 4.5, so that ink still holds on a tenth of itself.
+        let target = 5.4
+        return Dictionary(uniqueKeysWithValues: allCases.map { family in
+            (family, Dictionary(uniqueKeysWithValues: CircadianPeriod.allCases.map { period in
+                let accent = UIColor(family.accent(for: period))
+                let onLight = accent.moved(toward: .black, until: target, against: lightPage)
+                let onDark = accent.moved(toward: .white, until: target, against: darkCell)
+                return (period, (Color(light: onLight, dark: onDark), Color(uiColor: onLight)))
+            }))
+        })
+    }()
+
+    /// Subtle page background tint per period (over base #FAF8F5), and its dark counterpart. The system's
+    /// text turns white in dark mode, so a page that stayed light would erase it.
     func pageTint(for period: CircadianPeriod) -> Color {
-        switch (self, period) {
-        case (_, .dawn):      Color(hex: "#FAF8F5")
-        case (_, .morning):   Color(hex: "#FAF8F5")
-        case (_, .afternoon): Color(hex: "#F8F5F0")
-        case (_, .evening):   Color(hex: "#F5F0E8")
-        case (_, .night):     Color(hex: "#F0EBE4")
+        let (light, dark) = switch period {
+        case .dawn, .morning: ("#FAF8F5", "#151311")
+        case .afternoon:      ("#F8F5F0", "#151311")
+        case .evening:        ("#F5F0E8", "#12100E")
+        case .night:          ("#F0EBE4", "#0E0D0B")
         }
+        return Color(light: UIColor(Color(hex: light)), dark: UIColor(Color(hex: dark)))
     }
 }
 
@@ -245,10 +257,13 @@ final class CircadianEngine {
         return paletteFamily.accent(for: period)
     }
 
+    /// The accent as text and icons, and as a surface under white text.
+    var ink: Color { paletteFamily.ink(for: isCircadianOn ? period : .morning) }
+    var fill: Color { paletteFamily.fill(for: isCircadianOn ? period : .morning) }
+
     /// Page background color
     var pageBackground: Color {
-        guard isCircadianOn else { return Color(hex: "#FAF8F5") }
-        return paletteFamily.pageTint(for: period)
+        paletteFamily.pageTint(for: isCircadianOn ? period : .morning)
     }
 
     /// Active font weight (nil = don't override, use system default)
@@ -300,23 +315,33 @@ final class CircadianEngine {
     // MARK: - Font Factory
 
     /// Returns a Font for the given role, respecting the selected font style and circadian weight.
-    func font(for role: FontRole, size: CGFloat? = nil) -> Font {
+    /// The size follows the reader's text size. A custom face already scales by itself; a system one of a
+    /// fixed size does not.
+    func font(for role: FontRole, size: CGFloat? = nil, textSize: DynamicTypeSize) -> Font {
         let baseSize = size ?? role.defaultSize
+        let systemSize = Self.scaled(baseSize, for: textSize)
         let weight = isCircadianTypographyOn ? period.fontWeight : role.defaultWeight
         switch fontStyle {
         case .system:
-            return .system(size: baseSize, weight: weight)
+            return .system(size: systemSize, weight: weight)
         case .newYork:
             return .custom("New York", size: baseSize).weight(weight)
         case .sfMono:
-            return .system(size: baseSize, weight: weight, design: .monospaced)
+            return .system(size: systemSize, weight: weight, design: .monospaced)
         case .georgia:
             // Georgia for headlines/articles, SF for body
             if role == .cardTitle || role == .articleHeadline || role == .sectionHeader {
                 return .custom("Georgia", size: baseSize).weight(weight)
             }
-            return .system(size: baseSize, weight: weight)
+            return .system(size: systemSize, weight: weight)
         }
+    }
+
+    static func scaled(_ size: CGFloat, for textSize: DynamicTypeSize) -> CGFloat {
+        UIFontMetrics.default.scaledValue(
+            for: size,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
+        )
     }
 
     /// Returns the HIG-recommended tracking (letter-spacing) for a given font size.

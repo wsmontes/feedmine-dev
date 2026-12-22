@@ -35,8 +35,12 @@ public struct SupplyPageRequest: Hashable, Sendable {
     /// source's supply. `nil` is the page this engine produced before the selection existed: every
     /// record the source selection admits.
     public let subjectSelection: SubjectSelection?
-    /// Exclusive keyset cursor over `selection_supply.origin_record_id`; `nil` starts at the beginning.
+    /// Exclusive keyset cursor over `selection_supply.origin_record_id`; `nil` starts at the beginning,
+    /// which is the newest admission when `newestFirst`.
     public let after: Int64?
+    /// Walks from the last admitted record down, so the sources fetched last are read first however much
+    /// the earlier ones left behind.
+    public let newestFirst: Bool
     /// How many supply rows this page may examine. The window is what bounds the cost *and* the result:
     /// the page returns every eligible candidate inside it, because a result cap would silently drop
     /// eligible rows and make a diverse pool impossible to assemble in the next step.
@@ -46,11 +50,13 @@ public struct SupplyPageRequest: Hashable, Sendable {
         sourceSelection: [SourceSelection],
         subjectSelection: SubjectSelection? = nil,
         after: Int64?,
+        newestFirst: Bool = false,
         windowRows: Int
     ) {
         self.sourceSelection = sourceSelection
         self.subjectSelection = subjectSelection
         self.after = after
+        self.newestFirst = newestFirst
         self.windowRows = windowRows
     }
 }
@@ -101,14 +107,14 @@ public struct SelectionSupplyRepository: Sendable {
         guard request.windowRows > 0 else { throw SelectionSupplyError.nonPositiveWindow(request.windowRows) }
 
         let started = ProcessInfo.processInfo.systemUptime
-        let after = request.after ?? 0
+        let after = request.after ?? (request.newestFirst ? .max : 0)
         let sql = Self.eligibilitySQL(for: request)
         let page = try database.read { database in
             // The window is fixed first: it is what bounds the page's cost.
             let windowIDs = try Int64.fetchAll(database, sql: """
                 SELECT origin_record_id FROM selection_supply
-                WHERE origin_record_id > ?
-                ORDER BY origin_record_id
+                WHERE origin_record_id \(request.newestFirst ? "<" : ">") ?
+                ORDER BY origin_record_id \(request.newestFirst ? "DESC" : "ASC")
                 LIMIT ?
                 """, arguments: [after, request.windowRows])
             guard let windowEnd = windowIDs.last else {
@@ -127,7 +133,10 @@ public struct SelectionSupplyRepository: Sendable {
                 )
             }
 
-            let arguments = Self.arguments(for: request, after: after, windowEnd: windowEnd)
+            // The query reads the keys above its first bound up to its second one.
+            let arguments = request.newestFirst
+                ? Self.arguments(for: request, after: windowEnd - 1, windowEnd: windowIDs[0])
+                : Self.arguments(for: request, after: after, windowEnd: windowEnd)
             let plan = try Self.queryPlan(database, sql: sql, arguments: arguments)
             let rows = try Row.fetchAll(database, sql: sql, arguments: arguments)
 
@@ -165,6 +174,7 @@ public struct SelectionSupplyRepository: Sendable {
                         sourceKey: sourceKey,
                         providerKey: providers[record.revisionID],
                         mediaRoles: mediaRoles[record.revisionID] ?? [],
+                        headline: record.row["headline"],
                         filterText: Self.filterText(
                             headline: record.row["headline"],
                             summary: record.row["summary"]

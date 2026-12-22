@@ -122,7 +122,7 @@ struct ExportView: View {
                                 Spacer()
                                 if selectedFormat == format {
                                     Image(systemName: "checkmark")
-                                        .foregroundStyle(engine.accent)
+                                        .foregroundStyle(engine.ink)
                                 }
                             }
                         }
@@ -145,21 +145,21 @@ struct ExportView: View {
                         shareExport()
                     } label: {
                         Label("Share", systemImage: "square.and.arrow.up")
-                            .foregroundStyle(engine.accent)
+                            .foregroundStyle(engine.ink)
                     }
 
                     Button {
                         saveToFiles()
                     } label: {
                         Label("Save to Files", systemImage: "folder.badge.plus")
-                            .foregroundStyle(engine.accent)
+                            .foregroundStyle(engine.ink)
                     }
 
                     Button {
                         copyToClipboard()
                     } label: {
                         Label("Copy to Clipboard", systemImage: "doc.on.doc")
-                            .foregroundStyle(engine.accent)
+                            .foregroundStyle(engine.ink)
                     }
                 }
                 .disabled(selectedScope == .bookmarks && isLoadingBookmarks)

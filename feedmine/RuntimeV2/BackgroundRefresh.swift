@@ -36,14 +36,16 @@ final class SystemBackgroundTaskScheduler: BackgroundTaskRegistering {
         identifier: String,
         launchHandler: @escaping (any BackgroundTaskHandle) -> Void
     ) -> Bool {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+        // On the main queue: this closure belongs to the main actor, and on the queue iOS picks by itself the
+        // isolation check ends the app on every delivery.
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
             // A processing task must never be run as an app refresh: complete it rather than hand it a
             // handler whose contract it does not satisfy.
             guard let refresh = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
                 return
             }
-            Task { @MainActor in launchHandler(refresh) }
+            launchHandler(refresh)
         }
     }
 
@@ -201,6 +203,39 @@ enum BackgroundRefreshOutcome: Equatable, Sendable {
 @MainActor
 protocol BackgroundRefreshOwning: AnyObject {
     func runBackgroundRefresh(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport
+}
+
+/// One bounded background demand, served by the launch's Runtime V2 acquisition owner.
+///
+/// The demand's *shape* is the scheduler's (`BackgroundRefreshDemand`), and the owner answers in the same
+/// terms the legacy pipeline does, so the two are comparable and the switch between them is invisible.
+@MainActor
+protocol RuntimeBackgroundRefreshing: AnyObject {
+    func runBackgroundMaintenance(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport
+}
+
+/// The launch's Runtime V2 acquisition owner, when this process has one.
+///
+/// The background task must express its demand to the same acquisition architecture the foreground uses
+/// (contract I-9, P1.1). A `v2Full` launch composes that owner in the scene, which can happen *after* the
+/// background task has been delivered — the ordering `FeedLoaderProvider` exists for — so the scheduler
+/// asks a provider: it gets the live owner, or nothing, and then the legacy path answers. Under `v2Full`
+/// that fallback is refused by `LegacyAcquisitionGate` anyway, which is exactly the state this closes.
+@MainActor
+enum RuntimeAcquisitionProvider {
+    private(set) static var owner: (any RuntimeBackgroundRefreshing)?
+
+    /// Adopts the owner one launch composed.
+    static func adopt(_ owner: any RuntimeBackgroundRefreshing) {
+        self.owner = owner
+    }
+
+    /// Clears the owner only when it is this one: a test host runs the app's launch and its own at the
+    /// same time, and the second must not clear the first's registration.
+    static func resign(_ owner: any RuntimeBackgroundRefreshing) {
+        guard let current = self.owner, current === owner else { return }
+        self.owner = nil
+    }
 }
 
 /// The device conditions the budget is derived from, read in one place.

@@ -1,5 +1,6 @@
-import SwiftUI
+import BackgroundTasks
 import FeedRuntime
+import SwiftUI
 
 @MainActor
 final class SmartFeedBackgroundScheduler {
@@ -158,6 +159,35 @@ final class SmartFeedBackgroundScheduler {
         }
     }
 
+    #if DEBUG
+    /// `-runBackgroundRefresh` runs one refresh in the foreground, a while after launch, because the
+    /// simulator never delivers the scheduled task. The demand and its path are the real ones.
+    func runForHealthReportIfAsked() async {
+        guard ProcessInfo.processInfo.arguments.contains("-runBackgroundRefresh") else { return }
+        try? await Task.sleep(for: .seconds(15))
+        lastOutcome = await performDemand()
+    }
+
+    /// `-deliverBackgroundTask` asks iOS for the scheduled task once the app is in the background, on a
+    /// device: the system launches the handler itself, as it would hours later.
+    func askForDeliveryIfAsked() async {
+        guard ProcessInfo.processInfo.arguments.contains("-deliverBackgroundTask") else { return }
+        for await _ in NotificationCenter.default.notifications(named: UIApplication.didEnterBackgroundNotification) {
+            // Held awake until iOS has the request; the delivery itself then runs on the task's own time.
+            let hold = UIApplication.shared.beginBackgroundTask()
+            defer { UIApplication.shared.endBackgroundTask(hold) }
+            try? await Task.sleep(for: .seconds(1))
+            let pending = await BGTaskScheduler.shared.pendingTaskRequests().map(\.identifier)
+            Log.feed.info("asking iOS to deliver the task pending=\(pending.joined(separator: ","), privacy: .public)")
+            _ = BGTaskScheduler.shared.perform(
+                NSSelectorFromString("_simulateLaunchForTaskWithIdentifier:"), with: Self.taskIdentifier
+            )
+            try? await Task.sleep(for: .seconds(5))
+            return
+        }
+    }
+    #endif
+
     /// The bounded demand one background refresh creates, through the common pipeline.
     private func performDemand() async -> BackgroundRefreshOutcome {
         let demand = BackgroundRefreshBudget.demand(for: conditions())
@@ -175,6 +205,7 @@ final class SmartFeedBackgroundScheduler {
             return .failed(reason: "no shared acquisition owner is available")
         }
         let report = await owner.runBackgroundRefresh(demand)
+        FeedHealth.shared.backgroundFinished(committed: report.committed, failed: report.failed)
         return Self.outcome(for: report)
     }
 

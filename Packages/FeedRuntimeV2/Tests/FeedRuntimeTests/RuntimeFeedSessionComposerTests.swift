@@ -1,0 +1,757 @@
+import XCTest
+import FeedDomain
+import FeedRuntime
+import FeedStorage
+
+/// The composition path end to end on a real database: plan → select → sequence → media → publish →
+/// read back, and the replenishment that keeps a feed going when the edition the reader is already on
+/// runs out of published cards (contract I-1/I-2).
+///
+/// The supply is admitted through the real Admission path (`SelectionTestCase`) and the publication goes
+/// through the real repository, so what these tests assert is what the shipping path does — not a spy's
+/// opinion of it.
+final class RuntimeFeedSessionComposerTests: SelectionTestCase {
+    /// The plan a composer reads, replaceable between compositions.
+    ///
+    /// It is the same shape the app's live session reads its plan through (`V2FullRuntime`'s box): the
+    /// composer takes its plan source once, so a replaceable box is what makes an editorial change reach a
+    /// running composition (contract P0.4).
+    final class ComposerPlanBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var plan: FeedCompositionPlan?
+
+        init(_ plan: FeedCompositionPlan) {
+            self.plan = plan
+        }
+
+        func store(_ plan: FeedCompositionPlan) {
+            lock.lock()
+            defer { lock.unlock() }
+            self.plan = plan
+        }
+
+        func current() -> FeedCompositionPlan? {
+            lock.lock()
+            defer { lock.unlock() }
+            return plan
+        }
+    }
+
+    private var repository: PublicationRepository { PublicationRepository(database: database) }
+
+    private func makeComposer(
+        context: ContextKey,
+        plan: ResolvedFeedPlan,
+        projections: PlanProjections
+    ) -> RuntimeFeedSessionComposer {
+        makeComposer(
+            context: context,
+            box: ComposerPlanBox(FeedCompositionPlan(
+                plan: plan,
+                projections: projections,
+                seed: Data("composition-seed-0000000000000000".utf8)
+            )),
+            projections: projections
+        )
+    }
+
+    /// A composer whose plan can be replaced between compositions, the way the app's live session reads
+    /// its plan through a box (contract P0.4).
+    private func makeComposer(
+        context: ContextKey,
+        box: ComposerPlanBox,
+        projections: PlanProjections
+    ) -> RuntimeFeedSessionComposer {
+        RuntimeFeedSessionComposer(
+            database: database,
+            repository: repository,
+            plans: FeedPlanSource { $0 == context ? box.current() : nil },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock)
+        )
+    }
+
+    private func compositionPlan(
+        _ plan: ResolvedFeedPlan,
+        projections: PlanProjections
+    ) -> FeedCompositionPlan {
+        FeedCompositionPlan(
+            plan: plan,
+            projections: projections,
+            seed: Data("composition-seed-0000000000000000".utf8)
+        )
+    }
+
+    /// The admitted items a set of published cards froze, by object key. The frozen payload names the
+    /// canonical record, never a URL or a protocol key (ADR-002 D3), so the mapping back to the
+    /// fixture's own names is the durable record id.
+    private func objectKeys(
+        of cards: [PublishedCardRecord],
+        admitted admittedCount: Int = RuntimeFeedSessionComposerTests.fixtureObjectCount
+    ) throws -> Set<String> {
+        var byRecord: [OriginRecordID: String] = [:]
+        for index in 0..<admittedCount {
+            let objectKey = "\(fixtureObjectPrefix)-\(index)"
+            byRecord[try OriginRecordID(recordID(objectKey))] = objectKey
+        }
+        return Set(try cards.map { card in
+            try XCTUnwrap(byRecord[card.payload.origin.originRecordID], "unknown record")
+        })
+    }
+
+    private static let fixtureObjectCount = 60
+    private let fixtureObjectPrefix = "item"
+
+    private func plan(_ key: EditorialSourceKey, region: String = "", applySeen: Bool = false) throws -> FeedPlan {
+        try makePlan(
+            sourceSelection: [SourceSelection(sourceKey: key, enabled: true)],
+            budget: try makeBudget(cardLimit: 10, poolLimit: 20, providerQuota: 20),
+            applySeen: applySeen,
+            region: region
+        )
+    }
+
+    /// A replenishment is more of the feed the reader is already on: it appends a segment to the same
+    /// edition, its ordinals continue, and it publishes the part of the canonical pool the last
+    /// composition did not use — never the same page again, and never a false end while eligible supply
+    /// remains (contract I-1).
+    func testAReplenishmentAppendsTheUnpublishedPartOfThePool() async throws {
+        let source = try insertSource("catalog:replenish")
+        let key = try sourceKey("catalog:replenish")
+        try admitItems(Self.fixtureObjectCount, prefix: fixtureObjectPrefix, source: source)
+
+        let projections = projections(catalogKeys: [key])
+        let resolved = try resolver.resolve(try plan(key), projections: projections)
+        let composer = makeComposer(
+            context: resolved.context,
+            plan: resolved,
+            projections: projections
+        )
+
+        let first = try await composer.compose(context: resolved.context, reason: .cold, at: clockDate)
+        XCTAssertEqual(first.cards.count, 10, "the first composition publishes the plan's card limit")
+        let editionID = first.edition.editionID
+        let firstKeys = try objectKeys(of: first.cards)
+        XCTAssertEqual(firstKeys.count, 10)
+
+        // No new admission between the two: the pool the reader's edition was composed from still holds
+        // sixty admitted items, so the replenishment has to publish the part of it the first page did
+        // not use.
+        let second = try await composer.compose(
+            context: resolved.context,
+            reason: .replenishment,
+            at: clockDate
+        )
+
+        XCTAssertEqual(
+            second.edition.editionID,
+            editionID,
+            "a replenishment appends to the edition the reader is on instead of replacing it"
+        )
+        XCTAssertEqual(try repository.segments(in: editionID).count, 2, "one appended segment")
+        XCTAssertEqual(
+            second.cards.map(\.payload.absoluteOrdinal),
+            Array(10..<20),
+            "the appended cards continue the edition's own ordinal space"
+        )
+        XCTAssertEqual(try repository.cards(in: editionID).count, 20)
+        XCTAssertEqual(
+            try repository.edition(editionID)?.tail.absoluteOrdinal,
+            19,
+            "the edition's published tail moved to the last appended card"
+        )
+
+        let secondKeys = try objectKeys(of: second.cards)
+        XCTAssertEqual(secondKeys.count, 10)
+        XCTAssertTrue(
+            secondKeys.isDisjoint(with: firstKeys),
+            "a replenishment publishes what the edition has not published, not the same page again"
+        )
+
+        // The first segment is immutable: appending a segment changed no card it already held.
+        let all = try repository.cards(in: editionID)
+        XCTAssertEqual(Set(all.prefix(10).map(\.payload.cardID)), Set(first.cards.map(\.payload.cardID)))
+        XCTAssertEqual(all.prefix(10).map(\.payloadDigest), first.cards.map(\.payloadDigest))
+    }
+
+    /// A replenishment with no new supply publishes nothing and keeps the edition: the honest end of
+    /// the attempts at that checkpoint, not a silently repeated page and not a second edition.
+    func testAReplenishmentWithoutNewSupplyPublishesNothing() async throws {
+        let source = try insertSource("catalog:exhausted")
+        let key = try sourceKey("catalog:exhausted")
+        try admitItems(10, prefix: "only", source: source)
+
+        let projections = projections(catalogKeys: [key])
+        let resolved = try resolver.resolve(try plan(key), projections: projections)
+        let composer = makeComposer(
+            context: resolved.context,
+            plan: resolved,
+            projections: projections
+        )
+
+        let first = try await composer.compose(context: resolved.context, reason: .cold, at: clockDate)
+        XCTAssertEqual(first.cards.count, 10, "the whole supply is published in one segment")
+
+        let supply = try SelectionSupplyRepository().supplyGeneration(in: database)
+        _ = supply
+
+        let second = try await composer.compose(
+            context: resolved.context,
+            reason: .replenishment,
+            at: clockDate
+        )
+        XCTAssertEqual(second.edition.editionID, first.edition.editionID, "the edition stays visible")
+        XCTAssertTrue(second.cards.isEmpty, "nothing new was appended")
+        XCTAssertEqual(try repository.segments(in: first.edition.editionID).count, 1)
+        XCTAssertEqual(try repository.cards(in: first.edition.editionID).count, 10)
+    }
+
+    /// An editorial revision is a different view of the same supply, not more of the same one.
+    ///
+    /// A composition under a new revision publishes what the revision the reader left had already
+    /// published — otherwise a filter change would come back empty and look like it did nothing — and
+    /// the edition it replaced stays in the log. Returning to the first revision composes under it again,
+    /// from local supply, without any new admission (contract I-7, P0.4; gate G-4).
+    func testASuccessorUnderANewRevisionPublishesTheOtherViewOfTheSameSupply() async throws {
+        let source = try insertSource("catalog:views")
+        let key = try sourceKey("catalog:views")
+        try admitItems(20, prefix: fixtureObjectPrefix, source: source)
+
+        let projections = projections(catalogKeys: [key])
+        let resolvedA = try resolver.resolve(try plan(key), projections: projections)
+        let resolvedB = try resolver.resolve(try plan(key, region: "br"), projections: projections)
+        XCTAssertEqual(resolvedB.context, resolvedA.context, "a filter is an input of one context")
+        XCTAssertNotEqual(
+            resolvedB.editorialRevision,
+            resolvedA.editorialRevision,
+            "and it is an editorial input, so the revision moves"
+        )
+
+        let box = ComposerPlanBox(compositionPlan(resolvedA, projections: projections))
+        let composer = makeComposer(
+            context: resolvedA.context,
+            box: box,
+            projections: projections
+        )
+
+        let first = try await composer.compose(context: resolvedA.context, reason: .cold, at: clockDate)
+        XCTAssertEqual(first.cards.count, 10, "the first view publishes its page")
+        let firstKeys = try objectKeys(of: first.cards, admitted: 20)
+
+        // The reader changes the region. The plan the session composes under is replaced, exactly as the
+        // app's live session replaces it, and the composition is asked for the same way.
+        box.store(compositionPlan(resolvedB, projections: projections))
+        let second = try await composer.compose(context: resolvedB.context, reason: .refresh, at: clockDate)
+
+        XCTAssertNotEqual(second.edition.editionID, first.edition.editionID, "a new revision is a new edition")
+        XCTAssertEqual(second.edition.editorialRevision, resolvedB.editorialRevision)
+        XCTAssertEqual(second.edition.successorOfEditionID, first.edition.editionID)
+        XCTAssertEqual(
+            try objectKeys(of: second.cards, admitted: 20),
+            firstKeys,
+            "the new view publishes the supply the old view showed, because the old view's page is not this view's repetition"
+        )
+
+        // Returning to the first view composes under its revision again, from the same local supply: the
+        // cards it published are a repetition *there*, so the next page of that view is what it publishes.
+        box.store(compositionPlan(resolvedA, projections: projections))
+        let third = try await composer.compose(context: resolvedA.context, reason: .refresh, at: clockDate)
+
+        XCTAssertEqual(third.edition.editorialRevision, resolvedA.editorialRevision)
+        XCTAssertEqual(third.edition.successorOfEditionID, second.edition.editionID)
+        XCTAssertEqual(third.cards.count, 10, "the return publishes the next page of the view it returned to")
+        XCTAssertTrue(
+            try objectKeys(of: third.cards, admitted: 20).isDisjoint(with: firstKeys),
+            "and not the page that view had already shown"
+        )
+        XCTAssertEqual(
+            try repository.edition(first.edition.editionID)?.state,
+            .superseded,
+            "the edition the reader left is retained, not erased"
+        )
+        XCTAssertEqual(try repository.activeEditions().count, 1, "one visible edition per context")
+    }
+
+    /// The owner's refill is the session's own composition path: it appends a segment to the edition the
+    /// reader is on and reports the ordinals the edition gained, so the owner's checkpoint, attempts and
+    /// exhaustion states come from what actually happened rather than from a promise (contract §6's "one
+    /// owner per responsibility": the runway decides, the session composes).
+    func testARefillAskedByTheSupplyOwnerComposesThroughTheSessionAndReportsProgress() async throws {
+        let source = try insertSource("catalog:runway")
+        let key = try sourceKey("catalog:runway")
+        try admitItems(40, prefix: fixtureObjectPrefix, source: source)
+
+        let projections = projections(catalogKeys: [key])
+        let resolved = try resolver.resolve(try plan(key), projections: projections)
+        let composer = makeComposer(
+            context: resolved.context,
+            plan: resolved,
+            projections: projections
+        )
+        let pressure = SpySupplyPressure()
+        let session = FeedSession(
+            state: FeedSessionState(
+                stamp: SessionStamp(1),
+                context: resolved.context,
+                historyScope: .main,
+                historyPolicy: resolved.plan.historyPolicy,
+                renderEnvironment: try SessionFixture.renderEnvironment()
+            ),
+            repository: repository,
+            checkpoints: SessionCheckpointStore(database: database),
+            facts: ExposureFactStore(database: database),
+            composer: composer,
+            userActions: SpyUserActions(),
+            clock: TestMonotonicClock(),
+            editorialClock: clock,
+            supplyPressure: pressure.port
+        )
+
+        _ = await session.start()
+        await session.drainPendingWork()
+        let started = try XCTUnwrap(try repository.activeEdition(for: resolved.context))
+        XCTAssertEqual(started.tail.absoluteOrdinal, 9, "the first page is ten cards")
+        XCTAssertEqual(
+            pressure.activations.last?.nextOrdinal,
+            10,
+            "the owner's checkpoint is the first ordinal the edition has not published"
+        )
+
+        let outcome = await session.refill(RunwayRefillRequest(
+            editionID: started.editionID,
+            context: resolved.context,
+            fromOrdinal: 10,
+            purpose: .readerDemand,
+            itemLimit: 24,
+            byteLimit: 2 * 1024 * 1024,
+            deadline: clockDate.addingTimeInterval(10)
+        ))
+
+        XCTAssertEqual(outcome.stop, .delivered)
+        XCTAssertEqual(outcome.producedItems, 10, "the ordinals the edition gained")
+        XCTAssertEqual(outcome.consumedSequenceable, 10)
+        XCTAssertEqual(outcome.nextOrdinal, 20, "where the next refill continues")
+        XCTAssertGreaterThan(outcome.producedBytes, 0, "the window carries the estimate of what arrived")
+
+        let refilled = try XCTUnwrap(try repository.activeEdition(for: resolved.context))
+        XCTAssertEqual(refilled.editionID, started.editionID, "an append, not a new edition")
+        XCTAssertEqual(refilled.tail.absoluteOrdinal, 19)
+        XCTAssertEqual(try repository.segments(in: started.editionID).count, 2)
+        await session.teardown()
+    }
+
+    /// The contract's own gate at the runtime boundary (G-1): a continuous scroll crosses more than one
+    /// supply episode —
+    ///
+    /// ```text
+    /// published tail exhausted → new supply episode → new publication → the reader continues
+    /// ```
+    ///
+    /// — instead of reaching a false end while eligible supply remains. Everything below the screen is
+    /// the production composition: the real session, the real composer, the real repository, real
+    /// admitted supply.
+    func testAContinuousScrollCrossesSupplyEpisodesWithoutAFalseEnd() async throws {
+        let source = try insertSource("catalog:episodes")
+        let key = try sourceKey("catalog:episodes")
+        try admitItems(40, prefix: fixtureObjectPrefix, source: source)
+
+        let projections = projections(catalogKeys: [key])
+        let resolved = try resolver.resolve(try plan(key), projections: projections)
+        let composer = makeComposer(
+            context: resolved.context,
+            plan: resolved,
+            projections: projections
+        )
+        let session = FeedSession(
+            state: FeedSessionState(
+                stamp: SessionStamp(1),
+                context: resolved.context,
+                historyScope: .main,
+                historyPolicy: resolved.plan.historyPolicy,
+                renderEnvironment: try SessionFixture.renderEnvironment(),
+                windowConfiguration: try FeedWindowConfiguration(
+                    maximumReferences: 12,
+                    decodedByteBudget: 1_000_000,
+                    margin: 2
+                )
+            ),
+            repository: repository,
+            checkpoints: SessionCheckpointStore(database: database),
+            facts: ExposureFactStore(database: database),
+            composer: composer,
+            userActions: SpyUserActions(),
+            clock: TestMonotonicClock(),
+            editorialClock: clock,
+            pageSize: 4
+        )
+
+        _ = await session.start()
+        let started = await session.currentState()
+        let editionID = try XCTUnwrap(started.visibleEdition)
+        XCTAssertGreaterThan(started.window.referenceCount, 0, "the first composition paints")
+
+        // The reader keeps scrolling towards the tail. Each pass is one viewport observation, which is
+        // all the screen ever sends.
+        for _ in 0..<40 {
+            let tail = await session.currentState().window.tailOrdinal ?? -1
+            await session.send(.viewportChanged(
+                firstVisibleOrdinal: tail - 1,
+                lastVisibleOrdinal: tail,
+                anchor: nil
+            ))
+            await session.drainPendingWork()
+        }
+
+        let statistics = await session.currentStatistics()
+        let state = await session.currentState()
+        XCTAssertGreaterThanOrEqual(
+            statistics.supplyRefillsPublished,
+            2,
+            "the scroll crossed more than one supply episode"
+        )
+        XCTAssertGreaterThanOrEqual(
+            try repository.segments(in: editionID).count,
+            3,
+            "each episode appended its own segment to the edition the reader is on"
+        )
+        XCTAssertGreaterThan(
+            try repository.cards(in: editionID).count,
+            20,
+            "more than the first two pages are published"
+        )
+        XCTAssertEqual(state.visibleEdition, editionID, "the reader's edition was never swapped")
+        XCTAssertGreaterThan(
+            state.window.referenceCount,
+            0,
+            "the reader never reached a blank end while supply remained"
+        )
+
+        // The continuation is complete, not merely non-empty: every admitted item is reachable across
+        // the episodes, in the editorial order, with none skipped by the pool's bound.
+        let published = try repository.cards(in: editionID)
+        XCTAssertEqual(
+            try objectKeys(of: published, admitted: 40),
+            Set((0..<40).map { "\(fixtureObjectPrefix)-\($0)" }),
+            "the whole eligible supply is published across the episodes"
+        )
+        await session.teardown()
+    }
+
+    // MARK: - Variety: what was seen stays seen, and sources take turns
+
+    /// The reader scrolled this far. Only the last card reports, as when a fast scroll outruns the rest.
+    private func scroll(to card: PublishedCardRecord) throws {
+        _ = try ExposureFactStore(database: database).append([
+            ExposureFact(
+                type: .viewportEntered,
+                editionID: card.payload.editionID,
+                cardID: card.payload.cardID,
+                scope: .main,
+                bootSessionID: "boot",
+                observedAtMs: 1_000,
+                policyVersion: ExposurePolicy.baseline.version
+            ),
+        ], policy: .baseline)
+    }
+
+    private func records(_ cards: [PublishedCardRecord]) -> [OriginRecordID] {
+        cards.map(\.payload.origin.originRecordID)
+    }
+
+    func testWhatScrolledPastNeverReturnsUnderAnotherFilterOrLaunch() async throws {
+        let source = try insertSource("catalog:seen")
+        let key = try sourceKey("catalog:seen")
+        try admitItems(30, prefix: fixtureObjectPrefix, source: source)
+        let projections = projections(catalogKeys: [key])
+        let resolved = try resolver.resolve(try plan(key), projections: projections)
+        let first = try await makeComposer(context: resolved.context, plan: resolved, projections: projections)
+            .compose(context: resolved.context, reason: .cold, at: clockDate)
+        try scroll(to: first.cards[5])
+
+        // A new composer is a new launch, and another region is another filter.
+        let other = try resolver.resolve(try plan(key, region: "countries/brazil", applySeen: true), projections: projections)
+        let second = try await makeComposer(context: other.context, plan: other, projections: projections)
+            .compose(context: other.context, reason: .refresh, at: clockDate)
+
+        XCTAssertFalse(second.cards.isEmpty)
+        let published = Set(records(second.cards))
+        XCTAssertTrue(published.isDisjoint(with: records(Array(first.cards[...5]))), "it scrolled past: it was seen")
+        XCTAssertFalse(
+            published.isDisjoint(with: records(Array(first.cards[6...]))),
+            "a card that was only prepared was never seen"
+        )
+    }
+
+    func testALongScrollNeverRepeatsACardAfterItLeavesTheRepetitionWindow() async throws {
+        let source = try insertSource("catalog:long")
+        let key = try sourceKey("catalog:long")
+        try admitItems(90, prefix: fixtureObjectPrefix, source: source)
+        let projections = projections(catalogKeys: [key])
+        let resolved = try resolver.resolve(try plan(key), projections: projections)
+        let composer = makeComposer(context: resolved.context, plan: resolved, projections: projections)
+        var all = records(try await composer
+            .compose(context: resolved.context, reason: .cold, at: clockDate).cards)
+        for round in 0..<10 {
+            // Every refill brings something, which is what sends the walk back over the whole supply.
+            try admitItems(1, prefix: "new\(round)", source: source)
+            all += records(try await composer
+                .compose(context: resolved.context, reason: .replenishment, at: clockDate).cards)
+        }
+        XCTAssertEqual(all.count, Set(all).count)
+        XCTAssertEqual(all.count, 100)
+    }
+
+    /// A catalogue with sources still to ask, as the shipping one has.
+    private struct OpenCatalogue: FeedCompositionAcquiring {
+        func acquire(
+            for plan: ResolvedFeedPlan, reason: FeedSessionCompositionReason, at: Date
+        ) async -> AcquisitionRunSummary? {
+            var summary = AcquisitionRunSummary(purpose: .bootstrap, stop: .planCompleted)
+            summary.catalogueRemains = true
+            return summary
+        }
+    }
+
+    func testSourcesAndKindsTakeTurnsAndAShownSourceGoesToTheEndOfTheQueue() async throws {
+        var keys: [EditorialSourceKey] = []
+        var sources: [SourceID] = []
+        for index in 0..<8 {
+            let name = "catalog:turn\(index)"
+            sources.append(try insertSource(name))
+            keys.append(try sourceKey(name))
+        }
+        func admit(_ range: Range<Int>) throws {
+            for index in range {
+                try admitItems(
+                    6, prefix: "s\(index)", source: sources[index], mediaRoles: index < 2 ? [.audio] : []
+                )
+            }
+        }
+        try admit(0..<4)
+        let projections = projections(catalogKeys: keys)
+        let resolved = try resolver.resolve(try makePlan(
+            sourceSelection: keys.map { SourceSelection(sourceKey: $0, enabled: true) },
+            budget: try makeBudget(cardLimit: 24, poolLimit: 96, providerQuota: 8),
+            applySeen: false
+        ), projections: projections)
+        let composition = compositionPlan(resolved, projections: projections)
+        let composer = RuntimeFeedSessionComposer(
+            database: database,
+            repository: repository,
+            plans: FeedPlanSource { _ in composition },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock),
+            acquisition: OpenCatalogue()
+        )
+
+        let first = try await composer.compose(context: resolved.context, reason: .cold, at: clockDate).cards
+        let turns = first.map(\.payload.origin.sourceID)
+        XCTAssertEqual(Set(turns.prefix(4)).count, 4, "every source speaks before one speaks twice")
+        XCTAssertEqual(first.count, 4, "one card each: the next ones come from the next sources")
+        for (left, right) in zip(turns, turns.dropFirst()) { XCTAssertNotEqual(left, right) }
+        let audio = Set(sources[..<2])
+        XCTAssertEqual(
+            turns.prefix(4).map { audio.contains($0!) }.reduce(into: [Bool]()) { if $0.last != $1 { $0.append($1) } }.count,
+            4, "audio and text alternate"
+        )
+
+        try admit(4..<8)
+        let second = try await composer
+            .compose(context: resolved.context, reason: .replenishment, at: clockDate).cards
+        XCTAssertEqual(
+            Set(second.prefix(4).map(\.payload.origin.sourceID)), Set(sources[4...]),
+            "the sources already shown wait behind the ones that were not"
+        )
+    }
+
+    /// A shown source waits for the new ones, however much it still has to say. Only when nobody new came do
+    /// the ones that waited longest return, and only a few of them.
+    func testAShownSourceDoesNotReturnWhileNewOnesArrive() async throws {
+        let names = (0..<11).map { "catalog:wait\($0)" }
+        let sources = try names.map { try insertSource($0) }
+        let keys = try names.map { try sourceKey($0) }
+        for index in 0..<10 { try admitItems(6, prefix: "w\(index)", source: sources[index]) }
+        let projections = projections(catalogKeys: keys)
+        let resolved = try resolver.resolve(try makePlan(
+            sourceSelection: keys.map { SourceSelection(sourceKey: $0, enabled: true) },
+            budget: try makeBudget(cardLimit: 24, poolLimit: 96, providerQuota: 8),
+            applySeen: false
+        ), projections: projections)
+        let composition = compositionPlan(resolved, projections: projections)
+        let composer = RuntimeFeedSessionComposer(
+            database: database,
+            repository: repository,
+            plans: FeedPlanSource { _ in composition },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock),
+            acquisition: OpenCatalogue()
+        )
+        func compose(_ reason: FeedSessionCompositionReason) async throws -> [SourceID?] {
+            try await composer.compose(context: resolved.context, reason: reason, at: clockDate)
+                .cards.map(\.payload.origin.sourceID)
+        }
+
+        let first = try await compose(.cold)
+        XCTAssertEqual(Set(first).count, 10)
+        XCTAssertEqual(first.count, 10)
+        try admitItems(6, prefix: "w10", source: sources[10])
+        let second = try await compose(.replenishment)
+        XCTAssertEqual(second, [sources[10]], "the ten already shown go on waiting")
+        let third = try await compose(.replenishment)
+        XCTAssertEqual(third, Array(first.prefix(4)), "the longest waiting, and not all of them")
+    }
+
+    /// Counts what the network was asked, over a catalogue with sources still to ask.
+    private actor CountingCatalogue: FeedCompositionAcquiring {
+        private(set) var asked: [FeedSessionCompositionReason] = []
+        func acquire(
+            for plan: ResolvedFeedPlan, reason: FeedSessionCompositionReason, at: Date
+        ) async -> AcquisitionRunSummary? {
+            asked.append(reason)
+            return await OpenCatalogue().acquire(for: plan, reason: reason, at: at)
+        }
+    }
+
+    /// Other filters are answered from what is already here when that fills a screen (contract I-4), and only
+    /// with sources the reader is not coming from: with too few of those, the network is asked first.
+    func testAnotherFilterIsAnsweredFromLocalSupplyWhenItsSourcesHaveRested() async throws {
+        let names = (0..<12).map { "catalog:local\($0)" }
+        let sources = try names.map { try insertSource($0) }
+        let keys = try names.map { try sourceKey($0) }
+        for index in 0..<4 { try admitItems(3, prefix: "l\(index)", source: sources[index]) }
+        let projections = projections(catalogKeys: keys)
+        func view(_ region: String) throws -> FeedCompositionPlan {
+            compositionPlan(try resolver.resolve(try makePlan(
+                sourceSelection: keys.map { SourceSelection(sourceKey: $0, enabled: true) },
+                budget: try makeBudget(cardLimit: 24, poolLimit: 96, providerQuota: 8),
+                applySeen: false,
+                region: region
+            ), projections: projections), projections: projections)
+        }
+        let box = ComposerPlanBox(try view(""))
+        let catalogue = CountingCatalogue()
+        let composer = RuntimeFeedSessionComposer(
+            database: database,
+            repository: repository,
+            plans: FeedPlanSource { _ in box.current() },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock),
+            acquisition: catalogue
+        )
+        let context = try view("").plan.context
+        _ = try await composer.compose(context: context, reason: .cold, at: clockDate)
+
+        box.store(try view("br"))
+        _ = try await composer.compose(context: context, reason: .refresh, at: clockDate)
+        var asked = await catalogue.asked
+        XCTAssertEqual(asked, [.cold, .refresh], "only the sources just shown are here: new ones are worth the wait")
+
+        for index in 4..<12 { try admitItems(3, prefix: "l\(index)", source: sources[index]) }
+        box.store(try view("fr"))
+        let page = try await composer.compose(context: context, reason: .refresh, at: clockDate)
+        asked = await catalogue.asked
+        XCTAssertEqual(asked, [.cold, .refresh], "a screenful is here: nobody waits for the network")
+        XCTAssertEqual(Set(page.cards.map(\.payload.origin.sourceID)), Set(sources[4...]))
+        XCTAssertTrue(page.supplyRemains, "the next page asks the sources this one did not")
+
+        _ = try await composer.compose(context: context, reason: .refresh, at: clockDate)
+        asked = await catalogue.asked
+        XCTAssertEqual(asked, [.cold, .refresh, .refresh], "the reader's own refresh still goes for news")
+    }
+
+    /// With other sources still to come, one source never stands next to itself, in a page or across two.
+    func testOneSourceNeverFollowsItselfWhileOthersMayCome() async throws {
+        let names = ["catalog:alone", "catalog:later"]
+        let sources = try names.map { try insertSource($0) }
+        let keys = try names.map { try sourceKey($0) }
+        try admitItems(6, prefix: "alone", source: sources[0])
+        let projections = projections(catalogKeys: keys)
+        let resolved = try resolver.resolve(try makePlan(
+            sourceSelection: keys.map { SourceSelection(sourceKey: $0, enabled: true) },
+            budget: try makeBudget(cardLimit: 24, poolLimit: 96, providerQuota: 8),
+            applySeen: false
+        ), projections: projections)
+        let composition = compositionPlan(resolved, projections: projections)
+        let composer = RuntimeFeedSessionComposer(
+            database: database,
+            repository: repository,
+            plans: FeedPlanSource { _ in composition },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock),
+            acquisition: OpenCatalogue()
+        )
+        func compose(_ reason: FeedSessionCompositionReason) async throws -> FeedSessionComposition {
+            try await composer.compose(context: resolved.context, reason: reason, at: clockDate)
+        }
+
+        let first = try await compose(.cold)
+        XCTAssertEqual(first.cards.count, 1)
+        try admitItems(1, prefix: "alone-again", source: sources[0])
+        let second = try await compose(.replenishment)
+        XCTAssertEqual(second.cards.count, 0, "the same source again is worse than asking the next ones")
+        XCTAssertTrue(second.supplyRemains, "and it is not the end")
+        try admitItems(3, prefix: "later", source: sources[1])
+        let third = try await compose(.replenishment).cards.map(\.payload.origin.sourceID)
+        XCTAssertEqual(third.first, sources[1])
+        for (left, right) in zip(third, third.dropFirst()) { XCTAssertNotEqual(left, right) }
+    }
+
+    // MARK: - The reader's filters
+
+    private struct RuleUndecidable: Error {}
+
+    private func filteredComposer(
+        _ plan: ResolvedFeedPlan,
+        projections: PlanProjections,
+        eligibility: FeedEligibilitySource
+    ) -> RuntimeFeedSessionComposer {
+        let composition = compositionPlan(plan, projections: projections)
+        return RuntimeFeedSessionComposer(
+            database: database,
+            repository: repository,
+            plans: FeedPlanSource { $0 == plan.context ? composition : nil },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock),
+            eligibility: eligibility
+        )
+    }
+
+    /// A candidate the reader's filter refuses is never published, in the first page or a later one, and
+    /// the ones it admits are still found behind it.
+    func testTheReadersRuleIsHardEligibilityOnEveryPage() async throws {
+        let wanted = try insertSource("catalog:wanted")
+        let other = try insertSource("catalog:other")
+        let wantedKey = try sourceKey("catalog:wanted")
+        let otherKey = try sourceKey("catalog:other")
+        try admitItems(40, prefix: "other", source: other)
+        try admitItems(15, prefix: "item", source: wanted)
+
+        let projections = projections(catalogKeys: [wantedKey, otherKey])
+        let resolved = try resolver.resolve(
+            try makePlan(budget: try makeBudget(cardLimit: 10, poolLimit: 20, providerQuota: 20), applySeen: false),
+            projections: projections
+        )
+        let composer = filteredComposer(resolved, projections: projections, eligibility: FeedEligibilitySource { _ in
+            { $0.sourceKey == wantedKey }
+        })
+
+        let first = try await composer.compose(context: resolved.context, reason: .cold, at: clockDate)
+        let second = try await composer.compose(context: resolved.context, reason: .replenishment, at: clockDate)
+
+        let published = Set((first.cards + second.cards).map(\.payload.origin.originRecordID.rawValue))
+        let expected = Set(try (0..<15).map { UInt64(try recordID("item-\($0)")) })
+        XCTAssertEqual(Set(published.map { UInt64($0) }), expected, "all fifteen matching items and nothing else")
+    }
+
+    /// A rule that cannot be decided yet refuses the composition before an edition is opened.
+    func testAnUndecidableRuleRefusesTheCompositionAndOpensNoEdition() async throws {
+        let source = try insertSource("catalog:undecidable")
+        let key = try sourceKey("catalog:undecidable")
+        try admitItems(5, prefix: "item", source: source)
+        let projections = projections(catalogKeys: [key])
+        let resolved = try resolver.resolve(try plan(key), projections: projections)
+        let composer = filteredComposer(resolved, projections: projections, eligibility: FeedEligibilitySource { _ in
+            throw RuleUndecidable()
+        })
+
+        do {
+            _ = try await composer.compose(context: resolved.context, reason: .cold, at: clockDate)
+            XCTFail("the composition must be refused")
+        } catch is RuleUndecidable {}
+        XCTAssertNil(try repository.activeEdition(for: resolved.context))
+    }
+}

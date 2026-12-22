@@ -43,7 +43,7 @@ struct CuratedFeedInspectorView: View {
                 }
             }
         }
-        .tint(engine.accent)
+        .tint(engine.ink)
         .task { await load() }
         .alert("Couldn’t update this feed", isPresented: Binding(
             get: { errorMessage != nil },
@@ -62,7 +62,7 @@ struct CuratedFeedInspectorView: View {
                 languageCard
                 CuratedProfileControls(
                     profile: profile,
-                    accent: engine.accent,
+                    accent: engine.ink,
                     onTopicChange: setTopic,
                     onEditorialChange: setEditorial,
                     onDiscoveryChange: setDiscovery,
@@ -85,13 +85,13 @@ struct CuratedFeedInspectorView: View {
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 48, height: 48)
-                    .background(engine.accent, in: RoundedRectangle(cornerRadius: 14))
+                    .background(engine.fill, in: RoundedRectangle(cornerRadius: 14))
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("OPEN HOOD")
                         .font(.caption2)
                         .fontWeight(.bold)
-                        .foregroundStyle(engine.accent)
+                        .foregroundStyle(engine.ink)
                     Text("Nothing hidden here.")
                         .font(.title2)
                         .fontWeight(.bold)
@@ -116,7 +116,7 @@ struct CuratedFeedInspectorView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
         .overlay(
             RoundedRectangle(cornerRadius: 22)
-                .stroke(engine.accent.opacity(0.12), lineWidth: 0.6)
+                .stroke(engine.ink.opacity(0.12), lineWidth: 0.6)
         )
     }
 
@@ -164,8 +164,8 @@ struct CuratedFeedInspectorView: View {
                                 .fontWeight(.semibold)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
-                                .foregroundStyle(engine.accent)
-                                .background(engine.accent.opacity(0.1), in: Capsule())
+                                .foregroundStyle(engine.ink)
+                                .background(engine.ink.opacity(0.1), in: Capsule())
                         }
                     }
                 }
@@ -210,9 +210,9 @@ struct CuratedFeedInspectorView: View {
             .fontWeight(selected ? .semibold : .regular)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 42)
-            .foregroundStyle(selected ? engine.accent : .primary)
+            .foregroundStyle(selected ? engine.ink : .primary)
             .background(
-                selected ? engine.accent.opacity(0.1) : Color.primary.opacity(0.035),
+                selected ? engine.ink.opacity(0.1) : Color.primary.opacity(0.035),
                 in: RoundedRectangle(cornerRadius: 12)
             )
         }
@@ -248,10 +248,10 @@ struct CuratedFeedInspectorView: View {
     private func evidenceRow(_ item: CuratedEvidence) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(item.outcome.displayName)
+                Text(item.outcome.displayName.shown)
                     .font(.caption)
                     .fontWeight(.bold)
-                    .foregroundStyle(engine.accent)
+                    .foregroundStyle(engine.ink)
                 Spacer()
                 Text(item.createdAt, style: .date)
                     .font(.caption2)
@@ -288,7 +288,7 @@ struct CuratedFeedInspectorView: View {
                 .fontWeight(.black)
                 .foregroundStyle(.white)
                 .frame(width: 20, height: 20)
-                .background(engine.accent, in: Circle())
+                .background(engine.fill, in: Circle())
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.caption)
@@ -307,7 +307,7 @@ struct CuratedFeedInspectorView: View {
             Text("No personality, religion, ethnicity, gender, location, or demographic label is inferred or stored.")
         } icon: {
             Image(systemName: "hand.raised.fill")
-                .foregroundStyle(engine.accent)
+                .foregroundStyle(engine.ink)
         }
         .font(.caption)
         .foregroundStyle(.secondary)

@@ -635,7 +635,12 @@ final class SourceRegistry {
         availableCategories = categories.sorted()
         activeCountsAreCurrent = true
         pendingDisabledGroupKeys.removeAll()
-        enablementRevision &+= 1
+        // `enablementRevision` is deliberately NOT bumped here. This function is a *derivation*: its
+        // inputs are the source list and the reader's enablements, and both already move their own
+        // revision when they move (`sources`'s setter, `toggleSource`/`setEnabled`). Bumping here
+        // advertised an enablement change the reader never made — a plain read of `enabledSources` after
+        // an invalidation looks exactly like a source being switched on — and the consumers that key on
+        // the (sourceRevision, enablementRevision) pair already see a new pair whenever an input moved.
     }
 
     private func invalidateActiveCounts() {
