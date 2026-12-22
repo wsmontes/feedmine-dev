@@ -507,10 +507,7 @@ final class FeedmineFilterUITests: XCTestCase {
         ensureDefaultPreset(log: log, context: "sweep-end")
         print("AXISSWEEP done cases=\(cases.count) no_cards=\(findings.filter { $0.contains("no-cards") }.count) unreachable=\(unreachable.count)")
         print("AXISSWEEP filter_openings=\(filterOpenings) lost_taps=\(lostFilterTaps)")
-        XCTAssertLessThanOrEqual(
-            lostFilterTaps * 10, filterOpenings,
-            "The filter button ignored \(lostFilterTaps) of \(filterOpenings) taps"
-        )
+        XCTAssertEqual(lostFilterTaps, 0, "The filter button ignored \(lostFilterTaps) of \(filterOpenings) taps")
     }
 
     // MARK: - End of feed (reader report: the feed reaches the end and stops fetching)
@@ -722,9 +719,7 @@ final class FeedmineFilterUITests: XCTestCase {
         filterOpenings += 1
         app.buttons["filter-button"].tap()
         if !app.buttons["filter-done"].waitForExistence(timeout: 5) {
-            // Known (2026-12-22): a tap within 0.2 s of the cards replacing the loading surface reaches the app
-            // and the button's action does not run, about once in 25. It is counted, never hidden: the sweep
-            // fails when it happens more often than that.
+            // Counted, and tapped again so that the sweep still covers every value; it fails at the end for any.
             lostFilterTaps += 1
             print("FILTER lost-tap opening=\(filterOpenings)")
             app.buttons["filter-button"].tap()

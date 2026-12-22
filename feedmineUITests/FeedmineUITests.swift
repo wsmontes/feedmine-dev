@@ -120,7 +120,8 @@ final class FeedmineUITests: XCTestCase {
     func testManyFeedsCategoryShowsCards() {
         selectTaxonomyCategory(
             searchTerm: "Visual Arts",
-            expectedKeywords: ["photography", "photo", "camera"],
+            // Not "art": the filter's own chip would satisfy it.
+            expectedKeywords: ["photo", "camera", "draw", "paint", "illustrat", "sketch", "sculpt", "watercolo", "artist", "artwork"],
             forbiddenSources: ["CNN", "BBC News"],
             screenshotName: "many-feeds-verified"
         )

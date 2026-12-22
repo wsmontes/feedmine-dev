@@ -661,6 +661,9 @@ struct FeedScreen: View {
                 }
             }
             .readHeaderHeight($headerHeight)
+            // The filter bar slides in from behind. In front, it crossed the buttons on its way down and took the
+            // taps meant for them: about one in four on Filters just after the cards arrived.
+            .zIndex(1)
 
             if isFilterLensVisible {
                 FilterLensBar {
