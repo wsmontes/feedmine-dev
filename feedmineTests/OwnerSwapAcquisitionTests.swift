@@ -854,6 +854,57 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         await full.teardown()
     }
 
+    /// A slow feed does not cost its cards their pictures.
+    ///
+    /// The time a page allows for pictures is counted from when it starts fetching them. Counted from the
+    /// start of the composition, a feed that took longer than that to answer left none, and the card kept
+    /// the stand-in artwork for good (seen on the reader's iPhone, 2026-12-22: a page saved after 8.6 s
+    /// lost four pictures of four).
+    func testASlowFeedStillPublishesItsPicture() async throws {
+        let clock = AdvancingClock()
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 360)).pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 640, height: 360))
+        }
+        let feed = Self.rss(items: 1).replacingOccurrences(
+            of: "</item>",
+            with: "<enclosure url=\"https://images.example.test/a.png\" type=\"image/png\" length=\"1\"/></item>"
+        )
+        StubURLProtocol.answer { request in
+            if request.url?.pathExtension == "png" { return (200, ["Content-Type": "image/png"], picture) }
+            clock.advance(8)
+            return (200, ["ETag": "\"v1\""], Data(feed.utf8))
+        }
+        let plan = try resolvedMainPlan(region: "", clock: clock)
+        let transport = PolicyEnforcingHTTPTransport(session: stubSession)
+        let full = V2FullRuntime(
+            database: database,
+            acquisition: V2Acquisition(database: database, transport: transport, clock: clock),
+            transport: transport,
+            assetRoot: directory.appendingPathComponent("assets", isDirectory: true),
+            clock: clock
+        )
+        await full.start(
+            plan: FeedSurfaceContext(
+                row: FeedSurfaceCatalog.plan(for: .main),
+                contextKey: plan.context,
+                plan: plan,
+                editionID: try EditionID(1)
+            ),
+            renderEnvironment: MainFeedPresentation.renderEnvironment(),
+            userActions: UnusedUserActions(),
+            onSnapshot: { _, _ in }
+        )
+        let source = Self.source(url: "https://feeds.example.test/slow.xml")
+        await full.watch(descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [source])) { _ in }
+
+        let repository = PublicationRepository(database: database)
+        let edition = try XCTUnwrap(try repository.activeEdition(for: plan.context))
+        let card = try XCTUnwrap(try repository.cards(in: edition.editionID, fromOrdinal: 0, limit: 1).first)
+        XCTAssertNotNil(card.payload.media.shown, "the picture was reachable, so the card shows it")
+        await full.teardown()
+    }
+
     /// A background demand is served by the launch's runtime.
     ///
     /// One bounded `backgroundMaintenance` episode of the *same* acquisition owner the foreground uses,
@@ -1854,6 +1905,24 @@ final class StubURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+/// The time a test says has passed, on top of the real one.
+private final class AdvancingClock: EditorialClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var ahead: TimeInterval = 0
+
+    var now: Date {
+        lock.lock()
+        defer { lock.unlock() }
+        return Date().addingTimeInterval(ahead)
+    }
+
+    func advance(_ seconds: TimeInterval) {
+        lock.lock()
+        ahead += seconds
+        lock.unlock()
+    }
 }
 
 /// Counts legacy requests without reaching the network.

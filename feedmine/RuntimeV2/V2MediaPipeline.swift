@@ -82,7 +82,8 @@ struct V2MediaPipeline: Sendable {
             candidates: MediaCandidateRepository(database: database),
             publication: PublicationRepository(database: database),
             preparation: preparation,
-            assets: assets
+            assets: assets,
+            clock: clock
         )
     }
 
@@ -164,31 +165,40 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     private let publication: PublicationRepository
     private let preparation: MediaPreparation
     private let assets: LocalAssetStore
+    private let clock: any EditorialClock
+
+    /// How long one page may wait for its pictures.
+    private static let timeAllowed: TimeInterval = 6
 
     init(
         candidates: MediaCandidateRepository,
         publication: PublicationRepository,
         preparation: MediaPreparation,
-        assets: LocalAssetStore
+        assets: LocalAssetStore,
+        clock: any EditorialClock
     ) {
         self.candidates = candidates
         self.publication = publication
         self.preparation = preparation
         self.assets = assets
+        self.clock = clock
     }
 
     func prepareMedia(
         for sequence: EditorialSequence,
         at: Date
     ) async -> [PublishedCardMediaPlan] {
-        await withTaskGroup(of: (Int, PublishedCardMediaPlan).self) { group in
+        // Counted from here and not from `at`, the start of the composition: fetching the feeds comes in
+        // between, and a slow feed would leave its cards no time and the stand-in artwork for good.
+        let deadline = clock.now.addingTimeInterval(Self.timeAllowed)
+        return await withTaskGroup(of: (Int, PublishedCardMediaPlan).self) { group in
             for card in sequence.cards {
                 group.addTask {
                     (
                         card.ordinal,
                         await plan(
                             revision: card.choice.originRevisionID,
-                            deadline: at.addingTimeInterval(6)
+                            deadline: deadline
                         )
                     )
                 }
