@@ -1,0 +1,51 @@
+"""Every language the reader can choose has every text the app shows, in that language's own writing."""
+
+import json
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent / "feedmine"
+PLACEHOLDER = re.compile(r"%(?:\d+\$)?(?:lld|@)")
+WRITING = {
+    "ar": "\u0600-\u06ff", "he": "\u0590-\u05ff", "el": "\u0370-\u03ff\u1f00-\u1fff", "hi": "\u0900-\u097f",
+    "th": "\u0e00-\u0e7f", "ru": "\u0400-\u04ff", "uk": "\u0400-\u04ff", "ja": "\u3040-\u30ff\u4e00-\u9fff",
+    "ko": "\uac00-\ud7af", "zh-Hans": "\u4e00-\u9fff", "zh-Hant": "\u4e00-\u9fff",
+}
+# Names, and texts that are the same word everywhere.
+SAME = re.compile(r"FeedMine|Feedmine|feedmine\.app|OPML|RSS|SF Mono|New York|Georgia|San Francisco|Podcasts?|FeedKit|GitHub|OK|min\b")
+
+
+def problems(language: str, strings: dict) -> list[str]:
+    found = []
+    for key, entry in strings.items():
+        # German has every live text: what it lacks is a name or a debug label.
+        if "de" not in entry.get("localizations", {}) or "ja" not in entry["localizations"]:
+            continue
+        value = entry["localizations"].get(language, {}).get("stringUnit", {}).get("value")
+        if not value:
+            found.append(f"missing: {key}")
+            continue
+        wanted, stated = PLACEHOLDER.findall(key), PLACEHOLDER.findall(value)
+        if len(wanted) != len(stated):
+            found.append(f"placeholders: {key} -> {value}")
+        words = re.search(r"[A-Za-z]{3}", SAME.sub("", PLACEHOLDER.sub("", key)))
+        symbol = re.fullmatch(r"[a-z0-9]+(\.[a-z0-9]+)*", key)
+        if words and not symbol and language in WRITING and not re.search(f"[{WRITING[language]}]", value):
+            found.append(f"writing: {key} -> {value}")
+    return found
+
+
+class InterfaceLanguagesTests(unittest.TestCase):
+    def test_every_language_offered_is_complete(self):
+        strings = json.loads((ROOT / "Resources/Localizable.xcstrings").read_text(encoding="utf-8"))["strings"]
+        offered = re.findall(r'Language\(code: "([^"]+)"', (ROOT / "Services/LocaleManager.swift").read_text())
+        self.assertGreater(len(offered), 30)
+        for language in offered:
+            if not language.startswith("en"):  # English is the key itself.
+                with self.subTest(language=language):
+                    self.assertEqual(problems(language, strings), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

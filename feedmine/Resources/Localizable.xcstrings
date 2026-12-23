@@ -6223,12 +6223,6 @@
             "value": "Adaptive Palette"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -6245,12 +6239,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "적응형 팔레트"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -6307,12 +6295,6 @@
             "value": "Adaptive Palette"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -6323,12 +6305,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Адаптивная Палитра"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -6461,12 +6437,6 @@
             "value": "Adaptive Typografie"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -6483,12 +6453,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "적응형 타이포그래피"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -6545,12 +6509,6 @@
             "value": "Adaptive Typografie"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -6561,12 +6519,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Адаптивная Типографика"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -8604,12 +8556,6 @@
             "value": "Bernstein → Tiefkoralle · Marke"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -8626,12 +8572,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "앰버→딥 코랄·브랜드"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -8688,12 +8628,6 @@
             "value": "Bernstei → Tiefkoralle · Marke"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -8704,12 +8638,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Янтарь→Коралл·Бренд"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -11224,12 +11152,6 @@
             "value": "Kategorie"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -11246,12 +11168,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "카테고리"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -11308,12 +11224,6 @@
             "value": "Kategori"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -11324,12 +11234,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Категория"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -11700,12 +11604,6 @@
             "value": "Zirkadianes Design"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -11722,12 +11620,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "서카디안 디자인"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -11784,12 +11676,6 @@
             "value": "Zirkadianes Design"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -11800,12 +11686,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Циркадний Дзайн"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -14319,12 +14199,6 @@
             "value": "Länder"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -14341,12 +14215,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "국가"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -14403,12 +14271,6 @@
             "value": "Länder"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -14419,12 +14281,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Страни"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -14557,12 +14413,6 @@
             "value": "Adatok"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -14579,12 +14429,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "데이터"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -14641,12 +14485,6 @@
             "value": "Data"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -14657,12 +14495,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Такнние"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -15034,12 +14866,6 @@
             "value": "Debug"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -15056,12 +14882,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "디버그"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -15118,12 +14938,6 @@
             "value": "Felsöknig"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -15134,12 +14948,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отладка"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -16801,12 +16609,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Обратная Связь"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -19421,12 +19223,6 @@
             "value": "Стиль Шрифта"
           }
         },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -21224,12 +21020,6 @@
             "value": "Eisblau → Indigo"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -21246,12 +21036,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "아이스블루→인디고"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -21308,12 +21092,6 @@
             "value": "Isblå → Indigo"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -21324,12 +21102,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ледяной→Индиго"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -23130,12 +22902,6 @@
             "value": "Utoljára Mentve"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -23152,12 +22918,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "마지막 저장"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -23214,12 +22974,6 @@
             "value": "Senast sparad"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -23230,12 +22984,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Последнее сохранение"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -23607,12 +23355,6 @@
             "value": "Lavendel → Amethyst"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -23629,12 +23371,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "라벤더→자수정"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -23691,12 +23427,6 @@
             "value": "Lavendel → Ametist"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -23707,12 +23437,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Лаванда→Аметист"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -25275,12 +24999,6 @@
             "value": "Stimmung"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -25297,12 +25015,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "기분"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -25359,12 +25071,6 @@
             "value": "Stimmung"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -25375,12 +25081,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Настроение"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -25752,12 +25452,6 @@
             "value": "Moos → Kiefer"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -25774,12 +25468,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "모스→파인"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -25836,12 +25524,6 @@
             "value": "Mossa → Tall"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -25852,12 +25534,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Мох→Сосна"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -30041,12 +29717,6 @@
             "value": "Palettenfamilie"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -30063,12 +29733,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "팔레트 패밀리"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -30125,12 +29789,6 @@
             "value": "Palettenfamilie"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -30141,12 +29799,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Семейство Палитр"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -40040,12 +39692,6 @@
             "value": "Fő Kategória"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -40062,12 +39708,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "주요 카테고리"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -40124,12 +39764,6 @@
             "value": "Toppkategori"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -40140,12 +39774,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Головна Категорія"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -40278,12 +39906,6 @@
             "value": "Top-történet"
           }
         },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "it": {
           "stringUnit": {
             "state": "translated",
@@ -40300,12 +39922,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "주요 기사"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "nb": {
@@ -40362,12 +39978,6 @@
             "value": "Toppnyheter"
           }
         },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
         "tr": {
           "stringUnit": {
             "state": "translated",
@@ -40378,12 +39988,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Главние Истории"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -66916,49 +66520,73 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alta qualidade"
+            "value": "Maior qualidade"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alta qualidade"
+            "value": "Maior qualidade"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alta calidad"
+            "value": "Mayor calidad"
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alta calidad"
+            "value": "Mayor calidad"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haute qualité"
+            "value": "Qualité supérieure"
           }
         },
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haute qualité"
+            "value": "Qualité supérieure"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hohe Qualität"
+            "value": "Höhere Qualität"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alta qualità"
+            "value": "Qualità superiore"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Higher Quality"
+          }
+        },
+        "en-AU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Higher Quality"
+          }
+        },
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Higher Quality"
+          }
+        },
+        "en-IN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Higher Quality"
           }
         }
       }

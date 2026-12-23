@@ -857,7 +857,7 @@ final class FeedmineFilterUITests: XCTestCase {
         // Preset last: it is the one axis whose value outlives the test (the launch argument that resets filters
         // does not clear it), and `activePreset.isLastClicked` disables pagination outright — so every other axis
         // is measured before it, and the sweep restores "Everything" when it ends.
-        for label in ["Everything", "Last clicked", "High Quality", "Tech & Science", "Current Events", "Evergreen", "Global Mix"] {
+        for label in ["Everything", "Last clicked", "Higher Quality", "Tech & Science", "Current Events", "Evergreen", "Global Mix"] {
             cases.append(.presetMenu(label: label))
         }
         return cases
