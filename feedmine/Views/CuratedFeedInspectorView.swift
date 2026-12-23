@@ -362,7 +362,7 @@ struct CuratedFeedInspectorView: View {
         do {
             guard let loaded = try await loader.loadCuratedFeeds()
                 .first(where: { $0.id == curatedFeedID }) else {
-                errorMessage = "This Curated Feed no longer exists."
+                errorMessage = String(localized: "This Curated Feed no longer exists.")
                 return
             }
             feed = loaded

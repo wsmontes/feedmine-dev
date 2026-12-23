@@ -1,6 +1,9 @@
 import Foundation
 
 enum FeedRecipeResolver {
+    /// The weight of a kind of content the reader switched off.
+    static let excludedWeight = -3.0
+
     /// Combine an explicit recipe with learned evidence into the effective
     /// profile used for feed ranking.
     ///
@@ -27,12 +30,12 @@ enum FeedRecipeResolver {
 
         // Media types map to the engine's `media:*` feature keys (MediaKind
         // vocabulary: text/audio/video). A type the user excluded gets weight
-        // -3 — strongly downweighted in ranking and dropped from previews.
+        // `excludedWeight`, and its sources are left out of the feed.
         // The default (all three present) adds no weights at all.
         let allMediaTypes: Set<MediaType> = [.article, .podcast, .video]
         if recipe.mediaTypes != allMediaTypes {
             for type in allMediaTypes where !recipe.mediaTypes.contains(type) {
-                weights[Self.mediaFeatureKey(for: type)] = -3
+                weights[Self.mediaFeatureKey(for: type)] = excludedWeight
             }
         }
 

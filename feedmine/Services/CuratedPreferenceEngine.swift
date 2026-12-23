@@ -824,11 +824,15 @@ enum CuratedPreferenceEngine {
         return profile
     }
 
-    static func sourceMultiplier(
-        for source: FeedSource,
-        profile: CuratedProfileDefinition
-    ) -> Double {
-        guard let topic = topic(for: source) else { return 1 }
+    /// Whether the reader switched this source's kind of content off in the composer.
+    static func leavesOut(_ source: FeedSource, profile: CuratedProfileDefinition) -> Bool {
+        let kind = source.isYouTube ? MediaKind.video : source.mediaKind
+        return profile.weight(for: "media:\(kind.rawValue)") <= FeedRecipeResolver.excludedWeight
+    }
+
+    /// How much the profile wants a source: above zero more, below zero less.
+    static func preference(for source: FeedSource, profile: CuratedProfileDefinition) -> Double {
+        guard let topic = topic(for: source) else { return 0 }
         let keys = featureKeys(for: source, topic: topic)
         var score = 0.0
         for key in keys {
@@ -838,6 +842,15 @@ enum CuratedPreferenceEngine {
                 * (0.25 + confidence * 0.75)
                 * scopeScale
         }
+        return score
+    }
+
+    static func sourceMultiplier(
+        for source: FeedSource,
+        profile: CuratedProfileDefinition
+    ) -> Double {
+        guard topic(for: source) != nil else { return 1 }
+        let score = preference(for: source, profile: profile)
 
         // Higher discovery keeps neutral and weakly preferred sources closer
         // to the centre instead of locking the user into the strongest branch.

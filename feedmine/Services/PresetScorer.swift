@@ -16,6 +16,14 @@ enum PresetScorer {
         by preset: PresetSelector,
         profile: CuratedProfileDefinition?
     ) -> [FeedSource] {
+        var scoped = scoped
+        if let profile {
+            scoped.removeAll { CuratedPreferenceEngine.leavesOut($0, profile: profile) }
+            // Nothing to put first: the feed is everything but what the reader wants less of.
+            guard profile.weights.contains(where: { $0.value > 0 }) else {
+                return scoped.filter { CuratedPreferenceEngine.preference(for: $0, profile: profile) >= 0 }
+            }
+        }
         let atLeast = 200
         guard scoped.count > atLeast else { return scoped }
         let scores = buildMultipliers(preset: preset, sources: candidates, curatedProfile: profile)

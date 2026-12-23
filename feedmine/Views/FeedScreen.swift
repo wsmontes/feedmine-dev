@@ -268,8 +268,8 @@ struct FeedScreen: View {
         .onChange(of: surfaceContentCount) { _, count in recordFirstUsefulContentMetric(count: count) }
         .onChange(of: scenePhase) { _, phase in handleScenePhase(phase) }
         .onReceive(NotificationCenter.default.publisher(for: .onboardingDidSaveCuratedFeed)) { notification in
-            let name = notification.userInfo?["feedName"] as? String ?? "Your mix"
-            toastMessage = "\(name) is ready"
+            let name = notification.userInfo?["feedName"] as? String ?? String(localized: "Your mix")
+            toastMessage = String(localized: "\(name) is ready")
             toastIcon = "slider.horizontal.3"
             withAnimation { showToast = true }
         }
@@ -395,7 +395,7 @@ struct FeedScreen: View {
                 onCancel: { showCuratedOnboarding = false },
                 onSaved: { feed in
                     showCuratedOnboarding = false
-                    toastMessage = "\(feed.name) is ready"
+                    toastMessage = String(localized: "\(feed.name) is ready")
                     toastIcon = "slider.horizontal.3"
                     withAnimation { showToast = true }
                 }
@@ -440,7 +440,7 @@ struct FeedScreen: View {
                 .disabled(createCollectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(pendingCollectionSources.count) matching source\(pendingCollectionSources.count == 1 ? "" : "s") will be added.")
+            Text("Matching sources that will be added: \(pendingCollectionSources.count)")
         }
         .alert("Save as Smart Bookmark", isPresented: $showCreateSmartFeedPrompt) {
             TextField("Smart Bookmark name", text: $createSmartFeedName)
@@ -1027,9 +1027,9 @@ struct FeedScreen: View {
                                             }
                                             articleItem = row.item
                                         },
-                                        onCopy: { toastMessage = "Link copied"; toastIcon = "doc.on.doc"; withAnimation { showToast = true } },
+                                        onCopy: { toastMessage = String(localized: "Link copied"); toastIcon = "doc.on.doc"; withAnimation { showToast = true } },
                                         onPlaybackFailed: {
-                                            toastMessage = "Audio unavailable"
+                                            toastMessage = String(localized: "Audio unavailable")
                                             toastIcon = "exclamationmark.triangle"
                                             withAnimation { showToast = true }
                                         },
@@ -1237,13 +1237,13 @@ struct FeedScreen: View {
     private func prepareCollectionFromContext() {
         pendingCollectionSources = currentContextSources
         guard !pendingCollectionSources.isEmpty else {
-            toastMessage = "No matching sources to collect"
+            toastMessage = String(localized: "No matching sources to collect")
             toastIcon = "folder.badge.questionmark"
             withAnimation { showToast = true }
             return
         }
         let query = SearchExpression(terms: searchTerms).displayQuery
-        createCollectionName = query.isEmpty ? "Filtered feeds" : query
+        createCollectionName = query.isEmpty ? String(localized: "Filtered feeds") : query
         showCreateCollectionPrompt = true
     }
 
@@ -1254,12 +1254,12 @@ struct FeedScreen: View {
             for source in pendingCollectionSources {
                 try await loader.addSource(source, toCollectionID: id)
             }
-            toastMessage = "\(pendingCollectionSources.count) sources added to \(name)"
+            toastMessage = String(localized: "Sources added to \(name): \(pendingCollectionSources.count)")
             toastIcon = "folder.badge.plus"
             pendingCollectionSources = []
             withAnimation { showToast = true }
         } catch {
-            toastMessage = "Could not create collection"
+            toastMessage = String(localized: "Could not create collection")
             toastIcon = "exclamationmark.triangle"
             withAnimation { showToast = true }
         }
@@ -1290,7 +1290,7 @@ struct FeedScreen: View {
                 smartFeedName: smartFeed.name
             ))
             closeSearch()
-            toastMessage = "\(smartFeed.name) saved as a Smart Bookmark"
+            toastMessage = String(localized: "Saved as a Smart Bookmark: \(smartFeed.name)")
             toastIcon = "sparkles.rectangle.stack.fill"
             withAnimation { showToast = true }
         } catch {
@@ -1304,10 +1304,10 @@ struct FeedScreen: View {
         guard let id = loader.activePreset.smartFeedID else { return }
         do {
             try await loader.deleteSmartFeed(id: id)
-            toastMessage = "Smart Bookmark deleted"
+            toastMessage = String(localized: "Smart Bookmark deleted")
             toastIcon = "trash"
         } catch {
-            toastMessage = "Could not delete Smart Bookmark"
+            toastMessage = String(localized: "Could not delete Smart Bookmark")
             toastIcon = "exclamationmark.triangle"
         }
         withAnimation { showToast = true }
@@ -1317,10 +1317,10 @@ struct FeedScreen: View {
         guard let id = loader.activePreset.curatedFeedID else { return }
         do {
             try await loader.deleteCuratedFeed(id: id)
-            toastMessage = "Curated Feed deleted"
+            toastMessage = String(localized: "Curated Feed deleted")
             toastIcon = "trash"
         } catch {
-            toastMessage = "Could not delete Curated Feed"
+            toastMessage = String(localized: "Could not delete Curated Feed")
             toastIcon = "exclamationmark.triangle"
         }
         withAnimation { showToast = true }
@@ -1330,7 +1330,7 @@ struct FeedScreen: View {
         guard let collectionID = loader.activePreset.collectionID else { return }
         switch result {
         case .failure:
-            toastMessage = "Could not open OPML"
+            toastMessage = String(localized: "Could not open OPML")
             toastIcon = "exclamationmark.triangle"
             withAnimation { showToast = true }
         case .success(let url):
@@ -1356,10 +1356,10 @@ struct FeedScreen: View {
                         sourceURLs,
                         toCollectionID: collectionID
                     )
-                    toastMessage = "\(count) feed\(count == 1 ? "" : "s") added to \(loader.activePreset.displayName)"
+                    toastMessage = String(localized: "Sources added to \(loader.activePreset.displayName): \(count)")
                     toastIcon = "square.and.arrow.down"
                 } catch {
-                    toastMessage = "Could not import OPML"
+                    toastMessage = String(localized: "Could not import OPML")
                     toastIcon = "exclamationmark.triangle"
                 }
                 withAnimation { showToast = true }

@@ -52,7 +52,7 @@ struct AddFeedView: View {
                             Image(systemName: "link")
                                 .foregroundStyle(.secondary)
                                 .font(.caption)
-                            Text("\(parsedURLs.count) URL\(parsedURLs.count == 1 ? "" : "s") detected")
+                            Text("Links detected: \(parsedURLs.count)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -211,11 +211,10 @@ struct AddFeedView: View {
                     pendingOPMLs = []
                 }
             } message: {
-                let types = feedTypeSummary()
                 if let selectedCollectionName {
-                    Text("Found \(resolvedFeeds.count) feeds\(types.isEmpty ? "" : ": \(types)"). Save them to \"\(selectedCollectionName)\"?")
+                    Text("Feeds found: \(resolvedFeeds.count). Save them to “\(selectedCollectionName)”?")
                 } else {
-                    Text("Found \(resolvedFeeds.count) feeds\(types.isEmpty ? "" : ": \(types)"). Import them without adding them to a personal collection?")
+                    Text("Feeds found: \(resolvedFeeds.count). Import them without adding them to a personal collection?")
                 }
             }
             .onAppear { inputFocused = true }
@@ -364,7 +363,7 @@ struct AddFeedView: View {
                 )
                 await reloadCollections()
             } catch {
-                errorMessage = "The feeds were imported, but could not be saved to the collection: \(error.localizedDescription)"
+                errorMessage = String(localized: "The feeds were imported, but could not be saved to the collection: \(error.localizedDescription)")
             }
         }
 
@@ -415,7 +414,7 @@ struct AddFeedView: View {
         let name = newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
             newCollectionName = ""
-            errorMessage = "Collection name cannot be empty."
+            errorMessage = String(localized: "Collection name cannot be empty.")
             return
         }
         do {
@@ -426,17 +425,6 @@ struct AddFeedView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-    }
-
-    private func feedTypeSummary() -> String {
-        let video = resolvedFeeds.filter { $0.mediaKind == .video }.count
-        let audio = resolvedFeeds.filter { $0.mediaKind == .audio }.count
-        let text = resolvedFeeds.filter { $0.mediaKind == .text }.count
-        var parts: [String] = []
-        if text > 0 { parts.append("\(text) articles") }
-        if video > 0 { parts.append("\(video) YouTube") }
-        if audio > 0 { parts.append("\(audio) podcasts") }
-        return parts.joined(separator: ", ")
     }
 
     private func mediaIcon(_ kind: MediaKind) -> String {

@@ -142,6 +142,35 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertEqual(Set(enough.map(\.url)), Set(many.map(\.url)), "with enough of its own it takes nothing else")
     }
 
+    /// "Start with everything" prefers nothing, so it must leave nothing out.
+    func testACuratedFeedThatPrefersNothingHasEverySource() {
+        let sources = (0..<900).map { source("https://a.test/plain-\($0).xml", category: "Science", language: "en") }
+        XCTAssertEqual(curated(FeedRecipeDefinition.neutral(languages: ["en"]), from: sources).count, 900)
+    }
+
+    /// A kind of content switched off in the composer stays out, however well its topic is liked.
+    func testACuratedFeedLeavesOutTheMediaTheReaderSwitchedOff() {
+        let articles = (0..<500).map { source("https://a.test/science-\($0).xml", category: "Science", language: "en") }
+        let videos = (0..<500).map {
+            source("https://www.youtube.com/feeds/videos.xml?channel_id=UC\($0)", category: "Science", language: "en")
+        }
+        var recipe = FeedRecipeDefinition.neutral(languages: ["en"])
+        recipe.mediaTypes = [.article, .podcast]
+        XCTAssertEqual(Set(curated(recipe, from: articles + videos)), Set(articles.map(\.url)))
+        recipe.topicPreferences = [CuratedTopic.technologyScience.featureKey: .more]
+        let liked = curated(recipe, from: articles + videos)
+        XCTAssertFalse(liked.isEmpty)
+        XCTAssertTrue(Set(liked).isDisjoint(with: videos.map(\.url)))
+        XCTAssertTrue(curated(recipe, from: Array(videos.prefix(50))).isEmpty, "even when there is little else")
+    }
+
+    private func curated(_ recipe: FeedRecipeDefinition, from sources: [FeedSource]) -> [String] {
+        PresetScorer.preferred(
+            sources, of: sources, by: .curatedFeed(curatedFeedID: 1, curatedFeedName: "Mine"),
+            profile: FeedRecipeResolver.effectiveProfile(recipe: recipe, evidence: CuratedProfileDefinition())
+        ).map(\.url)
+    }
+
     // MARK: - The running session
 
     /// The defect as the reader saw it: English selected, Spanish cards on screen.

@@ -279,6 +279,9 @@ final class FunctionalJourneyTests: XCTestCase {
         if shape.waitForExistence(timeout: 10) { shape.tap() }
         tap(app.buttons["composer-open-feed"], "Open feed", timeout: 30)
         XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "The curated feed must show cards")
+        let sources = app.staticTexts.matching(NSPredicate(format: "label MATCHES '.*[0-9,]+ sources'")).firstMatch
+        XCTAssertTrue(sources.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(Int(sources.label.filter(\.isNumber)) ?? 0, 1_000, "A recipe that prefers nothing has everything")
 
         more("Open Curated Feed hood")
         type(" mine", into: app.textFields["Feed name"])
