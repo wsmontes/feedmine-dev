@@ -1412,7 +1412,12 @@ actor RSSFetcher {
 }
 
 enum FeedTextSanitizer {
-    private static let htmlTagRegex = try! NSRegularExpression(pattern: "<[^>]+>")
+    /// A tag; or a comment, a style sheet or a script whole, since what they hold is not text either. One cut short
+    /// goes to the end, unless it holds no rule: then it is a title that speaks of the tag.
+    private static let htmlTagRegex = try! NSRegularExpression(
+        pattern: #"<!--.*?-->|<(style|script)\b[^>]*>(?:.*?</\1\s*>|[^<]*\{.*$)|<[^>]+>"#,
+        options: [.caseInsensitive, .dotMatchesLineSeparators]
+    )
     private static let htmlEntityRegex = try! NSRegularExpression(
         pattern: #"&#(?:x[0-9A-Fa-f]+|[0-9]+);?|&[A-Za-z][A-Za-z0-9]{1,31};"#
     )

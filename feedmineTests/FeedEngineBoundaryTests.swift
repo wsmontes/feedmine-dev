@@ -540,6 +540,17 @@ final class RSSFetcherTextSanitizerTests: XCTestCase {
         XCTAssertEqual(text.trimmingCharacters(in: .whitespacesAndNewlines), "A short & useful summary.")
     }
 
+    /// A card's summary read ".horizontal { display: flex; gap:10px; }": the tags went, what was between them stayed.
+    func testStyleSheetsAndScriptsAreNotText() {
+        func shown(_ html: String) -> String { FeedTextSanitizer.displayExcerpt(html) }
+        XCTAssertEqual(shown("<style>.a { gap:10px; }\n.b img { width: 50%; }</style><p>I keep forgetting</p>"), "I keep forgetting")
+        XCTAssertEqual(shown("&lt;STYLE type=&quot;text/css&quot;&gt;.a {}&lt;/STYLE&gt;Hello"), "Hello")
+        XCTAssertEqual(shown("Before<script>if (a < b) { go() }</script> after"), "Before after")
+        XCTAssertEqual(shown("<!-- wp:paragraph {\"a\">1} -->Text"), "Text")
+        XCTAssertEqual(shown("Cut short <style>.a { gap"), "Cut short")
+        XCTAssertEqual(shown("How the <style> tag works"), "How the tag works")
+    }
+
     func testDisplayExcerptStripsMarkupAndCapsAtAWordBoundary() {
         // One owner for "canonical text becomes display text": a payload's `primaryText` keeps the
         // publisher's HTML by design (an immutable payload is what publication protects), so the display
