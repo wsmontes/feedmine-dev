@@ -176,7 +176,7 @@ struct AddFeedView: View {
                     }
                 }
             }
-            .navigationTitle(targetCollectionName.map { "Add to \($0)" } ?? "Add Feeds")
+            .navigationTitle(targetCollectionName.map { String(localized: "Add to \($0)") } ?? "Add Feeds".shown)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -248,7 +248,7 @@ struct AddFeedView: View {
             )) {
                 Button("OK", role: .cancel) { errorMessage = nil }
             } message: {
-                Text(errorMessage ?? "Unknown error")
+                Text(errorMessage ?? "")
             }
         }
         .sheetHeights([.medium, .large])

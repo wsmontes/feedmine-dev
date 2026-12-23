@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "ฟีดที่พบ: %lld บันทึกไปยัง “%@” หรือไม่",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "ฟีดที่พบ: %lld นำเข้าโดยไม่เพิ่มไปยังคอลเลกชั่นส่วนตัวหรือไม่",
   "The feeds were imported, but could not be saved to the collection: %@": "นำเข้าฟีดแล้ว แต่บันทึกไปยังคอลเลกชั่นไม่ได้: %@",
-  "Collection name cannot be empty.": "ชื่อคอลเลกชั่นต้องไม่เว้นว่าง"
+  "Collection name cannot be empty.": "ชื่อคอลเลกชั่นต้องไม่เว้นว่าง",
+  "All Sources": "แหล่งที่มาทั้งหมด",
+  "Full Backup": "ข้อมูลสำรองทั้งหมด",
+  "Plain Text": "ข้อความธรรมดา",
+  "Social Card": "โพสต์สำหรับโซเชียล",
+  "Source unavailable": "แหล่งที่มาใช้ไม่ได้",
+  "No posts yet": "ยังไม่มีโพสต์",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine รีเฟรชแหล่งที่มานี้ไม่ได้ ลองอีกครั้งหรือเปิดเว็บไซต์",
+  "The feed returned no posts. Its website may have an archive.": "ฟีดไม่ส่งโพสต์กลับมา เว็บไซต์อาจมีคลังเก่า",
+  "Add a source or refresh this collection.": "เพิ่มแหล่งที่มาหรือรีเฟรชคอลเลกชั่นนี้",
+  "Read": "อ่านแล้ว",
+  "Day Streak": "วันต่อเนื่อง",
+  "Global": "ทั่วโลก",
+  "The name cannot be empty.": "ชื่อต้องไม่เว้นว่าง",
+  "Select Sources, Articles, or both.": "เลือกแหล่งที่มา บทความ หรือทั้งสองอย่าง",
+  "Choose at least one reading language.": "เลือกภาษาสำหรับอ่านอย่างน้อยหนึ่งภาษา",
+  "Search: %@": "ค้นหา: %@"
 }

@@ -59,7 +59,7 @@ struct ExportView: View {
                 Section(quiet: "What to export") {
                     Picker("Scope", selection: $selectedScope) {
                         ForEach(ExportScope.allCases) { scope in
-                            Label(scope.rawValue, systemImage: scope.icon).tag(scope)
+                            Label(scope.shownName, systemImage: scope.icon).tag(scope)
                         }
                     }
                     .pickerStyle(.menu)
@@ -115,7 +115,7 @@ struct ExportView: View {
                             updatePreview()
                         } label: {
                             HStack {
-                                Label(format.rawValue, systemImage: format.icon)
+                                Label(format.shownName, systemImage: format.icon)
                                     .foregroundStyle(.primary)
                                 Spacer()
                                 if selectedFormat == format {
@@ -273,9 +273,9 @@ struct ExportView: View {
             }
         case .html:
             if selectedScope == .bookmarks {
-                preview = "HTML reading list (\(bookmarkedArticles.count) articles). Dark mode ready."
+                preview = "HTML · " + String(localized: "\(bookmarkedArticles.count) bookmarks")
             } else {
-                preview = "HTML blogroll (\(allSources.count) feeds, \(Set(allSources.map(\.category)).count) collections). Dark mode ready."
+                preview = "HTML · " + String(localized: "\(allSources.count) feeds")
             }
         case .shareLink:
             // `ExportEngine.shareLink` writes a temp OPML for a batch selection: the preview used to call
@@ -284,7 +284,7 @@ struct ExportView: View {
             if allSources.count == 1, let only = allSources.first {
                 if case .text(let s) = ExportEngine.shareLink(sources: [only]) { preview = s }
             } else {
-                preview = "Share \(allSources.count) feeds as an OPML attachment"
+                preview = "OPML · " + String(localized: "\(allSources.count) feeds")
             }
         case .socialCard:
             let stats = ExportEngine.SocialCardStats(
@@ -297,7 +297,7 @@ struct ExportView: View {
         if selectedScope != .bookmarks,
            Self.wholeDocumentFormats.contains(selectedFormat),
            allSources.count > sources.count {
-            preview += "\n… preview of the first \(sources.count) of \(allSources.count) sources"
+            preview += "\n… " + String(localized: "\(sources.count) of \(allSources.count)")
         }
     }
 
@@ -397,9 +397,6 @@ struct ExportView: View {
     }
 
     private func presentShareSheet(items: [Any]) {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let root = windowScene.windows.first?.rootViewController else { return }
-        let av = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        root.present(av, animated: true)
+        ShareSheet.present(items)
     }
 }

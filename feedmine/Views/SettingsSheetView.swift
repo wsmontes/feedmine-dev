@@ -205,6 +205,7 @@ struct SettingsSheetView: View {
                             loader.resetAllSourceToggles()
                             UserDefaults.standard.removeObject(forKey: "hasSeenOnboarding")
                             loader.clearAllFilters()
+                            dismiss()
                         }
                     }
 
@@ -220,7 +221,7 @@ struct SettingsSheetView: View {
                 // MARK: - Share Stats
                 Section {
                     Button {
-                        let topCat = stats.topCategory ?? "None"
+                        let topCat = stats.topCategory ?? "—"
                         if let image = renderStatsCard(
                             readCount: stats.read,
                             bookmarkCount: loader.bookmarkedIDs.count,
@@ -228,11 +229,7 @@ struct SettingsSheetView: View {
                             topCategory: topCat,
                             sourceCount: loader.sourceCount
                         ) {
-                            let av = UIActivityViewController(activityItems: [image], applicationActivities: nil)
-                            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                               let root = windowScene.windows.first?.rootViewController {
-                                root.present(av, animated: true)
-                            }
+                            ShareSheet.present([image])
                         }
                     } label: {
                         Label("Share My Stats", systemImage: "chart.bar.fill")
@@ -256,7 +253,9 @@ struct SettingsSheetView: View {
                         Label("Privacy", systemImage: "hand.raised.fill")
                     }
                     Button {
+                        // The introduction belongs to the feed: it opens there, under this sheet.
                         hasSeenOnboarding = false
+                        dismiss()
                     } label: {
                         Label("Re-watch Intro", systemImage: "sparkles")
                     }
@@ -397,10 +396,10 @@ struct SettingsSheetView: View {
 
     private func styleDescription(_ style: FontStyle) -> String {
         switch style {
-        case .system: return "San Francisco — weight shifts with time of day"
-        case .newYork: return "New York — serif editorial, fixed"
-        case .sfMono: return "SF Mono — technical, fixed"
-        case .georgia: return "Georgia — serif headlines, SF body"
+        case .system: return "San Francisco — weight shifts with time of day".shown
+        case .newYork: return "New York — serif editorial, fixed".shown
+        case .sfMono: return "SF Mono — technical, fixed".shown
+        case .georgia: return "Georgia — serif headlines, SF body".shown
         }
     }
 

@@ -26,11 +26,11 @@ struct StatsShareCard: View {
 
             // Stats grid
             HStack(spacing: 0) {
-                StatBlock(value: "\(readCount)", label: "Read", icon: "eye.fill", color: .blue)
+                StatBlock(value: "\(readCount)", label: "Read".shown, icon: "eye.fill", color: .blue)
                 Divider().frame(height: 50)
-                StatBlock(value: "\(bookmarkCount)", label: "Saved", icon: "bookmark.fill", color: .yellow)
+                StatBlock(value: "\(bookmarkCount)", label: "Saved".shown, icon: "bookmark.fill", color: .yellow)
                 Divider().frame(height: 50)
-                StatBlock(value: "\(streakCount)", label: "Day Streak", icon: "flame.fill", color: .orange)
+                StatBlock(value: "\(streakCount)", label: "Day Streak".shown, icon: "flame.fill", color: .orange)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
@@ -122,4 +122,15 @@ func renderStatsCard(
     let renderer = ImageRenderer(content: view)
     renderer.scale = UIScreen.main.scale
     return renderer.uiImage
+}
+
+@MainActor
+enum ShareSheet {
+    /// Opens the share sheet over whatever is in front: a screen already covered by a sheet cannot show another.
+    static func present(_ items: [Any]) {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              var front = (scene.keyWindow ?? scene.windows.first)?.rootViewController else { return }
+        while let next = front.presentedViewController, !next.isBeingDismissed { front = next }
+        front.present(UIActivityViewController(activityItems: items, applicationActivities: nil), animated: true)
+    }
 }

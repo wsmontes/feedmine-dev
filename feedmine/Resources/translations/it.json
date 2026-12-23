@@ -221,5 +221,21 @@
   "·%lld fetched": "·%lld recuperati",
   "·%lld sources": "·%lld fonti",
   "🎧%lld": "🎧%lld",
-  "We are keeping you entertained while the content arrives.": "Ti teniamo compagnia mentre arrivano i contenuti."
+  "We are keeping you entertained while the content arrives.": "Ti teniamo compagnia mentre arrivano i contenuti.",
+  "All Sources": "Tutte le fonti",
+  "Full Backup": "Backup completo",
+  "Plain Text": "Testo semplice",
+  "Social Card": "Post per i social",
+  "Source unavailable": "Fonte non disponibile",
+  "No posts yet": "Ancora nessun post",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine non è riuscito ad aggiornare questa fonte. Riprova o apri il suo sito web.",
+  "The feed returned no posts. Its website may have an archive.": "Il feed non ha restituito post. Il sito web potrebbe avere un archivio.",
+  "Add a source or refresh this collection.": "Aggiungi una fonte o aggiorna questa raccolta.",
+  "Read": "Letti",
+  "Day Streak": "Giorni di fila",
+  "Global": "Globale",
+  "The name cannot be empty.": "Il nome non può essere vuoto.",
+  "Select Sources, Articles, or both.": "Seleziona Fonti, Articoli o entrambi.",
+  "Choose at least one reading language.": "Scegli almeno una lingua di lettura.",
+  "Search: %@": "Ricerca: %@"
 }

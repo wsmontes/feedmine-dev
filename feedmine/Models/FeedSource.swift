@@ -5,6 +5,15 @@ enum MediaKind: String, Codable, Sendable {
     case video
     case audio
     case forum
+
+    var shownName: String {
+        switch self {
+        case .text:  return "Articles".shown
+        case .video: return "Videos".shown
+        case .audio: return "Podcasts".shown
+        case .forum: return "Forums".shown
+        }
+    }
 }
 
 struct FeedSource: Codable, Identifiable, Equatable, Sendable {

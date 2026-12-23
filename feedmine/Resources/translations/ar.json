@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "الخلاصات التي عُثر عليها: %lld. هل تريد حفظها في «%@»؟",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "الخلاصات التي عُثر عليها: %lld. هل تريد استيرادها دون إضافتها إلى مجموعة شخصية؟",
   "The feeds were imported, but could not be saved to the collection: %@": "استُوردت الخلاصات، لكن تعذر حفظها في المجموعة: %@",
-  "Collection name cannot be empty.": "لا يمكن ترك اسم المجموعة فارغًا."
+  "Collection name cannot be empty.": "لا يمكن ترك اسم المجموعة فارغًا.",
+  "All Sources": "كل المصادر",
+  "Full Backup": "نسخة احتياطية كاملة",
+  "Plain Text": "نص عادي",
+  "Social Card": "منشور للشبكات الاجتماعية",
+  "Source unavailable": "المصدر غير متاح",
+  "No posts yet": "لا توجد منشورات بعد",
+  "Feedmine could not refresh this source. Try again or open its website.": "تعذّر على Feedmine تحديث هذا المصدر. حاول مجددًا أو افتح موقعه.",
+  "The feed returned no posts. Its website may have an archive.": "لم تُرجع الخلاصة أي منشورات. قد يكون لدى الموقع أرشيف.",
+  "Add a source or refresh this collection.": "أضف مصدرًا أو حدّث هذه المجموعة.",
+  "Read": "مقروءة",
+  "Day Streak": "أيام متتالية",
+  "Global": "عالمي",
+  "The name cannot be empty.": "لا يمكن أن يكون الاسم فارغًا.",
+  "Select Sources, Articles, or both.": "اختر المصادر أو المقالات أو كليهما.",
+  "Choose at least one reading language.": "اختر لغة قراءة واحدة على الأقل.",
+  "Search: %@": "بحث: %@"
 }

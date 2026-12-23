@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Знайдено стрічок: %lld. Зберегти в «%@»?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Знайдено стрічок: %lld. Імпортувати без додавання до особистої колекції?",
   "The feeds were imported, but could not be saved to the collection: %@": "Стрічки імпортовано, але не збережено до колекції: %@",
-  "Collection name cannot be empty.": "Введіть назву колекції."
+  "Collection name cannot be empty.": "Введіть назву колекції.",
+  "All Sources": "Усі джерела",
+  "Full Backup": "Повна резервна копія",
+  "Plain Text": "Звичайний текст",
+  "Social Card": "Допис для соцмереж",
+  "Source unavailable": "Джерело недоступне",
+  "No posts yet": "Дописів ще немає",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine не вдалося оновити це джерело. Спробуйте ще раз або відкрийте його сайт.",
+  "The feed returned no posts. Its website may have an archive.": "Стрічка не повернула дописів. На сайті може бути архів.",
+  "Add a source or refresh this collection.": "Додайте джерело або оновіть цю колекцію.",
+  "Read": "Прочитано",
+  "Day Streak": "Днів поспіль",
+  "Global": "Увесь світ",
+  "The name cannot be empty.": "Назва не може бути порожньою.",
+  "Select Sources, Articles, or both.": "Виберіть «Джерела», «Статті» або обидва варіанти.",
+  "Choose at least one reading language.": "Виберіть принаймні одну мову читання.",
+  "Search: %@": "Пошук: %@"
 }

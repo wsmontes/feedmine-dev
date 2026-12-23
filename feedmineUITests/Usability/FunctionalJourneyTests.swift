@@ -242,6 +242,36 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertTrue(waitUntil(30) { self.cards.count > 1 }, "The feed must come back")
     }
 
+    /// The introduction opened behind Settings, and the button seemed to do nothing.
+    func testTheIntroductionCanBeSeenAgain() {
+        launch()
+        more("Settings")
+        let intro = app.buttons["Re-watch Intro"]
+        for _ in 0..<6 where !intro.isHittable { app.swipeUp() }
+        tap(intro, "Re-watch Intro")
+        let shape = app.buttons["Shape my feed"]
+        XCTAssertTrue(shape.waitForExistence(timeout: 10) && waitUntil(5) { shape.isHittable }, "The introduction must be in front")
+    }
+
+    /// The share sheet was asked of the screen under the open sheet, which cannot show it.
+    func testStatsAreSharedFromSettings() {
+        launch()
+        more("Settings")
+        let share = app.buttons["Share My Stats"]
+        for _ in 0..<6 where !share.isHittable { app.swipeUp() }
+        tap(share, "Share My Stats")
+        XCTAssertTrue(shareSheet.waitForExistence(timeout: 15), "The share sheet must open over Settings")
+    }
+
+    func testAnExportIsShared() {
+        launch()
+        more("Export")
+        let share = app.buttons["Share"]
+        for _ in 0..<6 where !share.isHittable { app.swipeUp() }
+        tap(share, "Share")
+        XCTAssertTrue(shareSheet.waitForExistence(timeout: 30), "The share sheet must open over Export")
+    }
+
     func testAnAddedSourceCanBeRemoved() throws {
         launch()
         app.open(try XCTUnwrap(URL(string: "feedmine://import?url=https://www.githubstatus.com/history.rss")))
@@ -407,6 +437,8 @@ final class FunctionalJourneyTests: XCTestCase {
     }
 
     // MARK: - What a reader sees
+
+    private var shareSheet: XCUIElement { app.otherElements["ActivityListView"] }
 
     private var cards: XCUIElementQuery {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed-item-'"))

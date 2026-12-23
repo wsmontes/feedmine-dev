@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Nájdené kanály: %lld. Uložiť do „%@“?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Nájdené kanály: %lld. Importovať bez pridania do osobnej zbierky?",
   "The feeds were imported, but could not be saved to the collection: %@": "Kanály boli importované, ale nepodarilo sa ich uložiť do zbierky: %@",
-  "Collection name cannot be empty.": "Názov zbierky nesmie byť prázdny."
+  "Collection name cannot be empty.": "Názov zbierky nesmie byť prázdny.",
+  "All Sources": "Všetky zdroje",
+  "Full Backup": "Úplná záloha",
+  "Plain Text": "Obyčajný text",
+  "Social Card": "Príspevok na sociálne siete",
+  "Source unavailable": "Zdroj nie je dostupný",
+  "No posts yet": "Zatiaľ žiadne príspevky",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine nemohol tento zdroj obnoviť. Skúste to znova alebo otvorte jeho web.",
+  "The feed returned no posts. Its website may have an archive.": "Kanál nevrátil žiadne príspevky. Web môže mať archív.",
+  "Add a source or refresh this collection.": "Pridajte zdroj alebo obnovte túto zbierku.",
+  "Read": "Prečítané",
+  "Day Streak": "Dni v rade",
+  "Global": "Svet",
+  "The name cannot be empty.": "Názov nesmie byť prázdny.",
+  "Select Sources, Articles, or both.": "Vyberte Zdroje, Články alebo oboje.",
+  "Choose at least one reading language.": "Vyberte aspoň jeden jazyk čítania.",
+  "Search: %@": "Hľadanie: %@"
 }

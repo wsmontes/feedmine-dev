@@ -37,7 +37,7 @@ struct ClipboardBanner: View {
                             name: .feedImportCompleted,
                             object: nil,
                             userInfo: ["message": result.importedCount > 0
-                                ? "Feed imported" : "Could not import feed"]
+                                ? String(localized: "\(result.importedCount) imported") : String(localized: "Could not import feed")]
                         )
                         importing = false
                         dismissed = true

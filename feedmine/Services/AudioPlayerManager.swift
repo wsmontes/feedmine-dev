@@ -294,7 +294,7 @@ final class AudioPlayerManager {
         lastPlaybackError = nil
 
         guard let url = item.audioPlaybackURL else {
-            lastPlaybackError = "Audio unavailable"
+            lastPlaybackError = "Audio unavailable".shown
             return false
         }
         start(item, from: url, artwork: artwork)
@@ -360,7 +360,7 @@ final class AudioPlayerManager {
                       self.currentItem?.id == item.id else { return }
                 if failed {
                     self.isPlaying = false
-                    self.lastPlaybackError = "Playback failed"
+                    self.lastPlaybackError = "Audio unavailable".shown
                     self.updateNowPlaying()
                 }
             }

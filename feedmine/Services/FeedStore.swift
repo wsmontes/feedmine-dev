@@ -7046,7 +7046,7 @@ final class FeedStore {
                 if !seedItems.isEmpty {
                     let name: String
                     if region == "global" {
-                        name = "Global feeds"
+                        name = "Global".shown
                     } else if region.hasPrefix("topic/") {
                         // Derive a human-readable name from the topic path
                         let topicPath = String(region.dropFirst(6))  // strip "topic/"
@@ -7059,9 +7059,9 @@ final class FeedStore {
                     // Inform user about filter mismatch
                     let visibleCount = self.applyFilters(seedItems).count
                     if visibleCount == 0 && !seedItems.isEmpty {
-                        self.lastToggleMessage = "\(name): \(seedItems.count) articles (0 match current filter)"
+                        self.lastToggleMessage = String(localized: "No articles found for \(name)")
                     } else {
-                        self.lastToggleMessage = "\(name): \(seedItems.count) new articles"
+                        self.lastToggleMessage = "\(name): " + String(localized: "\(seedItems.count) new")
                     }
                 }
                 guard !Task.isCancelled else { return }

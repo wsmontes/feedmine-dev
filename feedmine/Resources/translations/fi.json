@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Löydetyt syötteet: %lld. Tallennetaanko kohteeseen ”%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Löydetyt syötteet: %lld. Tuodaanko ne lisäämättä omaan kokoelmaan?",
   "The feeds were imported, but could not be saved to the collection: %@": "Syötteet tuotiin, mutta niitä ei voitu tallentaa kokoelmaan: %@",
-  "Collection name cannot be empty.": "Kokoelman nimi ei voi olla tyhjä."
+  "Collection name cannot be empty.": "Kokoelman nimi ei voi olla tyhjä.",
+  "All Sources": "Kaikki lähteet",
+  "Full Backup": "Täysi varmuuskopio",
+  "Plain Text": "Pelkkä teksti",
+  "Social Card": "Julkaisu someen",
+  "Source unavailable": "Lähde ei ole saatavilla",
+  "No posts yet": "Ei vielä julkaisuja",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine ei voinut päivittää tätä lähdettä. Yritä uudelleen tai avaa sen verkkosivusto.",
+  "The feed returned no posts. Its website may have an archive.": "Syöte ei palauttanut julkaisuja. Verkkosivustolla voi olla arkisto.",
+  "Add a source or refresh this collection.": "Lisää lähde tai päivitä tämä kokoelma.",
+  "Read": "Luettu",
+  "Day Streak": "Päivää putkeen",
+  "Global": "Maailma",
+  "The name cannot be empty.": "Nimi ei voi olla tyhjä.",
+  "Select Sources, Articles, or both.": "Valitse Lähteet, Artikkelit tai molemmat.",
+  "Choose at least one reading language.": "Valitse vähintään yksi lukukieli.",
+  "Search: %@": "Haku: %@"
 }

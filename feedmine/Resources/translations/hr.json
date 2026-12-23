@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Pronađeni kanali: %lld. Spremiti u „%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Pronađeni kanali: %lld. Uvesti bez dodavanja u osobnu zbirku?",
   "The feeds were imported, but could not be saved to the collection: %@": "Kanali su uvezeni, ali nisu se mogli spremiti u zbirku: %@",
-  "Collection name cannot be empty.": "Naziv zbirke ne može biti prazan."
+  "Collection name cannot be empty.": "Naziv zbirke ne može biti prazan.",
+  "All Sources": "Svi izvori",
+  "Full Backup": "Potpuna sigurnosna kopija",
+  "Plain Text": "Obični tekst",
+  "Social Card": "Objava za društvene mreže",
+  "Source unavailable": "Izvor nije dostupan",
+  "No posts yet": "Još nema objava",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine nije mogao osvježiti ovaj izvor. Pokušajte ponovno ili otvorite njegovo web-mjesto.",
+  "The feed returned no posts. Its website may have an archive.": "Kanal nije vratio objave. Web-mjesto možda ima arhivu.",
+  "Add a source or refresh this collection.": "Dodajte izvor ili osvježite ovu zbirku.",
+  "Read": "Pročitano",
+  "Day Streak": "Dana zaredom",
+  "Global": "Svijet",
+  "The name cannot be empty.": "Naziv ne može biti prazan.",
+  "Select Sources, Articles, or both.": "Odaberite Izvore, Članke ili oboje.",
+  "Choose at least one reading language.": "Odaberite barem jedan jezik čitanja.",
+  "Search: %@": "Traženje: %@"
 }

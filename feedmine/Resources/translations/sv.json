@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Hittade flöden: %lld. Spara i ”%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Hittade flöden: %lld. Importera utan att lägga till dem i en personlig samling?",
   "The feeds were imported, but could not be saved to the collection: %@": "Flödena importerades men kunde inte sparas i samlingen: %@",
-  "Collection name cannot be empty.": "Samlingen måste ha ett namn."
+  "Collection name cannot be empty.": "Samlingen måste ha ett namn.",
+  "All Sources": "Alla källor",
+  "Full Backup": "Fullständig säkerhetskopia",
+  "Plain Text": "Oformaterad text",
+  "Social Card": "Inlägg för sociala medier",
+  "Source unavailable": "Källan är inte tillgänglig",
+  "No posts yet": "Inga inlägg ännu",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine kunde inte uppdatera källan. Försök igen eller öppna webbplatsen.",
+  "The feed returned no posts. Its website may have an archive.": "Flödet gav inga inlägg. Webbplatsen kan ha ett arkiv.",
+  "Add a source or refresh this collection.": "Lägg till en källa eller uppdatera samlingen.",
+  "Read": "Lästa",
+  "Day Streak": "Dagar i rad",
+  "Global": "Globalt",
+  "The name cannot be empty.": "Namnet får inte vara tomt.",
+  "Select Sources, Articles, or both.": "Välj Källor, Artiklar eller båda.",
+  "Choose at least one reading language.": "Välj minst ett lässpråk.",
+  "Search: %@": "Sökning: %@"
 }

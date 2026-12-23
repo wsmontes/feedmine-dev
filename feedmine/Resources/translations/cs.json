@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Nalezené kanály: %lld. Uložit do „%@“?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Nalezené kanály: %lld. Importovat bez přidání do osobní sbírky?",
   "The feeds were imported, but could not be saved to the collection: %@": "Kanály byly importovány, ale nepodařilo se je uložit do sbírky: %@",
-  "Collection name cannot be empty.": "Název sbírky nesmí být prázdný."
+  "Collection name cannot be empty.": "Název sbírky nesmí být prázdný.",
+  "All Sources": "Všechny zdroje",
+  "Full Backup": "Úplná záloha",
+  "Plain Text": "Prostý text",
+  "Social Card": "Příspěvek na sociální sítě",
+  "Source unavailable": "Zdroj není dostupný",
+  "No posts yet": "Zatím žádné příspěvky",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine nemohl tento zdroj obnovit. Zkuste to znovu nebo otevřete jeho web.",
+  "The feed returned no posts. Its website may have an archive.": "Kanál nevrátil žádné příspěvky. Web může mít archiv.",
+  "Add a source or refresh this collection.": "Přidejte zdroj nebo obnovte tuto sbírku.",
+  "Read": "Přečteno",
+  "Day Streak": "Dny v řadě",
+  "Global": "Svět",
+  "The name cannot be empty.": "Název nesmí být prázdný.",
+  "Select Sources, Articles, or both.": "Vyberte Zdroje, Články nebo obojí.",
+  "Choose at least one reading language.": "Vyberte alespoň jeden jazyk čtení.",
+  "Search: %@": "Hledání: %@"
 }

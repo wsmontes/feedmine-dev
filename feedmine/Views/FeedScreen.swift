@@ -342,7 +342,7 @@ struct FeedScreen: View {
             // imported source opened from `feedmine://source?url=…` refreshed an endpoint without its
             // credentials.
             selectedSource = SourceReference(
-                title: "Source",
+                title: "Source".shown,
                 feedURL: feedURL,
                 category: "",
                 region: "global",
@@ -729,12 +729,12 @@ struct FeedScreen: View {
 
             HStack(spacing: 18) {
                 searchScopeButton(
-                    title: "Sources",
+                    title: "Sources".shown,
                     isOn: $searchIncludesSources,
                     accessibilityID: "search-sources-toggle"
                 )
                 searchScopeButton(
-                    title: "Contents",
+                    title: "Articles".shown,
                     isOn: $searchIncludesContents,
                     accessibilityID: "search-contents-toggle"
                 )
@@ -1005,7 +1005,7 @@ struct FeedScreen: View {
                             HStack {
                                 Image(systemName: "bookmark.fill")
                                     .foregroundStyle(engine.ink)
-                                Text(loader.selectedBookmarkListName ?? "Bookmarks")
+                                Text(loader.selectedBookmarkListName ?? "Bookmarks".shown)
                                     .font(.headline)
                                     .fontWeight(.semibold)
                                 Spacer()

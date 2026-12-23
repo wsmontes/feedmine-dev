@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Znalezione kanały: %lld. Zapisać w „%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Znalezione kanały: %lld. Zaimportować bez dodawania do kolekcji osobistej?",
   "The feeds were imported, but could not be saved to the collection: %@": "Kanały zaimportowano, ale nie udało się zapisać ich w kolekcji: %@",
-  "Collection name cannot be empty.": "Nazwa kolekcji nie może być pusta."
+  "Collection name cannot be empty.": "Nazwa kolekcji nie może być pusta.",
+  "All Sources": "Wszystkie źródła",
+  "Full Backup": "Pełna kopia zapasowa",
+  "Plain Text": "Zwykły tekst",
+  "Social Card": "Post do mediów społecznościowych",
+  "Source unavailable": "Źródło niedostępne",
+  "No posts yet": "Nie ma jeszcze wpisów",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine nie może odświeżyć tego źródła. Spróbuj ponownie lub otwórz jego witrynę.",
+  "The feed returned no posts. Its website may have an archive.": "Kanał nie zwrócił wpisów. Witryna może mieć archiwum.",
+  "Add a source or refresh this collection.": "Dodaj źródło lub odśwież tę kolekcję.",
+  "Read": "Przeczytane",
+  "Day Streak": "Dni z rzędu",
+  "Global": "Świat",
+  "The name cannot be empty.": "Nazwa nie może być pusta.",
+  "Select Sources, Articles, or both.": "Wybierz Źródła, Artykuły lub oba.",
+  "Choose at least one reading language.": "Wybierz co najmniej jeden język czytania.",
+  "Search: %@": "Szukaj: %@"
 }

@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "找到的订阅源：%lld。保存到“%@”？",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "找到的订阅源：%lld。不加入个人合集直接导入？",
   "The feeds were imported, but could not be saved to the collection: %@": "订阅源已导入，但无法保存到合集：%@",
-  "Collection name cannot be empty.": "合集名称不能为空。"
+  "Collection name cannot be empty.": "合集名称不能为空。",
+  "All Sources": "所有来源",
+  "Full Backup": "完整备份",
+  "Plain Text": "纯文本",
+  "Social Card": "社交媒体帖子",
+  "Source unavailable": "来源不可用",
+  "No posts yet": "还没有内容",
+  "Feedmine could not refresh this source. Try again or open its website.": "无法刷新此来源。请重试或打开其网站。",
+  "The feed returned no posts. Its website may have an archive.": "订阅源没有返回内容。其网站可能有存档。",
+  "Add a source or refresh this collection.": "添加来源或刷新此合集。",
+  "Read": "已读",
+  "Day Streak": "连续天数",
+  "Global": "全球",
+  "The name cannot be empty.": "名称不能为空。",
+  "Select Sources, Articles, or both.": "请选择来源、文章或两者。",
+  "Choose at least one reading language.": "请至少选择一种阅读语言。",
+  "Search: %@": "搜索：%@"
 }

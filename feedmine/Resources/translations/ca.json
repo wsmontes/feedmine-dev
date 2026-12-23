@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Canals trobats: %lld. Vols desar-los a «%@»?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Canals trobats: %lld. Vols importar-los sense afegir-los a una col·lecció personal?",
   "The feeds were imported, but could not be saved to the collection: %@": "Els canals s’han importat, però no s’han pogut desar a la col·lecció: %@",
-  "Collection name cannot be empty.": "El nom de la col·lecció no pot estar buit."
+  "Collection name cannot be empty.": "El nom de la col·lecció no pot estar buit.",
+  "All Sources": "Totes les fonts",
+  "Full Backup": "Còpia de seguretat completa",
+  "Plain Text": "Text sense format",
+  "Social Card": "Publicació per a xarxes",
+  "Source unavailable": "Font no disponible",
+  "No posts yet": "Encara no hi ha publicacions",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine no ha pogut actualitzar aquesta font. Torna-ho a provar o obre’n el web.",
+  "The feed returned no posts. Its website may have an archive.": "El canal no ha retornat publicacions. El web pot tenir un arxiu.",
+  "Add a source or refresh this collection.": "Afegeix una font o actualitza aquesta col·lecció.",
+  "Read": "Llegits",
+  "Day Streak": "Dies seguits",
+  "Global": "Global",
+  "The name cannot be empty.": "El nom no pot estar buit.",
+  "Select Sources, Articles, or both.": "Selecciona Fonts, Articles o tots dos.",
+  "Choose at least one reading language.": "Tria almenys una llengua de lectura.",
+  "Search: %@": "Cerca: %@"
 }

@@ -108,7 +108,7 @@ struct CollectionManagementView: View {
             )) {
                 Button("OK", role: .cancel) { errorMessage = nil }
             } message: {
-                Text(errorMessage ?? "Unknown error")
+                Text(errorMessage ?? "")
             }
         }
         .task { await reload() }
@@ -221,7 +221,7 @@ private struct SourceCollectionDetailView: View {
             set: { if !$0 { errorMessage = nil } }
         )) {
             Button("OK", role: .cancel) { errorMessage = nil }
-        } message: { Text(errorMessage ?? "Unknown error") }
+        } message: { Text(errorMessage ?? "") }
     }
 
     private func reload() async {
@@ -304,7 +304,7 @@ struct AddSourceToCollectionSheet: View {
             set: { if !$0 { errorMessage = nil } }
         )) {
             Button("OK", role: .cancel) { errorMessage = nil }
-        } message: { Text(errorMessage ?? "Unknown error") }
+        } message: { Text(errorMessage ?? "") }
     }
 
     private func reload() async {
@@ -496,14 +496,14 @@ struct SourceFeedView: View {
     }
 
     private var emptyTitle: String {
-        result?.fetchStatus == .failed ? "Source unavailable" : "No posts exposed"
+        result?.fetchStatus == .failed ? "Source unavailable".shown : "No posts yet".shown
     }
 
     private var emptyDescription: String {
         if result?.fetchStatus == .failed {
-            return "Feedmine could not refresh this source, and no local history is available. Try again or open its website."
+            return "Feedmine could not refresh this source. Try again or open its website.".shown
         }
-        return "The feed endpoint returned no posts. Its website may still have an archive."
+        return "The feed returned no posts. Its website may have an archive.".shown
     }
 
     private func load() async {
@@ -658,7 +658,7 @@ private struct SourceCollectionFeedView: View {
                         ContentUnavailableView(
                             "No collection posts",
                             systemImage: "rectangle.stack",
-                            description: Text(errorMessage ?? "Add a source or try refreshing this collection.")
+                            description: Text(errorMessage ?? "Add a source or refresh this collection.".shown)
                         )
                         .padding(.top, 40)
                     }

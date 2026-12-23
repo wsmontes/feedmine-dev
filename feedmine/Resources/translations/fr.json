@@ -221,5 +221,21 @@
   "·%lld fetched": "·%lld récupérés",
   "·%lld sources": "·%lld sources",
   "🎧%lld": "🎧%lld",
-  "We are keeping you entertained while the content arrives.": "On vous fait patienter pendant que le contenu arrive."
+  "We are keeping you entertained while the content arrives.": "On vous fait patienter pendant que le contenu arrive.",
+  "All Sources": "Toutes les sources",
+  "Full Backup": "Sauvegarde complète",
+  "Plain Text": "Texte brut",
+  "Social Card": "Publication pour réseaux sociaux",
+  "Source unavailable": "Source indisponible",
+  "No posts yet": "Aucune publication pour l’instant",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine n’a pas pu actualiser cette source. Réessayez ou ouvrez son site web.",
+  "The feed returned no posts. Its website may have an archive.": "Le flux n’a renvoyé aucune publication. Son site web a peut-être des archives.",
+  "Add a source or refresh this collection.": "Ajoutez une source ou actualisez cette collection.",
+  "Read": "Lus",
+  "Day Streak": "Jours d’affilée",
+  "Global": "Mondial",
+  "The name cannot be empty.": "Le nom ne peut pas être vide.",
+  "Select Sources, Articles, or both.": "Sélectionnez Sources, Articles ou les deux.",
+  "Choose at least one reading language.": "Choisissez au moins une langue de lecture.",
+  "Search: %@": "Recherche : %@"
 }

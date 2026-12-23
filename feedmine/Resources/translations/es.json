@@ -221,5 +221,21 @@
   "theatermasks.fill": "theatermasks.fill",
   "wifi.slash": "wifi.slash",
   "%lld B": "%lld B",
-  "%lld KB": "%lld KB"
+  "%lld KB": "%lld KB",
+  "All Sources": "Todas las fuentes",
+  "Full Backup": "Copia de seguridad completa",
+  "Plain Text": "Texto sin formato",
+  "Social Card": "Publicación para redes",
+  "Source unavailable": "Fuente no disponible",
+  "No posts yet": "Aún no hay publicaciones",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine no pudo actualizar esta fuente. Inténtalo de nuevo o abre su sitio web.",
+  "The feed returned no posts. Its website may have an archive.": "El canal no devolvió publicaciones. Su sitio web puede tener un archivo.",
+  "Add a source or refresh this collection.": "Añade una fuente o actualiza esta colección.",
+  "Read": "Leídos",
+  "Day Streak": "Días seguidos",
+  "Global": "Global",
+  "The name cannot be empty.": "El nombre no puede estar vacío.",
+  "Select Sources, Articles, or both.": "Selecciona Fuentes, Artículos o ambos.",
+  "Choose at least one reading language.": "Elige al menos un idioma de lectura.",
+  "Search: %@": "Búsqueda: %@"
 }

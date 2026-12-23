@@ -52,7 +52,7 @@ struct CatalogExploreView: View {
                     .foregroundStyle(.quiet)
                     .font(.subheadline)
 
-                TextField("Search catalog...", text: $viewModel.searchText)
+                TextField("Search", text: $viewModel.searchText)
                     .autocorrectionDisabled()
                     .font(.subheadline)
 
@@ -101,7 +101,7 @@ struct CatalogExploreView: View {
     private var browseContent: some View {
         List {
             if !viewModel.nodes.isEmpty {
-                Section(quiet: "Nodes") {
+                Section(quiet: "Categories") {
                     ForEach(viewModel.nodes) { node in
                         nodeRow(node)
                     }
@@ -148,7 +148,7 @@ struct CatalogExploreView: View {
                     }
                 } header: {
                     let count = viewModel.estimatedTotalCount ?? viewModel.searchResults.count
-                    Text("Search Results (\(count))")
+                    Text("\(count) sources")
                 }
             }
 
@@ -282,25 +282,19 @@ struct CatalogExploreView: View {
     private func sourceDetailsView(_ details: SourceDetails) -> some View {
         NavigationStack {
             List {
-                Section(quiet: "Info") {
-                    LabeledContent("Title", value: details.title)
-                    LabeledContent("URL") {
+                Section(quiet: "About") {
+                    LabeledContent("Name", value: details.title)
+                    LabeledContent(String("URL")) {
                         Text(details.declaredURL.absoluteString)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .font(.caption)
                     }
-                    LabeledContent("Request") {
-                        Text(details.requestURL.absoluteString)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .font(.caption)
-                    }
-                    LabeledContent("Media") {
+                    LabeledContent("Content Type") {
                         HStack(spacing: 4) {
                             Image(systemName: details.mediaKind.icon)
                                 .foregroundStyle(.quiet)
-                            Text(details.mediaKind.rawValue.capitalized)
+                            Text(details.mediaKind.shownName)
                         }
                     }
                     if let lang = details.language {
@@ -309,7 +303,7 @@ struct CatalogExploreView: View {
                 }
 
                 if !details.placements.isEmpty {
-                    Section(quiet: "Placements (\(details.placements.count))") {
+                    Section(quiet: "Categories") {
                         ForEach(details.placements) { placement in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(placement.nodeName)

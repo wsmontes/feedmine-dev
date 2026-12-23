@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Số nguồn cấp tìm thấy: %lld. Lưu vào “%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Số nguồn cấp tìm thấy: %lld. Nhập mà không thêm vào bộ sưu tập cá nhân?",
   "The feeds were imported, but could not be saved to the collection: %@": "Đã nhập nguồn cấp nhưng không thể lưu vào bộ sưu tập: %@",
-  "Collection name cannot be empty.": "Tên bộ sưu tập không được để trống."
+  "Collection name cannot be empty.": "Tên bộ sưu tập không được để trống.",
+  "All Sources": "Tất cả nguồn",
+  "Full Backup": "Bản sao lưu đầy đủ",
+  "Plain Text": "Văn bản thuần",
+  "Social Card": "Bài đăng mạng xã hội",
+  "Source unavailable": "Nguồn không khả dụng",
+  "No posts yet": "Chưa có bài đăng",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine không thể làm mới nguồn này. Hãy thử lại hoặc mở trang web của nguồn.",
+  "The feed returned no posts. Its website may have an archive.": "Nguồn cấp không trả về bài đăng nào. Trang web có thể có kho lưu trữ.",
+  "Add a source or refresh this collection.": "Thêm một nguồn hoặc làm mới bộ sưu tập này.",
+  "Read": "Đã đọc",
+  "Day Streak": "Ngày liên tiếp",
+  "Global": "Toàn cầu",
+  "The name cannot be empty.": "Tên không được để trống.",
+  "Select Sources, Articles, or both.": "Chọn Nguồn, Bài viết hoặc cả hai.",
+  "Choose at least one reading language.": "Chọn ít nhất một ngôn ngữ đọc.",
+  "Search: %@": "Tìm kiếm: %@"
 }

@@ -25,7 +25,7 @@ struct FilterLensBar: View {
                 } else {
                 if !searchQuery.isEmpty {
                     FilterLensChip(
-                        title: "Search: \(searchQuery)",
+                        title: String(localized: "Search: \(searchQuery)"),
                         systemImage: "magnifyingglass",
                         tint: .indigo
                     ) {
@@ -128,12 +128,12 @@ struct FilterLensBar: View {
     }
 
     private func regionDisplayName(_ region: String) -> String {
-        if region == "global" { return "Global" }
+        if region == "global" { return "Global".shown }
 
         if region.hasPrefix("countries/") {
             let path = region.replacingOccurrences(of: "countries/", with: "")
             let parts = path.split(separator: "/").map(String.init)
-            guard let countrySlug = parts.first else { return "Country" }
+            guard let countrySlug = parts.first else { return "Country".shown }
 
             let country = "\(CountryStore.countryFlag(for: countrySlug)) \(CountryStore.countryName(for: countrySlug))"
             guard parts.count > 1 else { return country }

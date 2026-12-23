@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "見つかったフィード：%lld件。「%@」に保存しますか？",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "見つかったフィード：%lld件。個人コレクションに追加せずに読み込みますか？",
   "The feeds were imported, but could not be saved to the collection: %@": "フィードは読み込みましたが、コレクションに保存できませんでした：%@",
-  "Collection name cannot be empty.": "コレクション名を入力してください。"
+  "Collection name cannot be empty.": "コレクション名を入力してください。",
+  "All Sources": "すべてのソース",
+  "Full Backup": "完全バックアップ",
+  "Plain Text": "プレーンテキスト",
+  "Social Card": "SNS用の投稿",
+  "Source unavailable": "ソースを利用できません",
+  "No posts yet": "投稿はまだありません",
+  "Feedmine could not refresh this source. Try again or open its website.": "このソースを更新できませんでした。もう一度試すか、ウェブサイトを開いてください。",
+  "The feed returned no posts. Its website may have an archive.": "フィードに投稿がありませんでした。ウェブサイトに過去の記事があるかもしれません。",
+  "Add a source or refresh this collection.": "ソースを追加するか、このコレクションを更新してください。",
+  "Read": "既読",
+  "Day Streak": "連続日数",
+  "Global": "世界",
+  "The name cannot be empty.": "名前を入力してください。",
+  "Select Sources, Articles, or both.": "ソース、記事、またはその両方を選んでください。",
+  "Choose at least one reading language.": "読む言語を1つ以上選んでください。",
+  "Search: %@": "検索: %@"
 }

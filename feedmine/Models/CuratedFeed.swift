@@ -323,43 +323,41 @@ extension String {
     var curatedFeatureDisplayName: String {
         if hasPrefix("topic:"),
            let topic = CuratedTopic(rawValue: String(dropFirst("topic:".count))) {
-            return topic.displayName
+            return topic.displayName.shown
         }
         if hasPrefix("media:") {
-            return String(dropFirst("media:".count)).capitalized
+            let kind = String(dropFirst("media:".count))
+            return MediaKind(rawValue: kind)?.shownName ?? kind.capitalized
         }
         if hasPrefix("nature:") {
             return String(dropFirst("nature:".count))
                 .replacingOccurrences(of: "-", with: " ")
-                .capitalized
+                .capitalized.shown
         }
         if hasPrefix("region:") {
-            let raw = String(dropFirst("region:".count))
-                .replacingOccurrences(of: "countries/", with: "")
-                .replacingOccurrences(of: "_", with: " ")
-                .replacingOccurrences(of: "-", with: " ")
-            return raw == "global" ? "Global perspectives" : raw.capitalized
+            let raw = String(dropFirst("region:".count)).replacingOccurrences(of: "countries/", with: "")
+            return raw == "global" ? "Global".shown : CountryStore.countryName(for: raw)
         }
         if hasPrefix("scope:") {
             return dropFirst("scope:".count) == "regional"
-                ? "Regional perspectives"
-                : "Global perspectives"
+                ? "Countries".shown
+                : "Global".shown
         }
         if hasPrefix("editorial:"),
            let style = CuratedEditorialStyle(
                rawValue: String(dropFirst("editorial:".count))
            ) {
-            return style.displayName
+            return style.displayName.shown
         }
         if hasPrefix("prominence:") {
             return dropFirst("prominence:".count) == "recognized"
-                ? "Recognized sources"
-                : "Discovery sources"
+                ? "Recognized references".shown
+                : "Discovery".shown
         }
         if hasPrefix("depth:") {
             return dropFirst("depth:".count) == "specialist"
-                ? "Specialist depth"
-                : "Broad-audience coverage"
+                ? "Specialist depth".shown
+                : "General Interests".shown
         }
         return replacingOccurrences(of: "-", with: " ").capitalized
     }

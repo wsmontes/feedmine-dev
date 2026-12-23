@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Bulunan akışlar: %lld. “%@” içine kaydedilsin mi?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Bulunan akışlar: %lld. Kişisel koleksiyona eklenmeden içe aktarılsın mı?",
   "The feeds were imported, but could not be saved to the collection: %@": "Akışlar içe aktarıldı ama koleksiyona kaydedilemedi: %@",
-  "Collection name cannot be empty.": "Koleksiyon adı boş olamaz."
+  "Collection name cannot be empty.": "Koleksiyon adı boş olamaz.",
+  "All Sources": "Tüm Kaynaklar",
+  "Full Backup": "Tam Yedek",
+  "Plain Text": "Düz Metin",
+  "Social Card": "Sosyal Medya Gönderisi",
+  "Source unavailable": "Kaynak kullanılamıyor",
+  "No posts yet": "Henüz gönderi yok",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine bu kaynağı yenileyemedi. Yeniden deneyin veya web sitesini açın.",
+  "The feed returned no posts. Its website may have an archive.": "Akış hiç gönderi döndürmedi. Web sitesinde arşiv olabilir.",
+  "Add a source or refresh this collection.": "Bir kaynak ekleyin veya bu koleksiyonu yenileyin.",
+  "Read": "Okunan",
+  "Day Streak": "Gün Üst Üste",
+  "Global": "Küresel",
+  "The name cannot be empty.": "Ad boş olamaz.",
+  "Select Sources, Articles, or both.": "Kaynaklar, Makaleler veya ikisini birden seçin.",
+  "Choose at least one reading language.": "En az bir okuma dili seçin.",
+  "Search: %@": "Arama: %@"
 }

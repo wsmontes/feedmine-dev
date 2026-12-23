@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Talált hírcsatornák: %lld. Mented ide: „%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Talált hírcsatornák: %lld. Importálod őket személyes gyűjtemény nélkül?",
   "The feeds were imported, but could not be saved to the collection: %@": "A hírcsatornák importálása sikerült, de nem menthetők a gyűjteménybe: %@",
-  "Collection name cannot be empty.": "A gyűjtemény neve nem lehet üres."
+  "Collection name cannot be empty.": "A gyűjtemény neve nem lehet üres.",
+  "All Sources": "Összes forrás",
+  "Full Backup": "Teljes biztonsági mentés",
+  "Plain Text": "Egyszerű szöveg",
+  "Social Card": "Közösségi bejegyzés",
+  "Source unavailable": "A forrás nem érhető el",
+  "No posts yet": "Még nincsenek bejegyzések",
+  "Feedmine could not refresh this source. Try again or open its website.": "A Feedmine nem tudta frissíteni ezt a forrást. Próbáld újra, vagy nyisd meg a webhelyét.",
+  "The feed returned no posts. Its website may have an archive.": "A hírcsatorna nem adott vissza bejegyzést. A webhelyen lehet archívum.",
+  "Add a source or refresh this collection.": "Adj hozzá forrást, vagy frissítsd a gyűjteményt.",
+  "Read": "Elolvasva",
+  "Day Streak": "Egymást követő nap",
+  "Global": "Globális",
+  "The name cannot be empty.": "A név nem lehet üres.",
+  "Select Sources, Articles, or both.": "Válaszd a Források, a Cikkek vagy mindkettő lehetőséget.",
+  "Choose at least one reading language.": "Válassz legalább egy olvasási nyelvet.",
+  "Search: %@": "Keresés: %@"
 }

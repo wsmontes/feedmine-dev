@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Feed ditemukan: %lld. Simpan ke “%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Feed ditemukan: %lld. Impor tanpa menambahkannya ke koleksi pribadi?",
   "The feeds were imported, but could not be saved to the collection: %@": "Feed sudah diimpor, tetapi tidak dapat disimpan ke koleksi: %@",
-  "Collection name cannot be empty.": "Nama koleksi tidak boleh kosong."
+  "Collection name cannot be empty.": "Nama koleksi tidak boleh kosong.",
+  "All Sources": "Semua Sumber",
+  "Full Backup": "Cadangan Lengkap",
+  "Plain Text": "Teks Biasa",
+  "Social Card": "Kiriman Media Sosial",
+  "Source unavailable": "Sumber tidak tersedia",
+  "No posts yet": "Belum ada kiriman",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine tidak dapat menyegarkan sumber ini. Coba lagi atau buka situs webnya.",
+  "The feed returned no posts. Its website may have an archive.": "Feed tidak mengembalikan kiriman. Situs webnya mungkin memiliki arsip.",
+  "Add a source or refresh this collection.": "Tambahkan sumber atau segarkan koleksi ini.",
+  "Read": "Dibaca",
+  "Day Streak": "Hari Beruntun",
+  "Global": "Global",
+  "The name cannot be empty.": "Nama tidak boleh kosong.",
+  "Select Sources, Articles, or both.": "Pilih Sumber, Artikel, atau keduanya.",
+  "Choose at least one reading language.": "Pilih setidaknya satu bahasa bacaan.",
+  "Search: %@": "Pencarian: %@"
 }

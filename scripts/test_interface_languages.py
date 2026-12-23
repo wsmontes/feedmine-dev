@@ -52,7 +52,47 @@ def problems(language: str, strings: dict) -> list[str]:
     return found
 
 
+SHOWN = re.compile(
+    r'(?<![A-Za-z.])(?:Text|Label|Button|Toggle|Section|LabeledContent|Picker|Menu|TextField|NavigationLink|ProgressView'
+    r'|Link|ContentUnavailableView|String\(localized:)\(?\s*(?:quiet:\s*)?"((?:[^"\\\n]|\\.)*)"'
+    r'|\.(?:navigationTitle|accessibilityLabel|accessibilityHint)\((?:Text\()?"((?:[^"\\\n]|\\.)*)"'
+    r'|"((?:[^"\\\n]|\\.)*)"\.shown'
+)
+
+
+def key_of(literal: str) -> str:
+    """The catalogue's form of a Swift literal: each interpolation is one placeholder."""
+    out, index = "", 0
+    while index < len(literal):
+        if literal.startswith("\\(", index):
+            depth, index = 1, index + 2
+            while depth and index < len(literal):
+                depth += (literal[index] == "(") - (literal[index] == ")")
+                index += 1
+            out += "%"
+        else:
+            out += literal[index]
+            index += 1
+    return out.replace("\\n", "\n")
+
+
 class InterfaceLanguagesTests(unittest.TestCase):
+    def test_every_text_on_a_screen_is_in_the_catalogue(self):
+        strings = json.loads((ROOT / "Resources/Localizable.xcstrings").read_text(encoding="utf-8"))["strings"]
+        known = {PLACEHOLDER.sub("%", key) for key, entry in strings.items() if "ja" in entry.get("localizations", {})}
+        missing = []
+        for path in sorted(ROOT.rglob("*.swift")):
+            code = "\n".join("" if line.lstrip().startswith("//") else line for line in path.read_text(encoding="utf-8").split("\n"))
+            for match in SHOWN.finditer(code):
+                literal = next(group for group in match.groups() if group is not None)
+                # A quote inside an interpolation cuts the literal short: nothing to compare.
+                if literal.endswith("\\") or literal.count("(") != literal.count(")"):
+                    continue
+                key = key_of(literal)
+                if re.search("[A-Za-z]{2}", key) and key not in known and key != "FeedMine":
+                    missing.append(f"{path.name}: {key}")
+        self.assertEqual(missing, [])
+
     def test_every_language_offered_is_complete(self):
         strings = json.loads((ROOT / "Resources/Localizable.xcstrings").read_text(encoding="utf-8"))["strings"]
         offered = re.findall(r'Language\(code: "([^"]+)"', (ROOT / "Services/LocaleManager.swift").read_text())

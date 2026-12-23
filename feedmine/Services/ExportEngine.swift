@@ -10,6 +10,7 @@ enum ExportScope: String, CaseIterable, Identifiable {
     case bookmarks = "Bookmarks"
     case fullBackup = "Full Backup"
     var id: String { rawValue }
+    var shownName: String { self == .enabledOnly ? "Enabled".shown : rawValue.shown }
 
     var icon: String {
         switch self {
@@ -35,6 +36,13 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     case shareLink = "Share Link"
     case socialCard = "Social Card"
     var id: String { rawValue }
+    var shownName: String {
+        switch self {
+        case .json: return "JSON"
+        case .html: return "HTML"
+        default:    return rawValue.shown
+        }
+    }
 
     var icon: String {
         switch self {
@@ -146,7 +154,7 @@ enum ExportEngine {
 
     // MARK: - Plain Text
 
-    static func plainText(sources: [FeedSource], title: String = "My Feeds") -> String {
+    static func plainText(sources: [FeedSource], title: String = "Sources".shown) -> String {
         let grouped = Dictionary(grouping: sources, by: \.category)
         var lines: [String] = [title, String(repeating: "=", count: title.count), ""]
         for (category, feeds) in grouped.sorted(by: { $0.key < $1.key }) {
@@ -165,7 +173,7 @@ enum ExportEngine {
 
     // MARK: - Markdown
 
-    static func markdown(sources: [FeedSource], title: String = "My Feeds") -> String {
+    static func markdown(sources: [FeedSource], title: String = "Sources".shown) -> String {
         let grouped = Dictionary(grouping: sources, by: \.category)
         var lines: [String] = ["# \(title)", ""]
         lines.append("> \(sources.count) feeds across \(grouped.count) collections")
@@ -201,21 +209,21 @@ enum ExportEngine {
         let audioCount = sources.filter { $0.mediaKind == .audio }.count
 
         var parts: [String] = []
-        parts.append("📡 My reading list:")
+        parts.append("📡 Feedmine")
         parts.append("")
 
         // Stats line
-        var statsLine = "📰 \(sources.count) feeds"
-        if grouped.count > 3 { statsLine += " · \(grouped.count) topics" }
+        var statsLine = "📰 " + String(localized: "\(sources.count) feeds")
+        if grouped.count > 3 { statsLine += " · \(grouped.count) 🏷️" }
         if countries > 0 { statsLine += " · \(countries) 🌍" }
         parts.append(statsLine)
 
         // Content mix
         var mix: [String] = []
         let textCount = sources.count - videoCount - audioCount
-        if textCount > 0 { mix.append("📖 \(textCount) blogs") }
-        if videoCount > 0 { mix.append("🎬 \(videoCount) YouTube") }
-        if audioCount > 0 { mix.append("🎙️ \(audioCount) podcasts") }
+        if textCount > 0 { mix.append("📖 \(textCount)") }
+        if videoCount > 0 { mix.append("🎬 \(videoCount)") }
+        if audioCount > 0 { mix.append("🎙️ \(audioCount)") }
         if mix.count > 1 { parts.append(mix.joined(separator: " · ")) }
 
         // Top collections (max 4)
@@ -227,12 +235,11 @@ enum ExportEngine {
 
         // Streak/stats if available
         if let stats {
-            if stats.streak > 0 { parts.append("🔥 \(stats.streak)-day reading streak") }
-            if stats.articlesRead > 0 { parts.append("📚 \(stats.articlesRead) articles read") }
+            if stats.streak > 0 { parts.append("🔥 \(stats.streak) · " + "Day Streak".shown) }
+            if stats.articlesRead > 0 { parts.append("📚 " + String(localized: "\(stats.articlesRead) articles read")) }
         }
 
         parts.append("")
-        parts.append("No algorithms. No ads. Just RSS.")
         parts.append("feedmine.app")
 
         return parts.joined(separator: "\n")
@@ -247,7 +254,7 @@ enum ExportEngine {
 
     /// Generates a styled HTML page suitable for publishing as a blogroll.
     /// Self-contained: inline CSS, no external dependencies, responsive.
-    static func htmlBlogroll(sources: [FeedSource], title: String = "My Blogroll", author: String = "Feedmine User") -> Data {
+    static func htmlBlogroll(sources: [FeedSource], title: String = "Sources".shown, author: String = "Feedmine User") -> Data {
         let grouped = Dictionary(grouping: sources, by: \.category)
         let countries = Set(sources.map(\.region).filter { $0.hasPrefix("countries/") }).count
 
@@ -311,8 +318,8 @@ enum ExportEngine {
         if countries > 0 { html += "        <span class=\"stat\">🌍 \(countries) countries</span>\n" }
         let videoCount = sources.filter { $0.mediaKind == .video }.count
         let audioCount = sources.filter { $0.mediaKind == .audio }.count
-        if videoCount > 0 { html += "        <span class=\"stat\">🎬 \(videoCount) YouTube</span>\n" }
-        if audioCount > 0 { html += "        <span class=\"stat\">🎙️ \(audioCount) podcasts</span>\n" }
+        if videoCount > 0 { html += "        <span class=\"stat\">🎬 \(videoCount)</span>\n" }
+        if audioCount > 0 { html += "        <span class=\"stat\">🎙️ \(audioCount)</span>\n" }
         html += """
             </div>
         </header>
@@ -363,7 +370,7 @@ enum ExportEngine {
         return Data(lines.joined(separator: "\n").utf8)
     }
 
-    static func plainTextArticles(items: [FeedItem], title: String = "My Bookmarks") -> String {
+    static func plainTextArticles(items: [FeedItem], title: String = "Bookmarks".shown) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         var lines: [String] = [title, String(repeating: "=", count: title.count), ""]
@@ -380,7 +387,7 @@ enum ExportEngine {
         return lines.joined(separator: "\n")
     }
 
-    static func markdownArticles(items: [FeedItem], title: String = "My Bookmarks") -> String {
+    static func markdownArticles(items: [FeedItem], title: String = "Bookmarks".shown) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         var lines: [String] = ["# \(title)", ""]
@@ -400,7 +407,7 @@ enum ExportEngine {
         return lines.joined(separator: "\n")
     }
 
-    static func htmlArticles(items: [FeedItem], title: String = "My Bookmarks") -> Data {
+    static func htmlArticles(items: [FeedItem], title: String = "Bookmarks".shown) -> Data {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         var html = """

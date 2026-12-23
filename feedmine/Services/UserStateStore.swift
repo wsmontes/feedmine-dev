@@ -1018,10 +1018,10 @@ enum SmartFeedError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .emptyName: return "Smart Bookmark name cannot be empty."
-        case .emptyQuery: return "Smart Bookmark search needs a positive term."
-        case .emptyScope: return "Select Sources, Contents, or both."
-        case .invalidDefinition: return "The Smart Bookmark filters could not be saved."
+        case .emptyName: return "The name cannot be empty.".shown
+        case .emptyQuery: return "Add at least one positive term to search".shown
+        case .emptyScope: return "Select Sources, Articles, or both.".shown
+        case .invalidDefinition: return "Couldn’t save this feed".shown
         }
     }
 }
@@ -1167,10 +1167,10 @@ enum CuratedFeedError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .emptyName: return "Curated Feed name cannot be empty."
-        case .emptyLanguages: return "Choose at least one reading language."
-        case .invalidDefinition: return "The curation profile could not be saved."
-        case .missingFeed: return "This Curated Feed no longer exists."
+        case .emptyName: return "The name cannot be empty.".shown
+        case .emptyLanguages: return "Choose at least one reading language.".shown
+        case .invalidDefinition: return "Couldn’t save this feed".shown
+        case .missingFeed: return "This Curated Feed no longer exists.".shown
         }
     }
 }

@@ -221,5 +221,21 @@
   "·%lld fetched": "·%lld fetched",
   "·%lld sources": "·%lld sources",
   "🎧%lld": "🎧%lld",
-  "We are keeping you entertained while the content arrives.": "We are keeping you entertained while the content arrives."
+  "We are keeping you entertained while the content arrives.": "We are keeping you entertained while the content arrives.",
+  "All Sources": "All Sources",
+  "Full Backup": "Full Backup",
+  "Plain Text": "Plain Text",
+  "Social Card": "Post for social media",
+  "Source unavailable": "Source unavailable",
+  "No posts yet": "No posts yet",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine could not refresh this source. Try again or open its website.",
+  "The feed returned no posts. Its website may have an archive.": "The feed returned no posts. Its website may have an archive.",
+  "Add a source or refresh this collection.": "Add a source or refresh this collection.",
+  "Read": "Read",
+  "Day Streak": "Day Streak",
+  "Global": "Global",
+  "The name cannot be empty.": "The name cannot be empty.",
+  "Select Sources, Articles, or both.": "Select Sources, Articles, or both.",
+  "Choose at least one reading language.": "Choose at least one reading language.",
+  "Search: %@": "Search: %@"
 }

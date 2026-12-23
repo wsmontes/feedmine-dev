@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Fluxuri găsite: %lld. Le salvezi în „%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Fluxuri găsite: %lld. Le imporți fără a le adăuga într-o colecție personală?",
   "The feeds were imported, but could not be saved to the collection: %@": "Fluxurile au fost importate, dar nu au putut fi salvate în colecție: %@",
-  "Collection name cannot be empty.": "Numele colecției nu poate fi gol."
+  "Collection name cannot be empty.": "Numele colecției nu poate fi gol.",
+  "All Sources": "Toate sursele",
+  "Full Backup": "Copie de rezervă completă",
+  "Plain Text": "Text simplu",
+  "Social Card": "Postare pentru rețele sociale",
+  "Source unavailable": "Sursă indisponibilă",
+  "No posts yet": "Încă nu există postări",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine nu a putut reîmprospăta sursa. Încearcă din nou sau deschide-i site-ul.",
+  "The feed returned no posts. Its website may have an archive.": "Fluxul nu a returnat postări. Site-ul poate avea o arhivă.",
+  "Add a source or refresh this collection.": "Adaugă o sursă sau reîmprospătează colecția.",
+  "Read": "Citite",
+  "Day Streak": "Zile la rând",
+  "Global": "Global",
+  "The name cannot be empty.": "Numele nu poate fi gol.",
+  "Select Sources, Articles, or both.": "Selectează Surse, Articole sau ambele.",
+  "Choose at least one reading language.": "Alege cel puțin o limbă de lectură.",
+  "Search: %@": "Căutare: %@"
 }

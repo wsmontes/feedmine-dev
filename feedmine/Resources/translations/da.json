@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Fundne feeds: %lld. Gem i “%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Fundne feeds: %lld. Importer uden at føje dem til en personlig samling?",
   "The feeds were imported, but could not be saved to the collection: %@": "Feedene blev importeret, men kunne ikke gemmes i samlingen: %@",
-  "Collection name cannot be empty.": "Samlingen skal have et navn."
+  "Collection name cannot be empty.": "Samlingen skal have et navn.",
+  "All Sources": "Alle kilder",
+  "Full Backup": "Fuld sikkerhedskopi",
+  "Plain Text": "Almindelig tekst",
+  "Social Card": "Opslag til sociale medier",
+  "Source unavailable": "Kilden er ikke tilgængelig",
+  "No posts yet": "Ingen opslag endnu",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine kunne ikke opdatere kilden. Prøv igen, eller åbn webstedet.",
+  "The feed returned no posts. Its website may have an archive.": "Feedet gav ingen opslag. Webstedet har måske et arkiv.",
+  "Add a source or refresh this collection.": "Tilføj en kilde, eller opdater samlingen.",
+  "Read": "Læst",
+  "Day Streak": "Dage i træk",
+  "Global": "Globalt",
+  "The name cannot be empty.": "Navnet må ikke være tomt.",
+  "Select Sources, Articles, or both.": "Vælg Kilder, Artikler eller begge.",
+  "Choose at least one reading language.": "Vælg mindst ét læsesprog.",
+  "Search: %@": "Søgning: %@"
 }

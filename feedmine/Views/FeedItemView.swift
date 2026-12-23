@@ -135,11 +135,7 @@ struct FeedItemView: View {
         }
         Button {
             if let image = renderCardAsImage(item: item) {
-                let av = UIActivityViewController(activityItems: [image], applicationActivities: nil)
-                if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                   let root = windowScene.windows.first?.rootViewController {
-                    root.present(av, animated: true)
-                }
+                ShareSheet.present([image])
             }
         } label: {
             Label("Share as Image", systemImage: "photo.artframe")

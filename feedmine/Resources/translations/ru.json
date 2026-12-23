@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Найдено лент: %lld. Сохранить в «%@»?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Найдено лент: %lld. Импортировать без добавления в личную коллекцию?",
   "The feeds were imported, but could not be saved to the collection: %@": "Ленты импортированы, но не сохранены в коллекцию: %@",
-  "Collection name cannot be empty.": "Введите название коллекции."
+  "Collection name cannot be empty.": "Введите название коллекции.",
+  "All Sources": "Все источники",
+  "Full Backup": "Полная резервная копия",
+  "Plain Text": "Простой текст",
+  "Social Card": "Пост для соцсетей",
+  "Source unavailable": "Источник недоступен",
+  "No posts yet": "Публикаций пока нет",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine не удалось обновить этот источник. Попробуйте ещё раз или откройте его сайт.",
+  "The feed returned no posts. Its website may have an archive.": "Лента не вернула публикаций. На сайте может быть архив.",
+  "Add a source or refresh this collection.": "Добавьте источник или обновите эту коллекцию.",
+  "Read": "Прочитано",
+  "Day Streak": "Дней подряд",
+  "Global": "Весь мир",
+  "The name cannot be empty.": "Название не может быть пустым.",
+  "Select Sources, Articles, or both.": "Выберите «Источники», «Статьи» или оба варианта.",
+  "Choose at least one reading language.": "Выберите хотя бы один язык чтения.",
+  "Search: %@": "Поиск: %@"
 }

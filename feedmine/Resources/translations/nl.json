@@ -492,5 +492,21 @@
   "Feeds found: %lld. Save them to “%@”?": "Gevonden feeds: %lld. Bewaren in “%@”?",
   "Feeds found: %lld. Import them without adding them to a personal collection?": "Gevonden feeds: %lld. Importeren zonder ze aan een persoonlijke verzameling toe te voegen?",
   "The feeds were imported, but could not be saved to the collection: %@": "De feeds zijn geïmporteerd, maar konden niet in de verzameling worden bewaard: %@",
-  "Collection name cannot be empty.": "De naam van de verzameling mag niet leeg zijn."
+  "Collection name cannot be empty.": "De naam van de verzameling mag niet leeg zijn.",
+  "All Sources": "Alle bronnen",
+  "Full Backup": "Volledige back-up",
+  "Plain Text": "Platte tekst",
+  "Social Card": "Bericht voor sociale media",
+  "Source unavailable": "Bron niet beschikbaar",
+  "No posts yet": "Nog geen berichten",
+  "Feedmine could not refresh this source. Try again or open its website.": "Feedmine kon deze bron niet verversen. Probeer het opnieuw of open de website.",
+  "The feed returned no posts. Its website may have an archive.": "De feed gaf geen berichten terug. De website heeft misschien een archief.",
+  "Add a source or refresh this collection.": "Voeg een bron toe of ververs deze collectie.",
+  "Read": "Gelezen",
+  "Day Streak": "Dagen op rij",
+  "Global": "Wereldwijd",
+  "The name cannot be empty.": "De naam mag niet leeg zijn.",
+  "Select Sources, Articles, or both.": "Selecteer Bronnen, Artikelen of beide.",
+  "Choose at least one reading language.": "Kies minstens één leestaal.",
+  "Search: %@": "Zoeken: %@"
 }
