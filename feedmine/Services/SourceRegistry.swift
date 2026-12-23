@@ -141,7 +141,7 @@ final class SourceRegistry {
     struct DerivedCaches: Sendable {
         var sourceByURL: [String: FeedSource] = [:]
         var languageCounts: [String: Int] = [:]
-        var topicRegions: [String] = []
+        var topicRegions: Set<String> = []
         var countrySourceKeys: Set<String> = []
         var topicSourceKeys: Set<String> = []
         var sourceKeysByCategory: [String: Set<String>] = [:]
@@ -150,6 +150,21 @@ final class SourceRegistry {
         /// catalogue (regex work) can look them up here instead.
         var normalizedURLs: [String] = []
         var sharedCountrySourceURLs: Set<String> = []
+
+        mutating func add(_ source: FeedSource, normalizedURL: String) {
+            normalizedURLs.append(normalizedURL)
+            if sourceByURL[normalizedURL] == nil { sourceByURL[normalizedURL] = source }
+            let sourceKey = "url:" + normalizedURL
+            sourceKeysByCategory[source.category, default: []].insert(sourceKey)
+            if source.isCountryFeed { countrySourceKeys.insert(sourceKey) }
+            if source.region.hasPrefix("topic/") {
+                topicSourceKeys.insert(sourceKey)
+                topicRegions.insert(source.region)
+            }
+            if let language = FeedStore.normalizedLanguageCode(source.language) {
+                languageCounts[language, default: 0] += 1
+            }
+        }
     }
 
     /// Pure and `nonisolated`, so a caller may run it in a detached task. Walks
@@ -160,49 +175,54 @@ final class SourceRegistry {
         from sources: [FeedSource],
         sharedCountrySourceURLs: Set<String>
     ) -> DerivedCaches {
-        var byURL: [String: FeedSource] = [:]
-        var languageCounts: [String: Int] = [:]
-        var topicRegions = Set<String>()
-        var countrySourceKeys = Set<String>()
-        var topicSourceKeys = Set<String>()
-        var sourceKeysByCategory: [String: Set<String>] = [:]
-        var normalizedURLs: [String] = []
-        byURL.reserveCapacity(sources.count)
-        normalizedURLs.reserveCapacity(sources.count)
-        for source in sources {
-            let normalizedURL = OPMLParser.normalizeURL(source.url)
-            normalizedURLs.append(normalizedURL)
-            if byURL[normalizedURL] == nil { byURL[normalizedURL] = source }
-            // `sourceKey` is exactly "url:" + the normalised URL, so build it from the
-            // value just computed instead of normalising the same URL a second time —
-            // this runs on the startup path, over 77k URLs.
-            let sourceKey = "url:" + normalizedURL
-            sourceKeysByCategory[source.category, default: []].insert(sourceKey)
-            if source.isCountryFeed { countrySourceKeys.insert(sourceKey) }
-            if source.region.hasPrefix("topic/") { topicSourceKeys.insert(sourceKey) }
-            if let language = FeedStore.normalizedLanguageCode(source.language) {
-                languageCounts[language, default: 0] += 1
-            }
-            if source.region.hasPrefix("topic/") {
-                topicRegions.insert(source.region)
-            }
-        }
-        // Source replacements must not leave stale exclusions for URLs that no
-        // longer exist in the current catalog. `byURL`'s keys are exactly the set of
-        // normalised URLs just collected, so this costs nothing extra.
-        var sharedCountryURLs = sharedCountrySourceURLs
-        sharedCountryURLs.formIntersection(byURL.keys)
-        return DerivedCaches(
-            sourceByURL: byURL,
-            languageCounts: languageCounts,
-            topicRegions: topicRegions.sorted(),
-            countrySourceKeys: countrySourceKeys,
-            topicSourceKeys: topicSourceKeys,
-            sourceKeysByCategory: sourceKeysByCategory,
-            normalizedURLs: normalizedURLs,
-            sharedCountrySourceURLs: sharedCountryURLs
-        )
+        var derived = DerivedCaches()
+        derived.sourceByURL.reserveCapacity(sources.count)
+        derived.normalizedURLs.reserveCapacity(sources.count)
+        for source in sources { derived.add(source, normalizedURL: OPMLParser.normalizeURL(source.url)) }
+        // Source replacements must not leave stale exclusions for URLs that no longer exist in the catalogue.
+        derived.sharedCountrySourceURLs = sharedCountrySourceURLs.intersection(derived.sourceByURL.keys)
+        return derived
     }
+
+    /// Adds sources at the cost of those sources, not of the whole catalogue. Known ones are left out.
+    func append(_ added: [FeedSource]) {
+        var derived = DerivedCaches(
+            sourceByURL: sourceByURL,
+            languageCounts: totalLanguageCounts,
+            topicRegions: Set(allTopicRegions),
+            countrySourceKeys: _countrySourceKeys ?? [],
+            topicSourceKeys: _topicSourceKeys ?? [],
+            sourceKeysByCategory: _sourceKeysByCategory,
+            normalizedURLs: normalizedSourceURLs,
+            sharedCountrySourceURLs: sharedCountrySourceURLs
+        )
+        var new: [FeedSource] = []
+        for source in added {
+            let url = OPMLParser.normalizeURL(source.url)
+            guard derived.sourceByURL[url] == nil else { continue }
+            derived.add(source, normalizedURL: url)
+            new.append(source)
+        }
+        guard !new.isEmpty else { return }
+        preparedCaches = derived
+        sources += new
+        prepareFilterCaches()
+    }
+
+    /// Takes sources away, with the indexing off the main actor.
+    func remove(normalizedURL: String) async {
+        let kept = zip(sources, normalizedSourceURLs).filter { $1 != normalizedURL }.map(\.0)
+        let shared = sharedCountrySourceURLs
+        let derived = await Task.detached(priority: .userInitiated) {
+            Self.deriveCaches(from: kept, sharedCountrySourceURLs: shared)
+        }.value
+        preparedCaches = derived
+        sources = kept
+        prepareFilterCaches()
+    }
+
+    /// The addresses the catalogue holds, normalized.
+    var knownURLs: Set<String> { Set(normalizedSourceURLs) }
 
     private func rebuildCaches() {
         applyCaches(Self.deriveCaches(
@@ -216,7 +236,7 @@ final class SourceRegistry {
         normalizedSourceURLs = derived.normalizedURLs
         totalLanguageCounts = derived.languageCounts
         availableLanguageCodes = Set(derived.languageCounts.keys)
-        _allTopicRegions = derived.topicRegions
+        _allTopicRegions = derived.topicRegions.sorted()
         _regionMap = nil
         _languageMap = nil
         _enabledSources = nil

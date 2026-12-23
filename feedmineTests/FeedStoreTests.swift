@@ -4147,6 +4147,26 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(registry.activeCount(for: "region:countries/brazil/sao-paulo"), 1)
     }
 
+    /// The screen froze for 3.5 seconds at every launch of a reader who had added a source: the whole catalogue was
+    /// indexed again for it, on the main thread, and taps were lost.
+    func testAnAddedSourceDoesNotIndexTheCatalogueAgain() async throws {
+        let registry = SourceRegistry()
+        await registry.loadFromOPML()
+        let count = registry.sources.count
+        let mine = FeedSource(title: "Mine", url: "https://mine.example/feed", category: "Imported", region: "imported")
+        let clock = ContinuousClock()
+        let time = clock.measure { registry.append([mine, registry.sources[0], mine]) }
+        XCTAssertLessThan(time, .milliseconds(700))
+        XCTAssertEqual(registry.sources.count, count + 1, "a source already there is not added twice")
+        XCTAssertEqual(registry.source(forURL: mine.url)?.title, "Mine")
+        XCTAssertTrue(registry.enabledSources.contains { $0.url == mine.url })
+
+        await registry.remove(normalizedURL: OPMLParser.normalizeURL(mine.url))
+        XCTAssertEqual(registry.sources.count, count)
+        XCTAssertNil(registry.source(forURL: mine.url))
+        print("APPEND \(time)")
+    }
+
     /// On the first launch every country is off but the reader's own.
     func testTheReadersCountryIsOnAtFirst() {
         func source(_ region: String) -> FeedSource {

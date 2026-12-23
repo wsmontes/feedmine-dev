@@ -1453,12 +1453,12 @@ final class FeedLoader {
     private func add(_ sources: [FeedSource]) async {
         guard !sources.isEmpty else { return }
         removedSourceURLs.subtract(sources.map { OPMLParser.normalizeURL($0.url) })
-        await replaceSources(OPMLParser.deduplicateSources(store.registry.sources + sources))
+        store.registry.append(sources)
+        await addedSourcesChanged()
         await fetchAndReloadAfterImport(sources)
     }
 
-    private func replaceSources(_ sources: [FeedSource]) async {
-        store.registry.sources = sources
+    private func addedSourcesChanged() async {
         persistImportedSources()
         await TaxonomyStore.shared.build(
             from: store.registry.sources,
@@ -1478,7 +1478,8 @@ final class FeedLoader {
         // Off is a mark kept by address: added again, the source must not come back turned off.
         if !store.registry.isSourceEnabled(sourceURL) { store.registry.toggleSource(sourceURL) }
         removedSourceURLs.insert(identity)
-        await replaceSources(store.registry.sources.filter { OPMLParser.normalizeURL($0.url) != identity })
+        await store.registry.remove(normalizedURL: identity)
+        await addedSourcesChanged()
     }
 
     /// Import feed URLs (paste, share sheet, etc.) with full validation.
@@ -1487,7 +1488,7 @@ final class FeedLoader {
         // P0-01: Identity for dedup uses normalizeURL; requestURL preserves
         // authorization/signed parameters for fetching. existingURLs tracks
         // canonical identities of sources already in the registry.
-        let existingURLs = Set(store.registry.sources.map { OPMLParser.normalizeURL($0.url) })
+        let existingURLs = store.registry.knownURLs
 
         let (result, sources) = await importPipeline.ingest(
             urls: urls, category: category, existingURLs: existingURLs
@@ -1498,7 +1499,7 @@ final class FeedLoader {
 
     /// Import from OPML file data (file picker, AirDrop).
     func importOPML(data: Data, fileName: String, validate: Bool = false) async -> ImportResult {
-        let existingURLs = Set(store.registry.sources.map { OPMLParser.normalizeURL($0.url) })
+        let existingURLs = store.registry.knownURLs
         let (result, sources) = await importPipeline.ingest(
             opmlData: data, fileName: fileName, existingURLs: existingURLs, validate: validate
         )
@@ -1523,7 +1524,7 @@ final class FeedLoader {
 
     /// Import from a remote OPML URL.
     func importOPML(url: URL, validate: Bool = false) async -> ImportResult? {
-        let existingURLs = Set(store.registry.sources.map { OPMLParser.normalizeURL($0.url) })
+        let existingURLs = store.registry.knownURLs
         guard let (result, sources) = await importPipeline.ingest(
             opmlURL: url, existingURLs: existingURLs, validate: validate
         ) else { return nil }
@@ -1590,10 +1591,7 @@ final class FeedLoader {
             let imported = try store.userRepo.loadImportedSources()
             guard !imported.isEmpty else { return false }
             let sourceCountBeforeRestore = store.registry.sources.count
-            store.registry.sources = OPMLParser.deduplicateSources(
-                store.registry.sources + imported
-            )
-            store.registry.prepareFilterCaches()
+            store.registry.append(imported)
             Log.import_.info("Restored \(imported.count) imported sources from user.sqlite")
             return store.registry.sources.count > sourceCountBeforeRestore
         } catch {
