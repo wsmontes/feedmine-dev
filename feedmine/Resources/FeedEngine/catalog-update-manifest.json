@@ -2,94 +2,94 @@
   "fileCount": 118,
   "files": [
     {
-      "bytes": 1655035,
+      "bytes": 1655048,
       "path": "Feeds/01_News_&_Current_Affairs/01_News_&_Current_Affairs.opml",
-      "sha256": "686b9d18f793a945c4b1ff4f62d71532179dcf582cdaf5bcc25a69b33af045c9"
+      "sha256": "3e379487f89fbd2782f2ab517fa744fa037da933e9dfc55938e1846aa915c9f6"
     },
     {
-      "bytes": 786736,
+      "bytes": 786742,
       "path": "Feeds/02_Arts_&_Culture/02_Arts_&_Culture.opml",
-      "sha256": "45924d01cef985a211b93e2bceaa985f3180000bbe4875d0dcd9a414e899b6bb"
+      "sha256": "4446914c46da6bbfa71a67a73340c02b167e5a8a9136413b88ba368834e7980c"
     },
     {
-      "bytes": 1419469,
+      "bytes": 1419456,
       "path": "Feeds/03_Entertainment/03_Entertainment.opml",
-      "sha256": "ab857b5aace2db82eb556120b3aa6cd220c15e6dbd3a6f6096c8da20b93ff9a3"
+      "sha256": "a5043622c0ce1e96c17b4763ad9f4b03901d60cefd3d4e942344b6a0db4a624a"
     },
     {
-      "bytes": 940014,
+      "bytes": 940008,
       "path": "Feeds/04_Technology_&_Science/04_Technology_&_Science.opml",
-      "sha256": "506d403620a7eaafd276303255a63286899eda4d2e89709e9e7fcae0984ed969"
+      "sha256": "1a4e1b6b3ab1dd71bbdd804b3a87268bfd8f514d7de7219686f9921dd72d92b6"
     },
     {
-      "bytes": 567140,
+      "bytes": 567048,
       "path": "Feeds/05_Business_&_Industry/05_Business_&_Industry.opml",
-      "sha256": "c4825ffdf56f1202409422a6d15ee5553740327dd09fdcff32494a6e5dced278"
+      "sha256": "05ab7f4c5766cbf670dde5253adc71afdb829fa960acf431723424ae6efad0fd"
     },
     {
-      "bytes": 497323,
+      "bytes": 497322,
       "path": "Feeds/06_Health_&_Wellness/06_Health_&_Wellness.opml",
-      "sha256": "2f0ba35a318e1ae170a5ddf9dc33d042ecd4d558777b9b4c1281a2de4c497ea5"
+      "sha256": "c7924d23e13eb62c457f6066bf951fa76eabba90341c78ad78d9b42ce0272b1e"
     },
     {
-      "bytes": 669353,
+      "bytes": 669351,
       "path": "Feeds/07_Sports/07_Sports.opml",
-      "sha256": "eabf1f7456af9c8b7fe14613bbcf769af3b53f34f400331ba9c77e63968ac769"
+      "sha256": "2b68d06e9a100613d3d11ed8cfdf2f2fe15ceaee3b7feeaaa5504c88bda879d6"
     },
     {
-      "bytes": 353332,
+      "bytes": 353330,
       "path": "Feeds/08_Food_&_Drink/08_Food_&_Drink.opml",
-      "sha256": "c0bf738defe059ece2612f6d8914566e9d00ef86056214e1d9d9613797f74a22"
+      "sha256": "c5defc12ecaaec80012f3c107d8238d5b86310aec77bfd6c3d7285ccea8422df"
     },
     {
-      "bytes": 1011357,
+      "bytes": 1011339,
       "path": "Feeds/09_Home_&_Living/09_Home_&_Living.opml",
-      "sha256": "ea8325ade6f028826e37bc9d55a330fba4971775c5472ef4f3e6025aca88fd17"
+      "sha256": "ef1d0d5380f6a96b38bbdddf8b80c2d375d23458e6a8edc7ea42a7a5ecbfc3fa"
     },
     {
-      "bytes": 499997,
+      "bytes": 499995,
       "path": "Feeds/10_Travel_&_Transport/10_Travel_&_Transport.opml",
-      "sha256": "9f31273f7ddd8f4a430581c0d89d3916d6443996290a0a2da59299eabdd708fe"
+      "sha256": "785bd042c3a7e60a0532879428c3d27769603eedf99cca2530b139cd6547ebb2"
     },
     {
       "bytes": 605198,
       "path": "Feeds/11_Education_&_Knowledge/11_Education_&_Knowledge.opml",
-      "sha256": "e77b458fc983cb00c22c27d466493da1ca9771f1787a7ff95407648d13722c4e"
+      "sha256": "042dccc306ebf53011c09c33d16ef2319cdcb774824c0b62bf4903bc4daaf601"
     },
     {
-      "bytes": 489614,
+      "bytes": 489608,
       "path": "Feeds/12_Society_&_Identity/12_Society_&_Identity.opml",
-      "sha256": "a1bde7f46b8934a70bf92d643fd02df0d2554a089ac108eadb72823d25abe281"
+      "sha256": "e221fd33a703864ce811a24c86e00425bc923c25b48bb02571d3679fabd6b572"
     },
     {
       "bytes": 404688,
       "path": "Feeds/13_Religion_&_Spirituality/13_Religion_&_Spirituality.opml",
-      "sha256": "e5211f95f63be8ef80892966b498cbfca43a3f587cae9121fdaca22db4cfa919"
+      "sha256": "caf884e14a200a06cb646d58de392808441b28fbcf9eab2b0899ee7ed6d27454"
     },
     {
-      "bytes": 546273,
+      "bytes": 546257,
       "path": "Feeds/14_Games_&_Hobbies/14_Games_&_Hobbies.opml",
-      "sha256": "205f186229ef90a91ceb427bacd078520e402210227a6ea62aa19874714a906a"
+      "sha256": "d0f6e01d5b4a8ef545c5130090253fd26cc994fccbf1606c64dba6a7024a3632"
     },
     {
-      "bytes": 346676,
+      "bytes": 346624,
       "path": "Feeds/15_Nature_&_Animals/15_Nature_&_Animals.opml",
-      "sha256": "3507ab24efacdb9681c04317dbdf8aaa65d92263b02d70625e4003941a7eb1d7"
+      "sha256": "1f88d887061021ffe5584b0592ce51acfe11a77ae657a521ff6f8283c43777f4"
     },
     {
-      "bytes": 493119,
+      "bytes": 493117,
       "path": "Feeds/16_Music_&_Audio/16_Music_&_Audio.opml",
-      "sha256": "e716bfa1bc2ea18d6e70e1ab6edeac91af70982bc29d45c2dbb87d0eac32580a"
+      "sha256": "f46faef5ea9608c68559cf833ff9baa6e09948c326f837fe92e1fa12ec00dba5"
     },
     {
-      "bytes": 2800632,
+      "bytes": 2800516,
       "path": "Feeds/17_General_Interests/17_General_Interests.opml",
-      "sha256": "e49e63d681dc713f0825713b5240c321f4e7f8c3dc1dd04fc321148ccbe54270"
+      "sha256": "1814383d13439c19ee9ed7e2a7154e4517bb7c2d3f51fde4e39e2453f9324255"
     },
     {
-      "bytes": 254959,
+      "bytes": 254931,
       "path": "Feeds/90_countries/algeria/algeria.opml",
-      "sha256": "652064a8dafe1e4a7ef3572d07de8bfbcbf71b7ac77b348bf0db13118e26b481"
+      "sha256": "0cd3970b7778c7f9876d27bdf4ed137b6b9d05b8c30f93f243d7cac084e27843"
     },
     {
       "bytes": 226109,
@@ -97,44 +97,44 @@
       "sha256": "258cd8616dbfcfe9766e170e68dea45fc260290f33f8e3b000e50d6fd175bd79"
     },
     {
-      "bytes": 1104339,
+      "bytes": 1104341,
       "path": "Feeds/90_countries/argentina/argentina.opml",
-      "sha256": "32782b11caec66394f5605a324fa1ff67881118990517863c61568acbe2aec2e"
+      "sha256": "f80d3bea5a1f39a4b204e5b4cbe8291045506ce810bf38341a865151d46380fc"
     },
     {
-      "bytes": 169453,
+      "bytes": 169452,
       "path": "Feeds/90_countries/armenia/armenia.opml",
-      "sha256": "b88b15e59f5cbc15c67f6012caf3963d6b930e5f272685d9d180d4db8cfe5250"
+      "sha256": "0a35181fa03e1977eee3dc89b306468cddf64e165613412191d338fdf3ee705d"
     },
     {
-      "bytes": 1107081,
+      "bytes": 1107077,
       "path": "Feeds/90_countries/australia/australia.opml",
-      "sha256": "807fc6bf07a549f70b8fd906ea2c6c328c9dc86e9490bf04a1defa8657e97d4f"
+      "sha256": "b896f1f9dbe144ce48a56f5b9caea7eac77713c9174e4657d92f6789355a3c43"
     },
     {
-      "bytes": 398718,
+      "bytes": 398691,
       "path": "Feeds/90_countries/austria/austria.opml",
-      "sha256": "57172e0c21421c1576ad712ccbdb6a4346bec0f167ccc7c386dd33411b53e141"
+      "sha256": "cac1855cfe369b134bca4e8d375c7fc13e9c5c448e529124ba709830e39c4d68"
     },
     {
-      "bytes": 143231,
+      "bytes": 143232,
       "path": "Feeds/90_countries/azerbaijan/azerbaijan.opml",
-      "sha256": "e4c30a4693e330062fe735b3046305d0215abc58ed689d2e0eaa0714bf226174"
+      "sha256": "1597cdc8cffbc8de919b4a20a7139540824a25c30d84d4edbe8d399fe70b87ea"
     },
     {
-      "bytes": 366100,
+      "bytes": 366097,
       "path": "Feeds/90_countries/bangladesh/bangladesh.opml",
-      "sha256": "23cbd5d2394e6214380a3408a326bf3519da1ca8f0c63ff12af40ec1201d6a3d"
+      "sha256": "ad3c508afe26e29cedbf155875d6987661a02634060e18a6b1197f7719938594"
     },
     {
-      "bytes": 179351,
+      "bytes": 179369,
       "path": "Feeds/90_countries/belarus/belarus.opml",
-      "sha256": "926e3dde7fcbe767e548b811c76b96ed63f8f08d988bec38efd6fb3c57f5b17e"
+      "sha256": "54e05abd9dd5aa08ffd53b39c982b19465e07fe7ed9a52982cecffb9ca1b66ec"
     },
     {
-      "bytes": 419313,
+      "bytes": 419310,
       "path": "Feeds/90_countries/belgium/belgium.opml",
-      "sha256": "5f9334e191cd7009e43ecb833dc796a9077229a7570254e36a786a3db38b60a1"
+      "sha256": "d592add2cbf5e6fbee7b09f9fc570431b63244e8b861dcd2c64fff14f5e06625"
     },
     {
       "bytes": 303359,
@@ -142,24 +142,24 @@
       "sha256": "981eb5d8afaa4f74e38289532be2da44426b7f49fd2fbc9a86bcfd6b642af13f"
     },
     {
-      "bytes": 1482881,
+      "bytes": 1482883,
       "path": "Feeds/90_countries/brazil/brazil.opml",
-      "sha256": "2a49581ccb8962bf0912c0beb6c533c6b122dc8080fa819bb515f15698e584ee"
+      "sha256": "a1e034eb11754967b49aadd341f96806aee7d8a52facf8885e27c21ccac3d83f"
     },
     {
-      "bytes": 225206,
+      "bytes": 225193,
       "path": "Feeds/90_countries/bulgaria/bulgaria.opml",
-      "sha256": "ffd216e41700d36403d73f2f5bee4172fa617e0541231199591e995b3656dfe4"
+      "sha256": "74c87e1639d1c5a747d95734bf89ae260f811a6f2669a218c86dfa3665dcbf99"
     },
     {
-      "bytes": 176170,
+      "bytes": 176168,
       "path": "Feeds/90_countries/cambodia/cambodia.opml",
-      "sha256": "069c206f6216c745d8d599a7dcd9b6a9ee7563e44cea365d96d4b215cb2924a7"
+      "sha256": "c4c9efb03494d5863fd96638cb8cdc13aedbc2cff0bed24d2054cd18074a4303"
     },
     {
-      "bytes": 1115632,
+      "bytes": 1115634,
       "path": "Feeds/90_countries/canada/canada.opml",
-      "sha256": "968629c8573c53b835895ca496c272054e01e17a34931d0f6f8809c7118f6d56"
+      "sha256": "d6888a7e6f3e1af220609c3bb52d7ac005098f47bcab23097396620480d344ed"
     },
     {
       "bytes": 377026,
@@ -167,24 +167,24 @@
       "sha256": "e9dd8a46b0b37df896335bdfd15b479a4d98762c782e94ad4c747d42325d3023"
     },
     {
-      "bytes": 508173,
+      "bytes": 508163,
       "path": "Feeds/90_countries/china/china.opml",
-      "sha256": "40127cddc94c8804974d50b3589f2e9678ded56605fdd702195f8ce521592883"
+      "sha256": "cfff37a9dcd79e467b31b7833e55cb7dd80c022c1cf7377bbf3437e053129b41"
     },
     {
-      "bytes": 982930,
+      "bytes": 982932,
       "path": "Feeds/90_countries/colombia/colombia.opml",
-      "sha256": "5f664e9bccd9c0e13a9e674ee6389f54145078e6860cf5dce71464b001dc6e75"
+      "sha256": "3fdf7829481eed7190973aa3931b3c7827946a0c1ba01bf4437b3b31aa2c0e53"
     },
     {
-      "bytes": 267566,
+      "bytes": 267533,
       "path": "Feeds/90_countries/costa_rica/costa_rica.opml",
-      "sha256": "8113005869e572d078b116c08d2048e4a59ba6f141ca2c28e1a6956e66ff240a"
+      "sha256": "11a56c13cca592bb15238e49612107037b834027df1b83f6c4fa45285ff4e93f"
     },
     {
-      "bytes": 164911,
+      "bytes": 164912,
       "path": "Feeds/90_countries/croatia/croatia.opml",
-      "sha256": "4f1b4da8c1229ede799a755e1f4349ea98e8be6aaaf943e6c1902ad71cd58794"
+      "sha256": "d4224cb78648dcc542d93b092b7ae9c1349e7073564abcae56d0ab8e5d01237c"
     },
     {
       "bytes": 211694,
@@ -192,19 +192,19 @@
       "sha256": "0e70ece6f08dc1c2436387c6ce4aed210b67eeb16ff909ee94e456dba3ae4a69"
     },
     {
-      "bytes": 171526,
+      "bytes": 171520,
       "path": "Feeds/90_countries/cyprus/cyprus.opml",
-      "sha256": "72e6062a169b2e0bf515406a1a4a5e8f6e81d18344714b51d027804c79da08ea"
+      "sha256": "d2d2ad6bd978a6574169d1e91b12599b5afb97b8dd6e6a8ad14ddd385e374afe"
     },
     {
-      "bytes": 911688,
+      "bytes": 911691,
       "path": "Feeds/90_countries/czech_republic/czech_republic.opml",
-      "sha256": "34a32dad1d312503df1c20c3d8e40ff24d82609d5c7b46b7d3f5db06a11a84af"
+      "sha256": "99e3bd6de2f23f176b226907cd436fe27fd6570d8cedd60ceaa0b54abe31a8a4"
     },
     {
       "bytes": 407971,
       "path": "Feeds/90_countries/denmark/denmark.opml",
-      "sha256": "e86712a5b34857f3f912f2b429569ea38e2fe4550b7e0cac741951100b02de2b"
+      "sha256": "0206b58ed2f5bd57b299c77fefb4e15ed0ca0b6659da66aae99e5b8f03ba802d"
     },
     {
       "bytes": 145789,
@@ -217,9 +217,9 @@
       "sha256": "dfe8636533bc28a4f8423644a4e938e9d08b3fe9d9d29466093203f45f4e1abf"
     },
     {
-      "bytes": 882723,
+      "bytes": 882580,
       "path": "Feeds/90_countries/egypt/egypt.opml",
-      "sha256": "e4864e2b28fd1464275bd9aadf2d239ef0e1a1ff132e1ae19ff8b934a7992638"
+      "sha256": "31ec06c9cccdb8d6c91e9e0a85052a171b608386a28d6cd1783b632ad1e89622"
     },
     {
       "bytes": 212672,
@@ -227,44 +227,44 @@
       "sha256": "1fb15ed9b267d8b39e562b06bb12710190fb5a7660dad0d818300f5887586756"
     },
     {
-      "bytes": 246711,
+      "bytes": 246682,
       "path": "Feeds/90_countries/estonia/estonia.opml",
-      "sha256": "c32f1b533ed03485a58dc12f29a40eee886372a27caa362384e31558e2327d3f"
+      "sha256": "e9609e2cf13bd048a7e6fd34c730ae50f1ad73d6d460959537439116096e8f1a"
     },
     {
-      "bytes": 208707,
+      "bytes": 208702,
       "path": "Feeds/90_countries/ethiopia/ethiopia.opml",
-      "sha256": "858845012ce4b10411f953bda44b0b6c93cb3c104b1608e6652210e75d4556ec"
+      "sha256": "6577b67941bd1aa4884895224c90a26efd3e8ced1293f2d3f7ed96fef40debb1"
     },
     {
-      "bytes": 356923,
+      "bytes": 356922,
       "path": "Feeds/90_countries/finland/finland.opml",
-      "sha256": "bef0c9aa6dba1d620465bb82ccd862020cd7626c89472dbaad46f1480ea6cf34"
+      "sha256": "d0c0e43f3863e0b4e81baefd1cb6718f0e0c6837f598c74ee115072a5b8a021d"
     },
     {
-      "bytes": 1225127,
+      "bytes": 1225125,
       "path": "Feeds/90_countries/france/france.opml",
-      "sha256": "734b0b855b0f354c813e920f5303e9b665758371508db271d35779b688e11e08"
+      "sha256": "fcb3416471cae11a5e9ecc36ec59a2cdbdea94595a43819b618d027b58005ba5"
     },
     {
-      "bytes": 200279,
+      "bytes": 200277,
       "path": "Feeds/90_countries/georgia/georgia.opml",
-      "sha256": "708ef81a0094b1df1cd17b2bebac4ddab1fb6363381e8ac8e47eaa31bcb09bd4"
+      "sha256": "df96774b283e7e177c88e138a492a3f4dbff387a8a8697398d32db55d05a5ce9"
     },
     {
-      "bytes": 1139232,
+      "bytes": 1139226,
       "path": "Feeds/90_countries/germany/germany.opml",
-      "sha256": "a653303a2c811d8bbf176891b72fbb535b13e3991ddbdfbd370b84a8fac9ccd6"
+      "sha256": "eaed9c4b7b2b88e104c67d6634afebb6a68aa2e5c6aa67738ff1aa2b98118db4"
     },
     {
-      "bytes": 262014,
+      "bytes": 262015,
       "path": "Feeds/90_countries/ghana/ghana.opml",
-      "sha256": "384ae90510338878e3208d4877b6115a537d3d1c16e458e4e81ab55de54af29d"
+      "sha256": "9d7f4995d1ebd274277b04dcfc7c8e11d354fd6b06900bf84a0e86b14c75a8b0"
     },
     {
-      "bytes": 871055,
+      "bytes": 871027,
       "path": "Feeds/90_countries/greece/greece.opml",
-      "sha256": "6c7330e700b6cbb58e1d6a77f309105583cd95fb34e970d40405fc5f058e089f"
+      "sha256": "27b3fb62c28b361241d88e1e957748f5b6adccb33800a8405f2bcf6d653bc929"
     },
     {
       "bytes": 186390,
@@ -272,19 +272,19 @@
       "sha256": "535e080088a1afe6f3cd8da4317b201bdd191347ad576dfa2b91f6ac638fc9e4"
     },
     {
-      "bytes": 131616,
+      "bytes": 131615,
       "path": "Feeds/90_countries/haiti/haiti.opml",
-      "sha256": "1b768b0a733bbc0bdf28819e745e5839a681848b3bc5cefd11515922417c7919"
+      "sha256": "93e87d2aa43279f6d142e0841db8b5663d1f6ffae17f1ef401873367f1a3388b"
     },
     {
-      "bytes": 172623,
+      "bytes": 172621,
       "path": "Feeds/90_countries/honduras/honduras.opml",
-      "sha256": "2705b6e8b8d05d3282a569d8ba113302dfba8bafadc9799761aaeb0287a0c740"
+      "sha256": "606f620e7fc338610f96d444f09541031c1f5782f7db78ec93d225a94a2c41c9"
     },
     {
-      "bytes": 374694,
+      "bytes": 374680,
       "path": "Feeds/90_countries/hungary/hungary.opml",
-      "sha256": "01867af3656aca42d0e653719339d7ad8a15342e59933a9a46f89e8e7baefbce"
+      "sha256": "9d3d84964f0230d440cb5910cf04c4f00f1c92cfab83e813f86e20749c56315f"
     },
     {
       "bytes": 183650,
@@ -292,24 +292,24 @@
       "sha256": "9f96b8d758a9c571b0427683e55c796f7fe807a7f3711ea5b141d92fbb048032"
     },
     {
-      "bytes": 1391945,
+      "bytes": 1391949,
       "path": "Feeds/90_countries/india/india.opml",
-      "sha256": "87ab29e690bcf57db16cae0bb0f7252f6224d186aba70be5c4b9257ab724e7a3"
+      "sha256": "833136555e6ebaffcbb25df401bf88437ff3992c2923e25c52702fe3e2635d54"
     },
     {
-      "bytes": 992975,
+      "bytes": 992977,
       "path": "Feeds/90_countries/indonesia/indonesia.opml",
-      "sha256": "e01327dc6ac3a7bd40770b6fb4c5c2ff5121739a873e694fb7c3ce68e3c7e1d3"
+      "sha256": "1c84211f047bdab33ba18152f3f93662b0f2379c155900f5953a81a5fc13854b"
     },
     {
-      "bytes": 151736,
+      "bytes": 151711,
       "path": "Feeds/90_countries/iran/iran.opml",
-      "sha256": "ef5e8c8ff3e438e6a5e2350b28a52acf286d441991d7e185aba0b69e995ced1d"
+      "sha256": "555dd26e6515eb506d1fd158a9469eabbee69ece929b19e9054e6cc99e605b6a"
     },
     {
-      "bytes": 135018,
+      "bytes": 134984,
       "path": "Feeds/90_countries/iraq/iraq.opml",
-      "sha256": "79fafe1798bd6ec8e691783d1ad22ff40219aa226ce1e61a540f102ae1ffa7ab"
+      "sha256": "22a1a40c98969fe0c68a37fe867f361af36a6624af49fe4d57f9ce8d32767fc6"
     },
     {
       "bytes": 423506,
@@ -317,14 +317,14 @@
       "sha256": "83b68142e6db5676fa5b13335c8cfc7b1d20463000eb8bc630da552a60a096d7"
     },
     {
-      "bytes": 431224,
+      "bytes": 431192,
       "path": "Feeds/90_countries/israel/israel.opml",
-      "sha256": "e36e48b63515180907d899edcc0007dab0aed2828b70fb64732144f20c40b906"
+      "sha256": "8f417d72cb3f2778db214bba4f2fdac37c1c384187b2517dfecd9e56ca4ede57"
     },
     {
-      "bytes": 1193384,
+      "bytes": 1193349,
       "path": "Feeds/90_countries/italy/italy.opml",
-      "sha256": "877d1afc35912d7613d2d3eede568297b8f0565a0bb16570f00404d386cfc376"
+      "sha256": "44200c0e02623b91ccc4ef257f8746c6027ae16c6f1b6bdf5f292b5166c4805c"
     },
     {
       "bytes": 146976,
@@ -337,39 +337,39 @@
       "sha256": "2ae7bdff7d8cb87ef2e989c1b6e9a0373134fd35f3b7068a52351bee4bff1889"
     },
     {
-      "bytes": 1463948,
+      "bytes": 1463437,
       "path": "Feeds/90_countries/japan/japan.opml",
-      "sha256": "31c718c7c61017b9f9410dd690d3ceee36acec3bc06475876f91b1dbc25059f9"
+      "sha256": "384bf63d0557dd2cebb5b8c41c4092f90b962b3d5cb5c8e9b18c17904117e28a"
     },
     {
-      "bytes": 191323,
+      "bytes": 191314,
       "path": "Feeds/90_countries/kazakhstan/kazakhstan.opml",
-      "sha256": "eb6699b4111719439f6aab2deb0eb0ba0b01a919fd2a3264e297ec7ea09706f5"
+      "sha256": "a1824a42d89fc3d6b32732bb21867bad4502d5c1dccb6286936b084412ed0482"
     },
     {
-      "bytes": 316965,
+      "bytes": 317028,
       "path": "Feeds/90_countries/kenya/kenya.opml",
-      "sha256": "8865f2728938814625eaa8bb15bcb9bc1aedda43bd3ab4a1ea61b6c77ceb7941"
+      "sha256": "4afd9b41050d55b1cf7aeb08899fce6160162798aded4d36f6c433f26f6ecc59"
     },
     {
-      "bytes": 209540,
+      "bytes": 209538,
       "path": "Feeds/90_countries/latvia/latvia.opml",
-      "sha256": "8fc3ef161d2a85e6e0851652ba66c70e719e3f3d6422001196902ed69a5e9fb0"
+      "sha256": "b5b2664bb6ef57f355c47d1980fa2fc1e7e91cb25b244436696982c0eb4301e5"
     },
     {
-      "bytes": 185344,
+      "bytes": 185301,
       "path": "Feeds/90_countries/lithuania/lithuania.opml",
-      "sha256": "e4add10007db46c75e90b7555da2a9dd49f6ac33dbb7192a9058d2ac9e3a5dcb"
+      "sha256": "46291d808c52319b44cf93dd8a2e0f88eedfe6b6a72321208690f8e670e76b63"
     },
     {
-      "bytes": 198328,
+      "bytes": 198326,
       "path": "Feeds/90_countries/luxembourg/luxembourg.opml",
-      "sha256": "bb9bb382e1d95e1ba95638d7980ebcddb907b792565964074fd79c58ee6d6f06"
+      "sha256": "2256aabcb170c13616a02e6ba7887174ae806236827097b97134751770795cd2"
     },
     {
-      "bytes": 308171,
+      "bytes": 308160,
       "path": "Feeds/90_countries/malaysia/malaysia.opml",
-      "sha256": "65559ad2d298e74b83b7ea1912b81e4136dfd767e3e6526f797fb296a18f7561"
+      "sha256": "c90c32cc541e360c54e8a899c7803947e31af1383deac2d1b8561207aa1999a0"
     },
     {
       "bytes": 139937,
@@ -382,9 +382,9 @@
       "sha256": "6335d9730f26c7c89bab729e2b1fa90e0a39c500a4e647612e499716986a41bf"
     },
     {
-      "bytes": 772350,
+      "bytes": 772269,
       "path": "Feeds/90_countries/morocco/morocco.opml",
-      "sha256": "a869692668721f1ee3d79b76a18d724e031cb396c8238067ae823b8e476e7c7c"
+      "sha256": "b23477e988fd855617bf2af05151a5032be8612657556b06aabd5a746ab5b9d0"
     },
     {
       "bytes": 153748,
@@ -392,29 +392,29 @@
       "sha256": "4be61bfb07d0ae4a342653c728d8e93296620040d2bbf0d8ba9663cac456d062"
     },
     {
-      "bytes": 199855,
+      "bytes": 199848,
       "path": "Feeds/90_countries/nepal/nepal.opml",
-      "sha256": "7aa8cd303a4cdda1cbd4d6079ecc51db2dc8c03c6333fee9916772d490a3460c"
+      "sha256": "89e39ae9cde9490cd9e2135f75c2ad1d5951c480569db543fc0056fb8a1207a1"
     },
     {
-      "bytes": 1006793,
+      "bytes": 1006794,
       "path": "Feeds/90_countries/netherlands/netherlands.opml",
-      "sha256": "3ba51ad8f51cbcf34cf86d6dadfd1acf45984a6c8cc191d6f086478b35364ea2"
+      "sha256": "b52562f3e5330dd5749a4bf6842514c04ebe8a91f559ff21a70a82109eafb5a1"
     },
     {
-      "bytes": 361540,
+      "bytes": 361539,
       "path": "Feeds/90_countries/new_zealand/new_zealand.opml",
-      "sha256": "c00bc4c87f4797e8104b5ee8d28a4a92b1b53ac1c33c35ca2b774c7aa16f593a"
+      "sha256": "3b536766d16161bbcfcb9851c99f908dcf8726b7e723261570153f8957f7824c"
     },
     {
-      "bytes": 163947,
+      "bytes": 163948,
       "path": "Feeds/90_countries/nicaragua/nicaragua.opml",
-      "sha256": "9701c0593b44ad422682bb617576c4049d3d4b32d282b5d6e659a8f3515955a1"
+      "sha256": "6d0c10bd5419f7df243bd1c2c1ed583d705a2cb97a803c594f4caddb048401cb"
     },
     {
-      "bytes": 643441,
+      "bytes": 643446,
       "path": "Feeds/90_countries/nigeria/nigeria.opml",
-      "sha256": "09cfd22f9051c4d0dc7a4a8b48a85d52d97b44c75d2d1f8d93171c82825b42f3"
+      "sha256": "850af70ff5cb2a077f625cf1a02a39a780371039ed5f6b5cdc928fe7ac14912b"
     },
     {
       "bytes": 393105,
@@ -422,9 +422,9 @@
       "sha256": "3eee2959ae711b01b81ce0f7f4eae87da3b0bf73486068a60fd019e88d802475"
     },
     {
-      "bytes": 405838,
+      "bytes": 405831,
       "path": "Feeds/90_countries/pakistan/pakistan.opml",
-      "sha256": "1b6fc018c9d7680bcb882746fe706e403332df8057c44a522ade9624faa32fc9"
+      "sha256": "dd68bd8c4feaeb0c51b327afeddf38a620da312b0b63892ec2e778ea648b5d20"
     },
     {
       "bytes": 257776,
@@ -432,9 +432,9 @@
       "sha256": "229f4f694663143e252c4846975211455106c8aa96bd689dd721d00d4d73f594"
     },
     {
-      "bytes": 228840,
+      "bytes": 228828,
       "path": "Feeds/90_countries/paraguay/paraguay.opml",
-      "sha256": "4637534ea4fce3281df21e72c483f28d3386ce17de1d409c172da2729ae086da"
+      "sha256": "cf0901c84306cd6984a4a9b78cf32ece8151496aa566266285edfc5a2d738198"
     },
     {
       "bytes": 351274,
@@ -442,14 +442,14 @@
       "sha256": "25fa0d2f9c88a3828619ec249b8dfc636000012751865413e5faafeb7b42999b"
     },
     {
-      "bytes": 554134,
+      "bytes": 554137,
       "path": "Feeds/90_countries/philippines/philippines.opml",
-      "sha256": "a38a6f9763fd21632d8d2971e146c5a45975bc2ccf3b999fcac045e6f777f61a"
+      "sha256": "1f08ac71a63f83c68faba507f7bc02e585b9f90489d806477e1ccd6a3f2dffab"
     },
     {
-      "bytes": 1027263,
+      "bytes": 1027247,
       "path": "Feeds/90_countries/poland/poland.opml",
-      "sha256": "922354f13de0cf2446ef4cfd4b1a4a1a1a1e6108e044d71eb43f8f50b0748a70"
+      "sha256": "29351e97fac02ed0a4759c12b96a4c73724291becf8976d230eb2d2faef2d30c"
     },
     {
       "bytes": 482397,
@@ -462,44 +462,44 @@
       "sha256": "3435be3f080eefc32ecfe6c42a4c6f92fcfeb268e7156b9be859c7f8bc51ff4c"
     },
     {
-      "bytes": 141921,
+      "bytes": 141901,
       "path": "Feeds/90_countries/qatar/qatar.opml",
-      "sha256": "ef7a4663ebb343eea98aa420d3001d2dc21e48498a605e5c6e4bca478bad629f"
+      "sha256": "ab61e02f285cd5444419b815c2f4c3308ee940acb96788bcf0f6e93cbb85e869"
     },
     {
       "bytes": 1095963,
       "path": "Feeds/90_countries/romania/romania.opml",
-      "sha256": "39203d55c4818dc86b3283b9701e08a48ec3aba653e1b8de58632261c22e79f7"
+      "sha256": "3091b40c7d53e35833ca9864931115e1dde507c975ebe34895df063532a0a19b"
     },
     {
-      "bytes": 593100,
+      "bytes": 592889,
       "path": "Feeds/90_countries/russia/russia.opml",
-      "sha256": "732931b10598323e81adb471d1d5d4bc38eae4fa9c1eda2656e750a88da797e5"
+      "sha256": "2aa07e63b83878e479af5803b5d111d23ba6bbc5b695738bef9b56d78a709224"
     },
     {
-      "bytes": 745536,
+      "bytes": 745353,
       "path": "Feeds/90_countries/saudi_arabia/saudi_arabia.opml",
-      "sha256": "6a886088cdb03369a1854d6a0c311f485bcf653f366ab961a79aec0322c84006"
+      "sha256": "330ce2bdad4a3d737d3e36d368fd3288ca40bd7129509a06335d97eaa057ab12"
     },
     {
-      "bytes": 144105,
+      "bytes": 144095,
       "path": "Feeds/90_countries/serbia/serbia.opml",
-      "sha256": "e9e7650c7033ca3c4b291e7ca0abf5498741cbb80c9912dc6941102d20f66b4b"
+      "sha256": "3ddcb5ca8b1640ddc7f2fc7c32127903e9891582ec388e05b47ae119bcf8fb02"
     },
     {
-      "bytes": 168351,
+      "bytes": 168347,
       "path": "Feeds/90_countries/singapore/singapore.opml",
-      "sha256": "e0c49c06c86552be6c2513fd315f96005ecac2a36c0950f0b1f820b2abae6c9d"
+      "sha256": "ea9a3143023cdf3771a9ad8ba70f2c9e49a93892d5cfbf5c5e16d2fbb3f3a2de"
     },
     {
       "bytes": 279994,
       "path": "Feeds/90_countries/slovakia/slovakia.opml",
-      "sha256": "26972aef71c09e70ece31e2e7b2f3eda06985c4a81cbc8e9359c248517953cbf"
+      "sha256": "649637b2628f6f9fd97e38b0cfbfcf40eb8b7704c37226882f1a521f31bf0199"
     },
     {
-      "bytes": 137820,
+      "bytes": 137808,
       "path": "Feeds/90_countries/slovenia/slovenia.opml",
-      "sha256": "e18287a58f9e9511efbd34387c1babd8ec0817ad9f3ecf4bcaa741c338613f49"
+      "sha256": "5285a8aad74e2cafd3e6d83a5617161d20670c465777a3a6b925a0d46a2b0447"
     },
     {
       "bytes": 318817,
@@ -507,79 +507,79 @@
       "sha256": "c95450fc67621b0c9d915b95ef999fccaea0eca8be335f68a510003a583f6d32"
     },
     {
-      "bytes": 341180,
+      "bytes": 341116,
       "path": "Feeds/90_countries/south_korea/south_korea.opml",
-      "sha256": "9d9977307c449d7ec8d9dea806a87ef2923834ab9c9ec89753c7c8bcb27110dd"
+      "sha256": "f01c08b3718a4372e8838a0ac17b42f491c254f166d3e7fde1499cac4c5b5543"
     },
     {
       "bytes": 991693,
       "path": "Feeds/90_countries/spain/spain.opml",
-      "sha256": "e41d327ff614906c92ff40fa4fb75130df8ff286a9b42c1cc42ec4e3d438cb3d"
+      "sha256": "4305dfb6fd1fe6efdd22db3fdd11a9cec2aafcd639af959b68747f02b7622e17"
     },
     {
-      "bytes": 248785,
+      "bytes": 248773,
       "path": "Feeds/90_countries/sri_lanka/sri_lanka.opml",
-      "sha256": "b268342ecd9a732ffc6a38b3a0500c582b72d4b8c95809378778e7073c348755"
+      "sha256": "f0ce1d0000e279f041da08d34a967c1a70b7eca87bc3761aeb74e1f3266fc6e4"
     },
     {
-      "bytes": 316587,
+      "bytes": 316557,
       "path": "Feeds/90_countries/sudan/sudan.opml",
-      "sha256": "b1a22d08d077ed4217beca31f6fec7633ab2e83ae12c1a7a0b076052e361d387"
+      "sha256": "707b8a1dee0b5c597d15a8f4181b4c03f14c4506765fc556a63375f536a515b3"
     },
     {
-      "bytes": 409727,
+      "bytes": 409728,
       "path": "Feeds/90_countries/sweden/sweden.opml",
-      "sha256": "a6157ac70fef41923e8a588d1ffe21a862c892470ab2dfe88270385e808bb1dc"
+      "sha256": "4c518fa7f0ffe43d6118bcf9502f8f3250802f56e39aeda699b5a2ab2702977c"
     },
     {
-      "bytes": 413365,
+      "bytes": 413362,
       "path": "Feeds/90_countries/switzerland/switzerland.opml",
-      "sha256": "9b17b42c98f86134147a13f362eb7eb4eae8e56661fd8c66491860b84081d692"
+      "sha256": "180e1702910917c4520347e2c9348679458ec5963360e130fb7d05bd50a51f35"
     },
     {
-      "bytes": 871537,
+      "bytes": 871208,
       "path": "Feeds/90_countries/taiwan/taiwan.opml",
-      "sha256": "ff6b339e00161454536fa7aee6e82129211a286893fcc6f7648ff1f4bbe67dc9"
+      "sha256": "b7c0efb1477dd478620c6aa27ec7d8e4048a91847bf54de5d7f25e2a4d116ced"
     },
     {
-      "bytes": 900026,
+      "bytes": 899945,
       "path": "Feeds/90_countries/thailand/thailand.opml",
-      "sha256": "9223d2f927734c3bfcc6d4ff23ef0552fd8eb123ddd1d51dd05d77a1679b9665"
+      "sha256": "f6a0d8e5716bf983a6fa5280e9e83fe5b4d31d5cd423f18d8168037db880f3f0"
     },
     {
-      "bytes": 137367,
+      "bytes": 137347,
       "path": "Feeds/90_countries/tunisia/tunisia.opml",
-      "sha256": "cae140eea413a249fa51cfba1c08f642931b960f72ff978f8876602ec864c37e"
+      "sha256": "b8a03a08b8128a92555cd9ecbb79b9438a2f9cf0414f2c72b07793b9a46349ae"
     },
     {
-      "bytes": 1019286,
+      "bytes": 1019276,
       "path": "Feeds/90_countries/turkey/turkey.opml",
-      "sha256": "d75374e260d21995d37408d44aee7d9e2b60da8a501a7de93c51e77cef77563a"
+      "sha256": "40314447a6ea92daf8c25b3545780b736375efe5546dd7f5ffd1b0f8b4ee524f"
     },
     {
-      "bytes": 243392,
+      "bytes": 243374,
       "path": "Feeds/90_countries/uae/uae.opml",
-      "sha256": "c4946d48acd02d7acf03d9c8f0ac83e30c18291a2e3d0c461fd995bdfc258a5c"
+      "sha256": "fa93594ca4cdf683ef2bdd0e80710fa96b9fbebfa36802dbea1e9e46ced79fc7"
     },
     {
-      "bytes": 861156,
+      "bytes": 861031,
       "path": "Feeds/90_countries/ukraine/ukraine.opml",
-      "sha256": "abe73f65db6ec581d494124fd89669393c11a2f45a5759c0c48618a38fe45694"
+      "sha256": "367235133cf700707674e25b763391ca6a7b898bc2aec16d15473fd2d8c99369"
     },
     {
-      "bytes": 892436,
+      "bytes": 892434,
       "path": "Feeds/90_countries/united_kingdom/united_kingdom.opml",
-      "sha256": "7b9c3a53917b637adfb45efad07c46022b40dbdc7601b5013bbb9f1ce54436e4"
+      "sha256": "10b459692cb8122f3addb08f0b59789f0a89f8c53eccd248953f2b09c3421cd1"
     },
     {
       "bytes": 218089,
       "path": "Feeds/90_countries/uruguay/uruguay.opml",
-      "sha256": "7409502183b0debd47166fc2a36167ae7bf634b1755b75abc352143a9631bc67"
+      "sha256": "9ff06b7d15297904c3c1717a4122e125f030c0438523c2f79c49cd777a566bbd"
     },
     {
-      "bytes": 971180,
+      "bytes": 971181,
       "path": "Feeds/90_countries/usa/usa.opml",
-      "sha256": "fc205d10a5d18e0e46c8d1bc5ef01ea98d867bf386442071610f8b9c9cdfd172"
+      "sha256": "826864669dd3439d89ffe067505d97d465f41ad3ed2bf926beafaefa50a8a147"
     },
     {
       "bytes": 254838,
@@ -587,13 +587,13 @@
       "sha256": "a6a90af08ec565c0b6439527a1eff89b79c444a9503d48933c64608b6d97ee14"
     },
     {
-      "bytes": 442776,
+      "bytes": 442737,
       "path": "Feeds/90_countries/vietnam/vietnam.opml",
-      "sha256": "80d94c64b01ed598a7e319cea0c661bac286c811a656fc3f1a9e2923b91df8b2"
+      "sha256": "152308d0dc6727e4d321caefffc61949e8b0be58f9191234a81576338c93ae04"
     }
   ],
-  "generatedAt": "2026-12-23T03:04:44Z",
-  "revision": 7,
+  "generatedAt": "2026-12-23T15:45:17Z",
+  "revision": 8,
   "schemaVersion": 1,
   "sourceCount": 77254
 }
