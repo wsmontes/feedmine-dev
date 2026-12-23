@@ -355,6 +355,11 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertTrue(finds("\"Clint Eastwood\"", in: "Farewell, Clint Eastwood!"))
         XCTAssertFalse(finds("madonna -concert", in: "Madonna: the concert"))
         XCTAssertTrue(finds("東京", in: "今日の東京の天気"))
+        XCTAssertTrue(finds("마돈나", in: "마돈나가 서울에 왔다"))
+        XCTAssertTrue(finds("ירושלים", in: "הלילה בירושלים"))
+        XCTAssertTrue(finds("မြန်မာ", in: "သည်မြန်မာနိုင်ငံ"))
+        XCTAssertTrue(finds("🎄", in: "Feliz 🎄 a todos"))
+        XCTAssertFalse(finds("мир", in: "Владимир"))
     }
 
     /// Followed before anything about it was downloaded, a term asks its sources instead of saying there is nothing.

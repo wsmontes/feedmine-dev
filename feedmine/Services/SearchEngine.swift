@@ -117,9 +117,11 @@ struct SearchExpression: Equatable, Hashable, Sendable {
             " " + Self.normalized(text).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") + " "
         }
         let words = spaced(text)
-        // Chinese, Japanese and Thai do not space their words: there the term is enough.
+        // Other scripts do not space their words, or attach particles to them, and an emoji is no word: there the
+        // term is enough.
         return requiredTerms.allSatisfy {
-            $0.contains(/[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]/) || words.contains(spaced($0))
+            !$0.contains(/[\p{L}\p{N}]/) || $0.contains(/[\p{L}--\p{Latin}--\p{Greek}--\p{Cyrillic}]/)
+                || words.contains(spaced($0))
         }
     }
 

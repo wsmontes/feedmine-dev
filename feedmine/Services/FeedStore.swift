@@ -7886,9 +7886,13 @@ final class FeedStore {
                     expression.matchesWords(source.title) || expression.isJoined(in: source.title)
                 }
                 named = named.filter(isTitled) + named.filter { !isTitled($0) }
-                let namedURLs = Set(named.map(\.url))
-                candidates = definition.includeContents ? candidates.filter { !namedURLs.contains($0.url) } : []
+                if !definition.includeContents { candidates = [] }
             }
+            // The sources about the term itself go first, and are on screen before the rest is asked. Those that do
+            // not fit wait their turn with the others.
+            let lead = Array(named.prefix(definition.includeContents ? max(1, sourceLimit / 4) : sourceLimit))
+            let leadURLs = Set(lead.map(\.url))
+            candidates.removeAll { leadURLs.contains($0.url) }
             let affinityURLs = try await smartFeedStore.prioritizedSourceURLs(
                 smartFeedID: id
             )
@@ -7911,8 +7915,6 @@ final class FeedStore {
                 }
             // Learned sources lead each refresh, while reserving capacity for
             // discovery so a Smart Feed can adapt when the topic moves.
-            // The sources about the term itself go first, and are on screen before the rest is asked.
-            let lead = Array(named.prefix(definition.includeContents ? max(1, sourceLimit / 4) : sourceLimit))
             let limit = max(0, sourceLimit - lead.count)
             let learnedBudget = limit * 3 / 4
             var batch = Array(learned.prefix(learnedBudget))
