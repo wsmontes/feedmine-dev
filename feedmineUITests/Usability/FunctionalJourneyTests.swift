@@ -86,14 +86,16 @@ final class FunctionalJourneyTests: XCTestCase {
     func testASearchSavedAsASmartBookmarkBecomesAFeed() {
         launch()
         app.buttons["search-button"].firstMatch.tap()
-        let contents = app.buttons["search-contents-toggle"]
-        XCTAssertTrue(contents.waitForExistence(timeout: 10))
-        if contents.value as? String != "selected" { contents.tap() }
         type("music\n", into: app.textFields["unified-search-field"])
         XCTAssertTrue(app.staticTexts["History & local content"].waitForExistence(timeout: 45))
         more("Save as Smart Bookmark")
         tap(app.alerts.buttons["Save"], "Save")
         XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "The saved search must open as a feed")
+
+        app.terminate()
+        launch(fresh: false)
+        choosePreset("music")
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "and must still be there after a relaunch")
 
         more("Delete Smart Bookmark")
         tap(app.alerts.buttons["Delete"], "Delete")
@@ -249,6 +251,70 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons["Import OPML File"].exists, "Importing needs no scrolling")
     }
 
+    func testACollectionIsRenamedAndDeleted() throws {
+        launch()
+        let name = "Shelf \(Int.random(in: 1000...9999))"
+        more("Source Collections")
+        tap(app.buttons["Create source collection"], "Create")
+        type(name, into: app.alerts.textFields.firstMatch)
+        tap(app.alerts.buttons["Create"], "Create")
+        let row = app.staticTexts[name]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "The new collection must be listed")
+        row.swipeLeft()
+        tap(app.buttons["Rename"], "Rename")
+        type(" b", into: app.alerts.textFields.firstMatch)
+        tap(app.alerts.buttons["Rename"], "Rename")
+        let renamed = app.staticTexts[name + " b"]
+        XCTAssertTrue(renamed.waitForExistence(timeout: 10), "and carry its new name")
+        renamed.swipeLeft()
+        tap(app.buttons["Delete"], "Delete")
+        tap(app.buttons["Delete Collection"], "Delete Collection")
+        XCTAssertTrue(renamed.waitForNonExistence(timeout: 10), "and go when it is deleted")
+    }
+
+    func testACuratedFeedIsMadeEditedAndDeleted() {
+        launch()
+        more("Create Curated Feed")
+        let shape = app.buttons["welcome-shape"]
+        if shape.waitForExistence(timeout: 10) { shape.tap() }
+        tap(app.buttons["composer-open-feed"], "Open feed", timeout: 30)
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "The curated feed must show cards")
+
+        more("Open Curated Feed hood")
+        type(" mine", into: app.textFields["Feed name"])
+        tap(app.navigationBars.buttons["Save"], "Save")
+        XCTAssertTrue(app.navigationBars["Curated Feed"].waitForNonExistence(timeout: 15), "Saving closes the editor")
+        more("Delete Curated Feed")
+        tap(app.alerts.buttons["Delete"], "Delete")
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 1 }, "The feed must come back")
+    }
+
+    func testCountriesStayOffAfterARelaunch() {
+        launch()
+        func openCountries() {
+            tap(app.buttons["filter-button"], "Filters")
+            tap(app.buttons["countries-link"], "Countries")
+            XCTAssertTrue(app.switches["country-toggle-all"].waitForExistence(timeout: 20))
+        }
+        func flip() { app.switches["country-toggle-all"].coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap() }
+        openCountries()
+        if app.switches["country-toggle-all"].value as? String == "0" {
+            flip()
+            XCTAssertTrue(waitUntil(20) { self.app.switches["country-toggle-all"].value as? String == "1" })
+        }
+        flip()
+        XCTAssertTrue(waitUntil(20) { self.app.switches["country-toggle-all"].value as? String == "0" })
+        tap(app.navigationBars.buttons.firstMatch, "Back")
+        XCTAssertTrue(app.staticTexts["0 on"].waitForExistence(timeout: 10), "No country is on")
+        tap(app.buttons["filter-done"], "Done")
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "The feed goes on with the other sources")
+
+        app.terminate()
+        launch(fresh: false)
+        openCountries()
+        XCTAssertEqual(app.switches["country-toggle-all"].value as? String, "0", "The choice must be remembered")
+    }
+
     /// What was loaded stays readable without a network.
     func testTheFeedOpensOffline() {
         launch()
@@ -263,10 +329,9 @@ final class FunctionalJourneyTests: XCTestCase {
 
     // MARK: - What a reader does
 
-    private func launch() {
-        app.launchArguments = [
-            "-ui-testing", "-AppleLanguages", "(en)", "-UITestSkipOnboarding", "-UITestResetFilters",
-        ]
+    private func launch(fresh: Bool = true) {
+        app.launchArguments = ["-ui-testing", "-AppleLanguages", "(en)", "-UITestSkipOnboarding"]
+            + (fresh ? ["-UITestResetFilters"] : [])
         app.launch()
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "The feed must show cards")
     }

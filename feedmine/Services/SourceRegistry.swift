@@ -123,6 +123,12 @@ final class SourceRegistry {
     nonisolated static func categoryKey(_ name: String) -> String { "cat:\(name)" }
     nonisolated static func sourceKey(_ url: String) -> String { "url:\(OPMLParser.normalizeURL(url))" }
 
+    nonisolated static func countriesOffAtFirst(_ sources: [FeedSource], deviceRegion: String?) -> Set<String> {
+        Set(sources.lazy.filter { source in
+            source.isCountryFeed && (deviceRegion == nil || CountryStore.code(ofRegion: source.region) != deviceRegion)
+        }.map { regionKey($0.region) })
+    }
+
     // MARK: - Feed resolution (O(1) — all Dict/Set lookups)
 
     /// url → FeedSource, rebuilt when sources change
@@ -893,11 +899,9 @@ final class SourceRegistry {
         // Restore persisted toggle state
         loadState()
 
-        // Countries off by default on first launch only.
+        // Countries are off by default on the first launch only, except the reader's own.
         if !Settings.hasInitializedSourceDefaults {
-            for source in sources where source.isCountryFeed {
-                disabled.insert(Self.regionKey(source.region))
-            }
+            disabled.formUnion(Self.countriesOffAtFirst(sources, deviceRegion: Locale.current.region?.identifier))
             saveState()
             Settings.hasInitializedSourceDefaults = true
             // Only this branch needs a second pass: it changes `disabled` *after* `loadState()` already

@@ -4147,6 +4147,28 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(registry.activeCount(for: "region:countries/brazil/sao-paulo"), 1)
     }
 
+    /// On the first launch every country is off but the reader's own.
+    func testTheReadersCountryIsOnAtFirst() {
+        func source(_ region: String) -> FeedSource {
+            FeedSource(title: region, url: "https://\(region).example/feed", category: "News", region: region, language: nil)
+        }
+        let sources = ["global", "countries/brazil", "countries/brazil/bahia", "countries/new-zealand", "countries/japan"].map(source)
+        let brazil = SourceRegistry.countriesOffAtFirst(sources, deviceRegion: "BR")
+        XCTAssertEqual(brazil, ["region:countries/new-zealand", "region:countries/japan"])
+        XCTAssertFalse(SourceRegistry.countriesOffAtFirst(sources, deviceRegion: "NZ").contains("region:countries/new-zealand"))
+        XCTAssertEqual(SourceRegistry.countriesOffAtFirst(sources, deviceRegion: nil).count, 4)
+    }
+
+    /// Every country of the catalogue must be known by its code, or its reader starts without it.
+    func testEveryCountryOfTheCatalogueIsKnownByItsCode() async throws {
+        let registry = SourceRegistry()
+        await registry.loadFromOPML()
+        let countries = Set(registry.sources.filter(\.isCountryFeed).map { $0.region.split(separator: "/").prefix(2).joined(separator: "/") })
+        XCTAssertGreaterThan(countries.count, 90)
+        XCTAssertEqual(CountryStore.countryFlag(for: "brazil"), "🇧🇷")
+        XCTAssertEqual(countries.filter { CountryStore.code(ofRegion: $0) == nil }.sorted(), [])
+    }
+
     /// A feed that dates its posts with nothing, or with zero, must not put "1969" on a card.
     func testAPostWithoutADateStatesNone() {
         func item(_ date: Date) -> FeedItem {

@@ -19,111 +19,6 @@ struct Country: Identifiable, Hashable {
 }
 
 enum CountryStore {
-    /// Map OPML filename slug → emoji flag
-    private static let metadata: [String: String] = [
-        "algeria": "🇩🇿",
-        "angola": "🇦🇴",
-        "argentina": "🇦🇷",
-        "armenia": "🇦🇲",
-        "australia": "🇦🇺",
-        "austria": "🇦🇹",
-        "azerbaijan": "🇦🇿",
-        "bangladesh": "🇧🇩",
-        "belarus": "🇧🇾",
-        "belgium": "🇧🇪",
-        "bolivia": "🇧🇴",
-        "brazil": "🇧🇷",
-        "bulgaria": "🇧🇬",
-        "cambodia": "🇰🇭",
-        "canada": "🇨🇦",
-        "chile": "🇨🇱",
-        "china": "🇨🇳",
-        "colombia": "🇨🇴",
-        "costa-rica": "🇨🇷",
-        "croatia": "🇭🇷",
-        "cuba": "🇨🇺",
-        "cyprus": "🇨🇾",
-        "czech-republic": "🇨🇿",
-        "denmark": "🇩🇰",
-        "dominican-republic": "🇩🇴",
-        "ecuador": "🇪🇨",
-        "egypt": "🇪🇬",
-        "el-salvador": "🇸🇻",
-        "estonia": "🇪🇪",
-        "ethiopia": "🇪🇹",
-        "finland": "🇫🇮",
-        "france": "🇫🇷",
-        "georgia": "🇬🇪",
-        "germany": "🇩🇪",
-        "ghana": "🇬🇭",
-        "greece": "🇬🇷",
-        "guatemala": "🇬🇹",
-        "haiti": "🇭🇹",
-        "honduras": "🇭🇳",
-        "hungary": "🇭🇺",
-        "iceland": "🇮🇸",
-        "india": "🇮🇳",
-        "indonesia": "🇮🇩",
-        "iran": "🇮🇷",
-        "iraq": "🇮🇶",
-        "ireland": "🇮🇪",
-        "israel": "🇮🇱",
-        "italy": "🇮🇹",
-        "ivory-coast": "🇨🇮",
-        "jamaica": "🇯🇲",
-        "japan": "🇯🇵",
-        "kazakhstan": "🇰🇿",
-        "kenya": "🇰🇪",
-        "latvia": "🇱🇻",
-        "lithuania": "🇱🇹",
-        "luxembourg": "🇱🇺",
-        "malaysia": "🇲🇾",
-        "malta": "🇲🇹",
-        "mexico": "🇲🇽",
-        "morocco": "🇲🇦",
-        "myanmar": "🇲🇲",
-        "nepal": "🇳🇵",
-        "netherlands": "🇳🇱",
-        "new-zealand": "🇳🇿",
-        "nicaragua": "🇳🇮",
-        "nigeria": "🇳🇬",
-        "norway": "🇳🇴",
-        "pakistan": "🇵🇰",
-        "panama": "🇵🇦",
-        "paraguay": "🇵🇾",
-        "peru": "🇵🇪",
-        "philippines": "🇵🇭",
-        "poland": "🇵🇱",
-        "portugal": "🇵🇹",
-        "puerto-rico": "🇵🇷",
-        "qatar": "🇶🇦",
-        "romania": "🇷🇴",
-        "russia": "🇷🇺",
-        "saudi-arabia": "🇸🇦",
-        "serbia": "🇷🇸",
-        "singapore": "🇸🇬",
-        "slovakia": "🇸🇰",
-        "slovenia": "🇸🇮",
-        "south-africa": "🇿🇦",
-        "south-korea": "🇰🇷",
-        "spain": "🇪🇸",
-        "sri-lanka": "🇱🇰",
-        "sudan": "🇸🇩",
-        "sweden": "🇸🇪",
-        "switzerland": "🇨🇭",
-        "taiwan": "🇹🇼",
-        "thailand": "🇹🇭",
-        "tunisia": "🇹🇳",
-        "turkey": "🇹🇷",
-        "uae": "🇦🇪",
-        "ukraine": "🇺🇦",
-        "united-kingdom": "🇬🇧",
-        "usa": "🇺🇸",
-        "uruguay": "🇺🇾",
-        "venezuela": "🇻🇪",
-        "vietnam": "🇻🇳",
-    ]
-
     /// Map OPML slug → ISO 3166-1 alpha-2 region code for use with Locale.localizedString(forRegionCode:)
     private static let slugToRegionCode: [String: String] = [
         "algeria": "DZ", "angola": "AO", "argentina": "AR", "armenia": "AM",
@@ -167,8 +62,15 @@ enum CountryStore {
         return slug.capitalized.replacingOccurrences(of: "-", with: " ")
     }
 
-    /// Returns the emoji flag for a country slug.
     static func countryFlag(for slug: String) -> String {
-        metadata[slug] ?? "🌐"
+        guard let code = slugToRegionCode[slug] else { return "🌐" }
+        // A flag is its two letters in the regional indicator block.
+        return String(String.UnicodeScalarView(code.unicodeScalars.compactMap { UnicodeScalar(0x1F1E6 + $0.value - 65) }))
+    }
+
+    /// The code of `countries/<slug>`, or of a region inside it.
+    static func code(ofRegion region: String) -> String? {
+        region.split(separator: "/").dropFirst().first
+            .flatMap { slugToRegionCode[$0.replacingOccurrences(of: "_", with: "-")] }
     }
 }
