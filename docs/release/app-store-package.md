@@ -21,6 +21,12 @@ independentes. Comece com um feed amplo ou monte o seu com o catálogo e os feed
 e conteúdo salvo, use filtros, crie coleções e Smart Feeds, salve itens, importe OPML e ouça podcasts. Seu histórico
 de leitura e suas preferências ficam no aparelho. Não exige conta.
 
+## Decided by the owner, 2026-12-23
+
+Free. Every country and region except China mainland. Contact: wawasoftbc@gmail.com.
+Privacy URL: https://wawasoft.net/privacy/. Support URL: https://wawasoft.net/support/ (page drafted, not yet live).
+Marketing URL: https://wawasoft.net/feedmine/.
+
 ## App Privacy answers
 
 Data Not Collected, no tracking. `PrivacyInfo.xcprivacy` declares UserDefaults (CA92.1), file timestamps (C617.1,

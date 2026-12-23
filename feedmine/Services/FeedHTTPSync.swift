@@ -25,7 +25,7 @@ actor FeedHTTPSync {
 
     /// Shared headers for all feed requests.
     private static let requestHeaders: [String: String] = [
-        "User-Agent": "FeedMine/1.0 (https://feedmine.app/bot)",
+        "User-Agent": "FeedMine/1.0 (https://wawasoft.net/feedmine/)",
         "Accept": "application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml;q=0.9"
     ]
 

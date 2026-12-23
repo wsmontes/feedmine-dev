@@ -23,5 +23,5 @@ Nothing is held elsewhere, so there is nothing to request from the developer.
 
 ## Changes and contact
 
-Changes to this policy are published on this page with a new date. Use Settings > Send Feedback in the app to
+Changes to this policy are published on this page with a new date. Write to wawasoftbc@gmail.com, or use Settings > Send Feedback in the app to
 contact the developer.

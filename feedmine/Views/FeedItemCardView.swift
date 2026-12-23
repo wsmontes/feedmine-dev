@@ -534,7 +534,7 @@ struct FeedItemCardView: View, Equatable {
         } label: {
             Label(String(localized: "Open in Safari"), systemImage: "safari")
         }
-        ShareLink(item: URL(string: item.url) ?? URL(string: "https://feedmine.app")!) {
+        ShareLink(item: URL(string: item.url) ?? URL(string: "https://wawasoft.net/feedmine/")!) {
             Label(String(localized: "Share"), systemImage: "square.and.arrow.up")
         }
     }

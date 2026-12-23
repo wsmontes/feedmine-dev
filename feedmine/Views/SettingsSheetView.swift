@@ -262,7 +262,7 @@ struct SettingsSheetView: View {
                 }
 
                 Section {
-                    Link(destination: URL(string: "mailto:wmontes@gmail.com?subject=Feedmine%20Feedback")!) {
+                    Link(destination: URL(string: "mailto:wawasoftbc@gmail.com?subject=Feedmine%20Feedback")!) {
                         Label("Send Feedback", systemImage: "envelope.fill")
                     }
                     Link(destination: URL(string: "https://github.com/nmdias/FeedKit")!) {

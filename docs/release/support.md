@@ -14,4 +14,4 @@ lets them appear again.
 **A podcast does not play.** The publisher may have moved or removed the episode. Touch and hold the card and
 choose Open Episode Page.
 
-**Contact.** Use Settings > Send Feedback in the app.
+**Contact.** Write to wawasoftbc@gmail.com, or use Settings > Send Feedback in the app.
