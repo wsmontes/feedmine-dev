@@ -87,7 +87,7 @@ struct FilterLensBar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
         }
-        .background(.ultraThinMaterial)
+        .background(CircadianEngine.shared.pageBackground)
         .overlay(alignment: .bottom) {
             Divider().opacity(0.18)
         }
@@ -176,15 +176,16 @@ private struct FilterLensChip: View {
                 Image(systemName: systemImage)
                     .font(.system(size: 10, weight: .semibold))
                     .imageScale(.small)
+                    .foregroundStyle(tint)
                 Text(title)
                     .font(.caption)
                     .fontWeight(.medium)
                     .lineLimit(1)
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(tint.opacity(0.7))
+                    .foregroundStyle(.secondary)
             }
-            .foregroundStyle(tint)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(

@@ -189,6 +189,7 @@ struct ExportView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 
     // MARK: - Available formats per scope

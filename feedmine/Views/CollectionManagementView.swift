@@ -112,6 +112,7 @@ struct CollectionManagementView: View {
         }
         .task { await reload() }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 
     private func reload() async {
@@ -295,6 +296,7 @@ struct AddSourceToCollectionSheet: View {
         }
         .task { await reload() }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
         .alert("Could not update collections", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }

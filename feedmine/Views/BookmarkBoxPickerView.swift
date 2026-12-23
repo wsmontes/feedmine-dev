@@ -63,5 +63,6 @@ struct BookmarkBoxPickerView: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 }

@@ -201,6 +201,7 @@ struct SourceManagementView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
         // The health run belongs to this sheet: dismissing it must stop the requests it started.
         .onDisappear { healthTask?.cancel() }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.xml, .init(filenameExtension: "opml")!]) { result in

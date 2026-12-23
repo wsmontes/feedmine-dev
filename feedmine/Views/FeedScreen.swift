@@ -655,7 +655,8 @@ struct FeedScreen: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(.ultraThinMaterial)
+                // Opaque: a dark photo passing behind a translucent bar made its text unreadable.
+                .background(engine.pageBackground)
                 .overlay(alignment: .bottom) {
                     Divider().opacity(0.3)
                 }
@@ -1592,6 +1593,7 @@ private struct CollectionOPMLExportView: View {
         }
         .task { await prepareExport() }
         .presentationDetents([.medium])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 
     private func prepareExport() async {

@@ -97,6 +97,7 @@ struct ContentFilterView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 
     // MARK: - Computed

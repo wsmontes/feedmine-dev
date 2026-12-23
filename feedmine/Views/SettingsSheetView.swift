@@ -290,6 +290,7 @@ struct SettingsSheetView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 
     // MARK: - Palette Picker Sheet
@@ -336,6 +337,7 @@ struct SettingsSheetView: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 
     // MARK: - Font Style Picker Sheet
@@ -379,6 +381,7 @@ struct SettingsSheetView: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 
     private func styleDescription(_ style: FontStyle) -> String {

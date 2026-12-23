@@ -248,6 +248,7 @@ struct AddFeedView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
     }
 
     // MARK: - State for preview/confirm step
