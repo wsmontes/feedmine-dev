@@ -154,7 +154,8 @@ final class UsabilityJourneyTests: XCTestCase {
 
     private func openPageAndReturn(from card: XCUIElement?, named name: String) throws {
         let card = try XCTUnwrap(card, "No \(name) in 25 screens of feed")
-        let identifier = card.identifier
+        // Without the language in front: it is "und" until the catalogue has loaded.
+        let number = try XCTUnwrap(card.identifier.range(of: "-card:").map { card.identifier[$0.lowerBound...] })
         let place = card.frame.minY
         tapText(of: card)
         let page = app.webViews.firstMatch
@@ -162,8 +163,8 @@ final class UsabilityJourneyTests: XCTestCase {
         XCTAssertTrue(page.staticTexts.firstMatch.waitForExistence(timeout: 30), "The \(name) must have text")
         app.navigationBars.firstMatch.buttons["Close"].tap()
         XCTAssertTrue(page.waitForNonExistence(timeout: 5), "The \(name) must close")
-        let same = app.descendants(matching: .any)[identifier].firstMatch
-        XCTAssertTrue(same.waitForExistence(timeout: 5), "Back from the \(name), its card is still there")
+        let same = cards.matching(NSPredicate(format: "identifier ENDSWITH %@", String(number))).firstMatch
+        XCTAssertTrue(same.exists, "Back from the \(name), its card is still there")
         XCTAssertEqual(same.frame.minY, place, accuracy: 4, "Back from the \(name), the reader is where they left")
     }
 
