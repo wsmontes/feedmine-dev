@@ -70,8 +70,9 @@ enum MainFeedCardBridge {
     /// its duration), a video carries the video badge, and the recency badge is shown only when the
     /// card is neither — which is why a video card is never also "New".
     static func affordances(for item: FeedItem) -> CardPresentation.Affordances {
-        let isYouTube = item.isYouTube
         let isPodcast = item.isPodcast
+        // An episode whose page is a video plays its audio: everything the card shows follows its tap.
+        let isYouTube = item.isYouTube && !isPodcast
 
         let placeholder: CardPresentation.Affordances.Placeholder
         if isYouTube {

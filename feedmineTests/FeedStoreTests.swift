@@ -149,6 +149,31 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertTrue(store.startupRunwayReady)
     }
 
+    /// Opening the app froze the screen for two seconds: the counts, the regions and the languages each
+    /// normalized every address of the catalogue again, on the main actor. A tap in that time was lost.
+    func testDerivingTheCatalogueTablesDoesNotFreezeTheScreen() {
+        let registry = SourceRegistry()
+        registry.sources = (0..<40_000).map {
+            FeedSource(
+                title: "Source \($0)", url: "https://www.site\($0).example.com/feed/?a=1&amp;b=\($0)",
+                category: "News", region: $0 % 2 == 0 ? "global" : "countries/brazil", language: "en"
+            )
+        }
+        registry.disabled = [SourceRegistry.regionKey("countries/brazil")]
+        let start = ContinuousClock.now
+        registry.setAllCountriesEnabled(false)
+        let enabled = registry.enabledSources.count
+        let regions = registry.regionMap.count
+        let languages = registry.languageMap.count
+        let spent = ContinuousClock.now - start
+
+        XCTAssertEqual(enabled, 20_000)
+        XCTAssertEqual(regions, 40_000)
+        XCTAssertEqual(languages, 40_000)
+        XCTAssertLessThan(spent, .milliseconds(500), "the screen waits for all of this")
+        XCTAssertEqual(registry.regionFor(sourceURL: "https://site1.example.com/feed?a=1&b=1"), "countries/brazil")
+    }
+
     func testRegistryCacheKeepsFirstEquivalentSourceURL() {
         let registry = SourceRegistry()
         registry.sources = [

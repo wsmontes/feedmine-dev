@@ -86,7 +86,7 @@ struct SearchExpression: Equatable, Hashable, Sendable {
         terms.map(\.displayText).joined(separator: " ")
     }
 
-    func matches(_ text: String) -> Bool {
+    nonisolated func matches(_ text: String) -> Bool {
         let searchable = Self.normalized(text)
         return requiredTerms.allSatisfy {
             searchable.contains(Self.normalized($0))

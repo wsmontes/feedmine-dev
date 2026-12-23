@@ -969,6 +969,9 @@ final class FeedStore {
     private(set) var searchScannedSourceCount = 0
     private(set) var searchTotalSourceCount = 0
     private(set) var searchDiscoveredItemCount = 0
+    /// What the search on screen found online. The sweep's items are stored where the old engine reads, never in
+    /// the canonical index, so the search that asked for them is who has to show them.
+    private var searchFindings: [FeedItem] = []
     private(set) var searchFailedSourceCount = 0
     private(set) var searchScanCompleted = false
     private(set) var unifiedSearchResults = UnifiedSearchResults.empty
@@ -1009,6 +1012,8 @@ final class FeedStore {
     /// Whoever fetches for the reader's filters waits for this instead of fetching for none.
     var isRestoringFilters: Bool { hasStarted && !hasSettledFilters }
     private let usesPersistentStorage: Bool
+    /// An in-memory store reaches the network only through a fetcher it was handed.
+    private let searchesOnline: Bool
     nonisolated private static let coldStartMinimumSourceCount = 100
     nonisolated private static let coldStartCatalogSourceCount = 240
     nonisolated private static let coldStartFetchChunkSize = 240
@@ -1208,6 +1213,7 @@ final class FeedStore {
         defer { endInitMetric() }
         self.fetcher = fetcher ?? RSSFetcher()
         self.usesPersistentStorage = !inMemory
+        self.searchesOnline = !inMemory || fetcher != nil
         self.hasPreviouslyLoadedContent = !inMemory
             && UserDefaults.standard.bool(forKey: Self.hasPreviouslyLoadedContentKey)
         if inMemory {
@@ -4177,6 +4183,7 @@ final class FeedStore {
         searchScannedSourceCount = 0
         searchTotalSourceCount = 0
         searchDiscoveredItemCount = 0
+        searchFindings = []
         searchFailedSourceCount = 0
         searchScanCompleted = false
         searchGeneration &+= 1
@@ -4207,7 +4214,7 @@ final class FeedStore {
             // Source-only search is satisfied by the complete catalog index.
             // The local content search is the canonical FTS; the online sweep is a
             // separate, explicit demand and never an implicit effect of it.
-            guard demandOnlineContent, includeContents, self.usesPersistentStorage else { return }
+            guard demandOnlineContent, includeContents, self.searchesOnline else { return }
             await self.runRemoteSearchSweep(
                 expression: expression,
                 includeSources: includeSources,
@@ -4234,9 +4241,39 @@ final class FeedStore {
         unifiedSearchResults = UnifiedSearchResults(
             sources: rawResults.sources.filter(sourceMatchesActiveSearchFilters),
             savedItems: applyFilters(rawResults.savedItems, includeConsumed: true),
-            localItems: applyFilters(rawResults.localItems, includeConsumed: true)
+            localItems: applyFilters(
+                Self.merging(searchFindings, into: rawResults.localItems, besides: rawResults.savedItems),
+                includeConsumed: true
+            )
         )
         isSearchLoading = false
+    }
+
+    /// Away from the main actor: a group can bring thousands of texts.
+    @concurrent
+    private nonisolated static func items(_ items: [FeedItem], matching expression: SearchExpression) async -> [FeedItem] {
+        items.filter { expression.matches($0.title + " " + $0.excerpt) }
+    }
+
+    /// The stored results and the ones just found, newest first, each article once.
+    private static func merging(
+        _ findings: [FeedItem], into stored: [FeedItem], besides saved: [FeedItem]
+    ) -> [FeedItem] {
+        guard !findings.isEmpty else { return stored }
+        var ids = Set((stored + saved).map(\.id))
+        var links = Set((stored + saved).map(\.url).filter { !$0.isEmpty })
+        let new = findings.filter {
+            ids.insert($0.id).inserted && ($0.url.isEmpty || links.insert($0.url).inserted)
+        }
+        return Array(
+            (stored + new).sorted { $0.publishedAt > $1.publishedAt }.prefix(SearchEngine.localContentResultCount)
+        )
+    }
+
+    private static func groups(of size: Int, in sources: ArraySlice<FeedSource>) -> [[FeedSource]] {
+        stride(from: sources.startIndex, to: sources.endIndex, by: size).map {
+            Array(sources[$0..<min($0 + size, sources.endIndex)])
+        }
     }
 
     /// Runs `work` over the groups in order, `lanes` at a time. A group that answers `false` closes its lane.
@@ -4278,36 +4315,33 @@ final class FeedStore {
               isSearching,
               generation == searchGeneration else { return }
 
-        let immediatePriorityURLs = Set(
-            unifiedSearchResults.sources.map {
-                OPMLParser.normalizeURL($0.feedURL)
-            }
-            + (unifiedSearchResults.savedItems + unifiedSearchResults.localItems).map {
-                OPMLParser.normalizeURL($0.sourceURL)
-            }
+        // The sources on the subject first, best match first, whether or not the reader asked to see them
+        // listed; then the ones that already gave a result; then whoever has waited longest.
+        let onSubject = await searchEngine.unifiedSearch(expression, includeSources: true, includeContents: false)
+        guard !Task.isCancelled,
+              isSearching,
+              generation == searchGeneration else { return }
+        let promising = onSubject.sources.map(\.feedURL)
+            + (unifiedSearchResults.savedItems + unifiedSearchResults.localItems).map(\.sourceURL)
+        let rank = Dictionary(
+            promising.enumerated().map { (OPMLParser.normalizeURL($0.element), $0.offset) },
+            uniquingKeysWith: min
         )
-        sources.sort { lhs, rhs in
-            let lhsPriority = immediatePriorityURLs.contains(
-                OPMLParser.normalizeURL(lhs.url)
-            )
-            let rhsPriority = immediatePriorityURLs.contains(
-                OPMLParser.normalizeURL(rhs.url)
-            )
-            if lhsPriority != rhsPriority { return lhsPriority }
-            return (scheduler.lastFetchedAt[lhs.url] ?? .distantPast)
-                < (scheduler.lastFetchedAt[rhs.url] ?? .distantPast)
-        }
+        sources = sources
+            .map { ($0, rank[OPMLParser.normalizeURL($0.url)] ?? .max, scheduler.lastFetchedAt[$0.url] ?? .distantPast) }
+            .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
+            .map(\.0)
         searchTotalSourceCount = sources.count
         guard !sources.isEmpty else {
             searchScanCompleted = true
             return
         }
 
-        // Small groups in parallel: a source that never answers holds its own group, not the search.
-        let batchSize = 16
-        let chunks = stride(from: 0, to: sources.count, by: batchSize).map {
-            Array(sources[$0..<min($0 + batchSize, sources.count)])
-        }
+        // Small groups in parallel: a source that never answers holds its own group, not the search. A group
+        // shows what it found when its slowest source is done, so the promising ones go four at a time.
+        let promisingCount = sources.prefix { rank[OPMLParser.normalizeURL($0.url)] != nil }.count
+        let chunks = Self.groups(of: 4, in: sources.prefix(promisingCount))
+            + Self.groups(of: 16, in: sources.dropFirst(promisingCount))
         await Self.sweep(chunks, lanes: 4) { [weak self] chunk in
             guard let self else { return false }
             guard !Task.isCancelled,
@@ -4357,6 +4391,17 @@ final class FeedStore {
             fetchErrorCount += result.failedSourceCount
             emptyFeedCount += result.emptySourceCount
             searchFailedSourceCount += result.failedSourceCount
+
+            let found = await Self.items(result.items, matching: expression)
+            guard !Task.isCancelled,
+                  isSearching,
+                  generation == searchGeneration else { return false }
+            if !found.isEmpty {
+                searchFindings = Array(
+                    (searchFindings + found).sorted { $0.publishedAt > $1.publishedAt }
+                        .prefix(SearchEngine.localContentLimit)
+                )
+            }
 
             let actualNew = await persistFetchedItems(result.items)
             guard !Task.isCancelled,
@@ -4494,6 +4539,7 @@ final class FeedStore {
         searchScannedSourceCount = 0
         searchTotalSourceCount = 0
         searchDiscoveredItemCount = 0
+        searchFindings = []
         searchFailedSourceCount = 0
         searchScanCompleted = false
         activeSearchExpression = .empty

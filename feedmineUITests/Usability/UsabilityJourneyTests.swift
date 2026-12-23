@@ -50,97 +50,121 @@ final class UsabilityJourneyTests: XCTestCase {
                       "User must reach the main feed screen")
     }
 
-    // MARK: - UX-003: Search and follow a known source
+    // MARK: - UX-004: Read, watch, and come back to the same place
 
-    /// Tarefa: Buscar uma fonte conhecida e ver resultados.
-    /// Estado: App launched with fixture data, user on main feed.
-    /// Orçamento: ≤4 ações após digitar a consulta.
-    func testUX003_SearchAndSeeResults() {
-        AppLauncher.launch(app: app, fixtureProfile: "typical", fixtureSeed: 42, showOnboarding: false, locale: "en")
-
-        // Wait for feed to stabilize
-        let filterReady = app.buttons["filter-button"].waitForExistence(timeout: UIWaits.extendedTimeout)
-        XCTAssertTrue(filterReady, "Timeline must be ready for interaction")
-
-        // Step 1: Type search query in search field if available
-        let searchField = app.textFields["search.field"]
-        if searchField.waitForExistence(timeout: 5) {
-            searchField.tap()
-            searchField.typeText("Technology")
-        }
-
-        // Step 2: Verify results or search feedback appears
-        let resultsAppeared = app.staticTexts["search.results"].waitForExistence(timeout: 5) ||
-                               app.collectionViews.firstMatch.waitForExistence(timeout: 3)
-        // Either search results appear, or we can return to feed
-        XCTAssertTrue(resultsAppeared || app.buttons["filter-button"].exists,
-                      "Search must produce results or allow return to feed")
+    /// Opens a real article and a real video from the feed, waits for the page to have text, closes it, and
+    /// finds the same card where it was. It needs the network: that is what the app is for.
+    func testUX004_ConsumeAndReturnPreservingContext() throws {
+        launchOnRealFeed()
+        try openPageAndReturn(from: findCard(badge: nil), named: "article")
+        try openPageAndReturn(from: findCard(badge: "Video"), named: "video")
     }
 
-    // MARK: - UX-004: Consume and return without losing context
+    // MARK: - UX-007: A podcast plays, and keeps playing over the feed
 
-    /// Tarefa: Abrir um conteúdo e voltar sem perder posição.
-    /// Estado: Timeline com cards visíveis.
-    /// Budget: 1 ação para abrir, 1 para voltar.
-    func testUX004_ConsumeAndReturnPreservingContext() {
-        AppLauncher.launch(app: app, showOnboarding: false, locale: "en")
+    func testUX007_PodcastPlaysOverTheFeed() throws {
+        launchOnRealFeed()
+        let card = try XCTUnwrap(findCard(badge: "Podcast"), "No podcast in 25 screens of feed")
+        tapText(of: card)
 
-        // Wait for timeline with cards
-        let timelineExists = app.collectionViews.firstMatch.waitForExistence(timeout: UIWaits.extendedTimeout)
-        let filterReady = app.buttons["filter-button"].waitForExistence(timeout: UIWaits.extendedTimeout)
-
-        if !timelineExists && !filterReady {
-            // App may be in empty state — that's valid, just verify it's not broken
-            let emptyState = app.staticTexts["state.empty"].exists
-            let errorState = app.staticTexts["state.error"].exists
-            XCTAssertTrue(emptyState || errorState || filterReady,
-                          "App must show a defined state (timeline, empty, or error)")
-            return
-        }
-
-        // Verify filter button still exists (proves we're still on the feed screen)
-        XCTAssertTrue(app.buttons["filter-button"].exists,
-                      "Filter button confirms feed screen context is preserved")
-
-        // Verify no modal/dialog is blocking interaction
-        let blockingAlert = app.alerts.firstMatch
-        XCTAssertFalse(blockingAlert.exists && blockingAlert.isHittable,
-                       "No blocking alert should prevent interaction")
+        let clock = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+:[0-9:]+'")).firstMatch
+        XCTAssertTrue(clock.waitForExistence(timeout: 15), "The player must appear over the feed")
+        let moving = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != '0:00' AND label != '00:00'"), object: clock
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [moving], timeout: 40), .completed, "The episode must actually play")
+        XCTAssertTrue(app.buttons["filter-button"].isHittable, "The feed stays usable while it plays")
     }
 
-    // MARK: - UX-007: Podcast playback maintains context
+    // MARK: - UX-013: A content search shows articles, not only sources
 
-    /// Tarefa: Verificar que controles de áudio existem e são acessíveis.
-    /// Estado: Timeline carregada com fixture data (inclui ~12.5% itens de áudio).
-    /// Budget: Player deve ser alcançável a partir do feed.
-    func testUX007_AudioControlsAccessible() {
-        AppLauncher.launch(app: app, fixtureProfile: "typical", fixtureSeed: 42, showOnboarding: false, locale: "en")
+    func testUX013_ContentSearchFindsArticles() {
+        launchOnRealFeed()
+        app.buttons["search-button"].firstMatch.tap()
+        let field = app.textFields["unified-search-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("climate\n")
+        let contents = app.buttons["search-contents-toggle"]
+        XCTAssertTrue(contents.waitForExistence(timeout: 10))
+        if contents.value as? String != "selected" { contents.tap() }
+        let sources = app.buttons["search-sources-toggle"]
+        if sources.value as? String == "selected" { sources.tap() }
 
-        // Wait for feed to be ready
-        let filterReady = app.buttons["filter-button"].waitForExistence(timeout: UIWaits.extendedTimeout)
-        XCTAssertTrue(filterReady, "Feed must be ready")
-
-        // With typical fixture data (5K items, 12.5% audio), scroll to find audio cards
-        let timeline = app.collectionViews.firstMatch
-        if timeline.exists {
-            // Scroll down a few pages to find audio content
-            for _ in 0..<3 { timeline.swipeUp(); Thread.sleep(forTimeInterval: 0.3) }
+        // Until the sources on the subject answer, the only articles are the few already on the phone.
+        let start = Date()
+        let header = app.staticTexts["History & local content"]
+        let activity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sources checked'")).firstMatch
+        let numbers = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+'"))
+        var articles = 0
+        while articles < 10, Date().timeIntervalSince(start) < 45 {
+            Thread.sleep(forTimeInterval: 0.5)
+            guard header.exists else { continue }
+            // The number on the title's own line: the filter button's badge is a number too.
+            let line = header.frame.midY
+            articles = numbers.allElementsBoundByIndex.first { abs($0.frame.midY - line) < 12 }
+                .flatMap { Int($0.label) } ?? 0
         }
+        let state = "\(articles) articles, \(activity.exists ? activity.label : "-"), "
+            + String(format: "%.1f s", Date().timeIntervalSince(start))
+        print("CONTENT-SEARCH \(state); header \(header.frame), activity \(activity.frame)")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "content-search"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertGreaterThanOrEqual(articles, 10, "The sources asked online must bring articles: \(state)")
+        XCTAssertGreaterThanOrEqual(
+            header.frame.minY, activity.frame.maxY, "The search controls must not cover the list's title"
+        )
+    }
 
-        // Either mini-player is visible (audio playing) or app is responsive
-        let miniPlayerVisible = app.otherElements["player.mini"].waitForExistence(timeout: 3)
-        let playButtonVisible = app.buttons["card.play.fixture-42-8"].waitForExistence(timeout: 2) ||
-                                 app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'card.play'")).firstMatch.waitForExistence(timeout: 2)
+    // MARK: - Real feed helpers
 
-        // At minimum, the feed must be responsive
-        XCTAssertTrue(miniPlayerVisible || playButtonVisible || timeline.exists || app.buttons["filter-button"].exists,
-                      "Audio controls or feed must be accessible")
+    private func launchOnRealFeed() {
+        app.launchArguments = [
+            "-ui-testing", "-AppleLanguages", "(en)", "-UITestSkipOnboarding", "-UITestResetFilters",
+        ]
+        app.launch()
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "The feed must show cards")
+    }
 
-        // If mini-player or play button is visible, verify it's interactive
-        if miniPlayerVisible {
-            XCTAssertTrue(app.otherElements["player.mini"].isHittable || app.buttons["player.playPause"].exists,
-                          "Mini-player must be interactive when visible")
+    private var cards: XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed-item-'"))
+    }
+
+    /// Scrolls to a card of the kind whose text is on screen. No badge means an article.
+    private func findCard(badge: String?) -> XCUIElement? {
+        for _ in 0..<25 {
+            for index in 0..<min(cards.count, 5) {
+                let card = cards.element(boundBy: index)
+                guard card.exists, card.frame.midY > 190, card.frame.midY < app.frame.height - 160 else { continue }
+                let isMedia = card.staticTexts["Podcast"].exists || card.staticTexts["Video"].exists
+                if let badge { if card.staticTexts[badge].exists { return card } } else if !isMedia { return card }
+            }
+            app.swipeUp(velocity: 500)
+            Thread.sleep(forTimeInterval: 0.7)
         }
+        return nil
+    }
+
+    /// Below the picture: on it a podcast card has its own play button.
+    private func tapText(of card: XCUIElement) {
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.72)).tap()
+    }
+
+    private func openPageAndReturn(from card: XCUIElement?, named name: String) throws {
+        let card = try XCTUnwrap(card, "No \(name) in 25 screens of feed")
+        let identifier = card.identifier
+        let place = card.frame.minY
+        tapText(of: card)
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 15), "The \(name) must open")
+        XCTAssertTrue(page.staticTexts.firstMatch.waitForExistence(timeout: 30), "The \(name) must have text")
+        app.navigationBars.firstMatch.buttons["Close"].tap()
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5), "The \(name) must close")
+        let same = app.descendants(matching: .any)[identifier].firstMatch
+        XCTAssertTrue(same.waitForExistence(timeout: 5), "Back from the \(name), its card is still there")
+        XCTAssertEqual(same.frame.minY, place, accuracy: 4, "Back from the \(name), the reader is where they left")
     }
 
     // MARK: - UX-009: Offline usage

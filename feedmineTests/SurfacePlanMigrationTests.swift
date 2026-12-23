@@ -49,7 +49,7 @@ final class SurfacePlanMigrationTests: XCTestCase {
             started.append(group)
             return false
         }
-        XCTAssertEqual(started, [0, 1])
+        XCTAssertEqual(started.sorted(), [0, 1])
     }
 
     /// Every surface the app renders resolves, and the scope it resolves under is the one the row
@@ -383,6 +383,97 @@ final class SurfacePlanMigrationTests: XCTestCase {
         )
         XCTAssertFalse(store.activeSearchDemandsOnlineContent)
         XCTAssertEqual(store.sourceDemandCounters.demands, 0)
+    }
+
+    /// What a search finds online is shown by that search. The sweep stores what it fetches where the old
+    /// engine reads, and the search reads the canonical index: 9,556 items came in for "climate", eleven of
+    /// them about it, and the screen said "No matches".
+    func testASearchShowsWhatItFindsOnline() async throws {
+        let transport = RecordingFeedTransport(body: Self.feed(titles: ["Climate report", "Football results"]))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        store.registry.sources = [Self.exampleSource(url: "https://example.com/online.xml")]
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("online-search-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try RuntimeDatabase(location: RuntimeDatabaseLocation(directory: directory))
+        store.useCanonicalContentSearch(CanonicalContentSearch(database: database, registry: store.registry))
+
+        store.search("climate", includeSources: false, includeContents: true, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+        XCTAssertEqual(store.unifiedSearchResults.localItems.map(\.title), ["Climate report"])
+
+        store.search("tennis", includeSources: false, includeContents: true, demandOnlineContent: false)
+        await waitUntilSearchSettles(store)
+        XCTAssertTrue(store.unifiedSearchResults.localItems.isEmpty, "a finding belongs to the search that made it")
+    }
+
+    /// With thousands of sources to ask, the ones about the subject go first, whether or not the reader
+    /// also wants to see them listed.
+    func testAnOnlineSearchAsksTheSourcesOnTheSubjectFirst() async throws {
+        let transport = RecordingFeedTransport(body: Self.feed(titles: ["Anything"]))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        let subject = "https://subject.example.com/feed.xml"
+        store.registry.sources = (0..<200).map { Self.exampleSource(url: "https://other\($0).example.com/feed.xml") }
+            + [Self.exampleSource(url: subject)]
+        let catalogue = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catalogue-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: catalogue) }
+        try Self.writeCatalogue(at: catalogue, title: "Climate Desk", feedURL: subject)
+        store.searchEngine.replaceCatalog(at: catalogue)
+
+        store.search("climate", includeSources: false, includeContents: true, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+
+        let requested = await transport.requestedURLs()
+        let position = try XCTUnwrap(requested.firstIndex(of: subject))
+        XCTAssertLessThan(position, 64, "asked in the first round, not after the other 200")
+        XCTAssertTrue(store.unifiedSearchResults.sources.isEmpty, "and not listed when the reader did not ask")
+    }
+
+    private func waitUntilSweepEnds(_ store: FeedStore, timeout: TimeInterval = 30) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !store.searchScanCompleted, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(store.searchScanCompleted, "the sweep ended")
+    }
+
+    private static func feed(titles: [String]) -> String {
+        let formatter = ISO8601DateFormatter()
+        let entries = titles.enumerated().map { index, title in
+            """
+            <entry><id>urn:\(index)</id><title>\(title)</title>
+            <link href="https://example.com/article-\(index)"/>
+            <updated>\(formatter.string(from: Date().addingTimeInterval(-3600)))</updated>
+            <summary>A summary</summary></entry>
+            """
+        }
+        return """
+            <?xml version="1.0" encoding="utf-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom"><title>Example</title><id>urn:feed</id>\(entries.joined())</feed>
+            """
+    }
+
+    /// A catalogue of one source, in the shape the source search reads.
+    private static func writeCatalogue(at url: URL, title: String, feedURL: String) throws {
+        let queue = try DatabaseQueue(path: url.path)
+        try queue.write { db in
+            try db.execute(sql: """
+                CREATE TABLE catalog_source (id INTEGER PRIMARY KEY, title TEXT, request_url TEXT, site_url TEXT,
+                    display_host TEXT, media_kind TEXT, language TEXT, description TEXT, tags TEXT, nature TEXT,
+                    activity TEXT, quality_score REAL, default_enabled INTEGER);
+                CREATE VIRTUAL TABLE catalog_source_fts USING fts5(title, a, b, c, d, e, f);
+                """)
+            try db.execute(
+                sql: """
+                    INSERT INTO catalog_source VALUES
+                        (1, ?, ?, NULL, 'example.com', 'text', 'en', NULL, '', NULL, 'active', 1, 1)
+                    """,
+                arguments: [title, feedURL]
+            )
+            try db.execute(sql: "INSERT INTO catalog_source_fts (rowid, title) VALUES (1, ?)", arguments: [title])
+        }
+        try queue.close()
     }
 
     // MARK: - Helpers

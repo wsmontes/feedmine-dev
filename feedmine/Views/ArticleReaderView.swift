@@ -4,11 +4,11 @@ import WebKit
 struct ArticleReaderView: View {
     let item: FeedItem
     @Environment(\.dismiss) private var dismiss
+    @State private var didFail = false
 
     var body: some View {
         NavigationStack {
-            ArticleWebView(url: URL(string: item.url))
-                .ignoresSafeArea(edges: .bottom)
+            page
                 .navigationTitle(item.sourceTitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -38,16 +38,40 @@ struct ArticleReaderView: View {
                 .background(.ultraThinMaterial)
         }
     }
+
+    @ViewBuilder
+    private var page: some View {
+        if didFail {
+            ContentUnavailableView {
+                Label("Couldn’t load this page", systemImage: "wifi.exclamationmark")
+            } actions: {
+                // A new web view, so a new load.
+                Button("Retry") { didFail = false }
+                    .buttonStyle(.borderedProminent)
+                    .tint(CircadianEngine.shared.fill)
+                if let url = URL(string: item.url) {
+                    Link("Open in Safari", destination: url)
+                }
+            }
+            .accessibilityIdentifier("reader-failed")
+        } else {
+            ArticleWebView(url: URL(string: item.url), onFailure: { didFail = true })
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
 }
 
 struct ArticleWebView: UIViewRepresentable {
     let url: URL?
+    /// The page never came: without this the reader looks at an empty screen.
+    var onFailure: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
     func makeUIView(context: Context) -> WKWebView {
+        context.coordinator.onFailure = onFailure
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         let prefs = WKWebpagePreferences()
@@ -84,8 +108,9 @@ struct ArticleWebView: UIViewRepresentable {
             context.coordinator.requestedURL = url
             webView.load(URLRequest(url: url))
         } else {
-            // No address: the reader is looking at an empty page.
+            // No address. Said once the view exists: a view may not change its owner while it is being made.
             context.coordinator.report(succeeded: false)
+            Task { @MainActor in onFailure() }
         }
         return webView
     }
@@ -109,6 +134,9 @@ struct ArticleWebView: UIViewRepresentable {
         /// load; the web view's own current URL is not an input.
         var requestedURL: URL?
         private var hasReported = false
+        private var hasContent = false
+        /// The page never came, and nothing is on screen.
+        var onFailure: () -> Void = {}
 
         /// Once per opening: later navigations are the reader's own.
         func report(succeeded: Bool) {
@@ -127,6 +155,8 @@ struct ArticleWebView: UIViewRepresentable {
             return .allow
         }
 
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { hasContent = true }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             report(succeeded: true)
         }
@@ -134,6 +164,8 @@ struct ArticleWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             guard (error as? URLError)?.code != .cancelled else { return }
             report(succeeded: false)
+            // A link that fails leaves the reader on the page they were on.
+            if !hasContent { onFailure() }
         }
 
         deinit {

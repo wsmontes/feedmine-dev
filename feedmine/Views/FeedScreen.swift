@@ -660,7 +660,7 @@ struct FeedScreen: View {
                     Divider().opacity(0.3)
                 }
             }
-            .readHeaderHeight($headerHeight)
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
             // The filter bar slides in from behind. In front, it crossed the buttons on its way down and took the
             // taps meant for them: about one in four on Filters just after the cards arrived.
             .zIndex(1)
@@ -739,7 +739,7 @@ struct FeedScreen: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 8)
         .onAppear { searchFocused = true }
-        .readSearchControlsHeight($searchControlsHeight)
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { searchControlsHeight = $0 }
     }
 
     private func searchTermChip(_ term: SearchTerm) -> some View {
@@ -1636,43 +1636,6 @@ struct CompactDebugInfo: View {
             if loader.fetchErrorCount > 0 {
                 Text("·\(loader.fetchErrorCount) err").font(.caption2).foregroundStyle(.orange)
             }
-        }
-    }
-}
-
-private struct HeaderHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 48
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
-private struct SearchControlsHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 92
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
-private extension View {
-    func readHeaderHeight(_ height: Binding<CGFloat>) -> some View {
-        background {
-            GeometryReader { proxy in
-                Color.clear.preference(key: HeaderHeightKey.self, value: proxy.size.height)
-            }
-        }
-        .onPreferenceChange(HeaderHeightKey.self) { height.wrappedValue = $0 }
-    }
-
-    func readSearchControlsHeight(_ height: Binding<CGFloat>) -> some View {
-        background {
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: SearchControlsHeightKey.self,
-                    value: proxy.size.height
-                )
-            }
-        }
-        .onPreferenceChange(SearchControlsHeightKey.self) {
-            height.wrappedValue = $0
         }
     }
 }

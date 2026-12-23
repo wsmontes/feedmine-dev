@@ -622,7 +622,16 @@ final class SourceRegistry {
         var languageCounts: [String: Int] = [:]
         var categories = Set<String>()
         enabled.reserveCapacity(sources.count)
-        for source in sources where isSourceEnabled(source.url) {
+        // The addresses are already normalized, in this order: doing it again, for every source, is what the
+        // screen waited for at each opening.
+        for (source, url) in zip(sources, normalizedSourceURLs) {
+            guard let known = sourceByURL[url], Self.isEnabled(
+                source: known,
+                ownKey: "url:" + url,
+                inCatalogue: true,
+                disabled: disabled,
+                enabledOverrides: enabledOverrides
+            ) else { continue }
             enabled.append(source)
             categories.insert(source.category)
             if let language = FeedStore.normalizedLanguageCode(source.language) {
@@ -758,7 +767,7 @@ final class SourceRegistry {
         if let cached = _regionMap { return cached }
         // Key by normalized URL so lookups match whether callers pass the
         // raw or the normalized form of a feed URL.
-        let map = Dictionary(sources.map { (OPMLParser.normalizeURL($0.url), $0.region) }, uniquingKeysWith: { first, _ in first })
+        let map = Dictionary(zip(normalizedSourceURLs, sources.lazy.map(\.region)), uniquingKeysWith: { first, _ in first })
         _regionMap = map
         return map
     }
@@ -773,7 +782,7 @@ final class SourceRegistry {
     var languageMap: [String: String?] {
         if let cached = _languageMap { return cached }
         // Key by normalized URL, mirroring regionMap above.
-        let map = Dictionary(sources.map { (OPMLParser.normalizeURL($0.url), $0.language) }, uniquingKeysWith: { first, _ in first })
+        let map = Dictionary(zip(normalizedSourceURLs, sources.lazy.map(\.language)), uniquingKeysWith: { first, _ in first })
         _languageMap = map
         return map
     }

@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import UIKit
 import XCTest
+import WebKit
 @testable import feedmine
 
 final class FeedEngineBoundaryTests: XCTestCase {
@@ -1260,5 +1261,36 @@ private final class BundledOPMLLanguageAuditDelegate: NSObject, XMLParserDelegat
     private func normalizedLanguage(_ language: String?) -> String? {
         let trimmed = language?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+/// The reader is a web page: when it does not come, the screen has to say so. It used to stay blank.
+@MainActor
+final class ArticleReaderFailureTests: XCTestCase {
+    private func coordinator() -> (ArticleWebView.Coordinator, () -> Int) {
+        final class Count { var value = 0 }
+        let count = Count()
+        let coordinator = ArticleWebView.Coordinator()
+        coordinator.onFailure = { count.value += 1 }
+        return (coordinator, { count.value })
+    }
+
+    func testAPageThatNeverArrivesIsReported() {
+        let (coordinator, failures) = coordinator()
+        coordinator.webView(WKWebView(), didFailProvisionalNavigation: nil, withError: URLError(.notConnectedToInternet))
+        XCTAssertEqual(failures(), 1)
+    }
+
+    func testALoadReplacedByAnotherIsNotAFailure() {
+        let (coordinator, failures) = coordinator()
+        coordinator.webView(WKWebView(), didFailProvisionalNavigation: nil, withError: URLError(.cancelled))
+        XCTAssertEqual(failures(), 0)
+    }
+
+    func testALinkThatFailsKeepsThePageTheReaderIsOn() {
+        let (coordinator, failures) = coordinator()
+        coordinator.webView(WKWebView(), didCommit: nil)
+        coordinator.webView(WKWebView(), didFailProvisionalNavigation: nil, withError: URLError(.timedOut))
+        XCTAssertEqual(failures(), 0)
     }
 }

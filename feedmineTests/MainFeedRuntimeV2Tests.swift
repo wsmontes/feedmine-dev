@@ -145,6 +145,19 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertEqual(affordances.tap, .openReader)
     }
 
+    /// A programme with an audio file and a YouTube page said "Podcast" and "Video" under a play glyph, and
+    /// a tap played the audio. A card promises one thing: what its tap does.
+    func testAnEpisodeWhosePageIsAVideoIsAPodcast() {
+        let affordances = MainFeedCardBridge.affordances(for: makeItem(
+            id: "both", url: "https://www.youtube.com/watch?v=abc123", audioURL: "https://example.com/ep.mp3"
+        ))
+
+        XCTAssertEqual(affordances.badges, [.podcast])
+        XCTAssertEqual(affordances.overlay, .headphones)
+        XCTAssertEqual(affordances.placeholder, .podcast)
+        XCTAssertEqual(affordances.tap, .openReaderOrPlayAudioFromMedia)
+    }
+
     func testPodcastItemStatesBadgeDurationOverlayAndMediaslotAudioTap() {
         let item = makeItem(
             id: "podcast",
