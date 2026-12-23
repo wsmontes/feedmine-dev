@@ -37,7 +37,11 @@ Data Not Collected, no tracking. `PrivacyInfo.xcprivacy` declares UserDefaults (
 Answer the questionnaire for what the catalogue can show, not for the app's own text: the 77,254 sources are
 third-party news, video and podcasts, some of which discuss sex, violence, drugs or gambling. Pornography, sexual
 services and gambling promotion were removed on 2026-12-22 (`editorial/feed-curation/README.md`). The app opens
-publishers' pages in a web view, but offers no address bar or general web browsing.
+publishers' pages in a web view with no address bar, but links inside a page can be followed anywhere, so
+"Unrestricted Web Access" is declared Yes. Result: 16+ (A16 in Brazil). It would be 13+ if article links left the app.
+
+Declared as infrequent: profanity, horror, alcohol/tobacco/drugs, medical information, suggestive themes, sexual content
+or nudity, cartoon and realistic violence, weapons. Health topics: Yes. Everything else: none or No.
 
 ## Review notes
 
@@ -45,9 +49,9 @@ FeedMine is a reader for public RSS, podcast and YouTube feeds. No account is re
 or Start broad, Feed. Content is fetched from the publishers, keeps their attribution and links to the original.
 Background audio is used for podcasts; background fetch refreshes feeds. No purchases.
 
-## Only the owner can do
+## Submitted, 2026-12-23
 
-1. Publish `privacy-policy.md` and `support.md` at a public HTTPS address and enter both URLs.
-2. Approve the texts, age rating, copyright line and review contact in App Store Connect.
-3. Take the screenshots from the approved release build.
-4. Submit.
+Version 1.0 (60) was submitted to App Review at 13:15 local time: "Waiting for Review". Content rights declared by the owner.
+A new Paid Apps Agreement blocks submission until the account holder accepts it, even for a free app.
+
+After approval, the owner releases it by hand in App Store Connect. The next upload must be build 61 or more.
