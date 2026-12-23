@@ -50,6 +50,7 @@ final class SyndicationTranslatorTests: XCTestCase {
     private func images(rssItem: String, channel: String = "") throws -> [String] {
         let document = """
             <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" \
+            xmlns:media="http://search.yahoo.com/mrss/" \
             xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>C</title>\(channel)
             <item><title>T</title><guid>g</guid><link>https://example.com/posts/one</link>\(rssItem)</item>
             </channel></rss>
@@ -71,6 +72,29 @@ final class SyndicationTranslatorTests: XCTestCase {
             ["https://cdn.example.com/p.png"]
         )
         XCTAssertEqual(try images(rssItem: "<description>No photo here</description>"), [])
+    }
+
+    /// An image offered in several sizes is taken at the size a card draws, not at the smallest.
+    func testAnImageInSeveralSizesIsTakenAtTheSizeOfACard() throws {
+        XCTAssertEqual(try images(rssItem: """
+            <description><![CDATA[<img src="https://example.com/p-300.jpg" srcset="https://example.com/p-300.jpg 300w,
+            https://example.com/p,1536.jpg 1536w,https://example.com/p-4000.jpg 4000w, /p-1024.jpg 1024w">]]></description>
+            """), ["https://example.com/p,1536.jpg"])
+        XCTAssertEqual(try images(rssItem: """
+            <description><![CDATA[<img src="https://example.com/a.jpg" srcset="/b.jpg 2x">]]></description>
+            """), ["https://example.com/a.jpg"])
+    }
+
+    /// WordPress declares the author's avatar before the photo, and draws emoji as images.
+    func testAnAvatarOrAnEmojiIsNotTheItemsPhoto() throws {
+        XCTAssertEqual(try images(rssItem: """
+            <media:content url="https://0.gravatar.com/avatar/f28?s=96" medium="image"/>
+            <media:content url="https://example.com/photo.jpg" medium="image"/>
+            """), ["https://example.com/photo.jpg"])
+        XCTAssertEqual(try images(rssItem: """
+            <description><![CDATA[<img src="https://s.w.org/images/core/emoji/17.0.2/72x72/1f4f1.png">
+            <img src="https://example.com/inline.jpg">]]></description>
+            """), ["https://example.com/inline.jpg"])
     }
 
     func testADeclaredImageWinsOverTheOneInTheMarkup() throws {

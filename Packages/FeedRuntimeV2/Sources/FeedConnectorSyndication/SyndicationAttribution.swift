@@ -172,8 +172,10 @@ public enum SyndicationAttribution {
             if let size = attributes[side].flatMap({ Int($0) }), size < smallestPhotoSide { return nil }
         }
         // A page that loads its photos late keeps the address in `data-src` and a blank one in `src`.
-        for name in ["data-src", "data-lazy-src", "src"] {
-            guard let value = trimmed(attributes[name]), !value.hasPrefix("data:"),
+        let addresses = ["data-srcset", "srcset"].map { cardSized(attributes[$0]) }
+            + ["data-src", "data-lazy-src", "src"].map { attributes[$0] }
+        for address in addresses {
+            guard let value = trimmed(address), !value.hasPrefix("data:"), !isAvatarOrIcon(value),
                   let url = URL(string: value, relativeTo: link.flatMap { URL(string: $0) })?.absoluteURL,
                   ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
                   !["svg", "gif"].contains(url.pathExtension.lowercased())
@@ -184,6 +186,22 @@ public enum SyndicationAttribution {
     }
 
     private static let smallestPhotoSide = 100
+
+    /// The entry of a `srcset` a card should show: the smallest that fills its width, or else the widest.
+    private static func cardSized(_ set: String?) -> String? {
+        let entries = (set ?? "").matches(of: #/(\S+)\s+(\d+)w/#).compactMap { match in
+            Int(match.output.2).map { (address: String(match.output.1.drop { $0 == "," }), width: $0) }
+        }
+        return (entries.filter { $0.width >= 1200 }.min { $0.width < $1.width }
+            ?? entries.max { $0.width < $1.width })?.address
+    }
+
+    /// Pictures of the author or of the site's lettering, which feeds declare beside the photo.
+    private static func isAvatarOrIcon(_ url: String) -> Bool {
+        let address = url.lowercased()
+        return ["gravatar.com/avatar", "s.w.org/images/core/emoji", "/emoji/", "favicon"]
+            .contains { address.contains($0) }
+    }
 
     // MARK: - Media RSS
 
@@ -226,6 +244,7 @@ public enum SyndicationAttribution {
         to candidates: inout [MediaCandidateClaim]
     ) {
         guard let role, let url, !url.isEmpty else { return }
+        if [.image, .poster, .thumbnail].contains(role), isAvatarOrIcon(url) { return }
         if candidates.contains(where: { $0.role == role && $0.resourceURL == url }) { return }
         let position = candidates.reduce(0) { $0 + ($1.role == role ? 1 : 0) }
         guard let candidate = try? MediaCandidateClaim(

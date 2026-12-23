@@ -440,6 +440,8 @@ public struct MediaCandidatePreparationRequest: Hashable, Sendable {
     public let role: MediaRole
     public let targetWidth: Int?
     public let mediaTypeHint: String?
+    /// The most bytes worth reading for this candidate; `nil` leaves only the media budget's own ceiling.
+    public let byteLimit: Int?
     public let deadline: Date
 
     public init(
@@ -447,12 +449,14 @@ public struct MediaCandidatePreparationRequest: Hashable, Sendable {
         role: MediaRole = .image,
         targetWidth: Int? = nil,
         mediaTypeHint: String? = nil,
+        byteLimit: Int? = nil,
         deadline: Date
     ) {
         self.url = url
         self.role = role
         self.targetWidth = targetWidth
         self.mediaTypeHint = mediaTypeHint
+        self.byteLimit = byteLimit
         self.deadline = deadline
     }
 }
@@ -586,8 +590,12 @@ public struct MediaPreparation: Sendable {
             try await self.download(
                 url: request.url,
                 deadline: request.deadline,
-                mediaTypeHint: request.mediaTypeHint
+                mediaTypeHint: request.mediaTypeHint,
+                byteLimit: request.byteLimit
             )
+        }
+        if let limit = request.byteLimit, bytes.count > limit {
+            throw MediaPreparationError.budgetRejected(.tooManyBytes(bytes.count))
         }
         let exact = MediaPreparationRequest(
             url: request.url,
@@ -674,7 +682,8 @@ public struct MediaPreparation: Sendable {
     private func download(
         url: URL,
         deadline: Date,
-        mediaTypeHint: String?
+        mediaTypeHint: String?,
+        byteLimit: Int? = nil
     ) async throws -> Data {
         let remaining = deadline.timeIntervalSince(clock.now)
         guard remaining > 0 else { throw MediaPreparationError.deadlineExceeded }
@@ -685,7 +694,8 @@ public struct MediaPreparation: Sendable {
         let data: Data
         let response: HTTPURLResponse
         do {
-            (data, response) = try await transport.data(for: urlRequest)
+            let ceiling = byteLimit.map { HTTPBodyCeiling(declaredBytes: $0, receivedBytes: $0) } ?? .unbounded
+            (data, response) = try await transport.data(for: urlRequest, ceiling: ceiling)
         } catch let error as HTTPTransportError {
             throw MediaPreparationError.transport(error)
         } catch {

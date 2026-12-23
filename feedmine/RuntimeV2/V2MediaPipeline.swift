@@ -169,6 +169,10 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
 
     /// How long one page may wait for its pictures.
     private static let timeAllowed: TimeInterval = 6
+    /// A guess may land on a photographer's original, too heavy to be worth a card's time.
+    private static let largerPictureByteLimit = 3 * 1024 * 1024
+    /// The width taken for a picture whose feed does not say it.
+    private static let usualWidth = 640
 
     init(
         candidates: MediaCandidateRepository,
@@ -248,15 +252,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
             }
 
             do {
-                let prepared = try await preparation.prepareCandidate(
-                    MediaCandidatePreparationRequest(
-                        url: url,
-                        role: candidate.role,
-                        targetWidth: V2MediaPipeline.targetWidth,
-                        mediaTypeHint: candidate.mediaTypeHint,
-                        deadline: deadline
-                    )
-                )
+                let prepared = try await prepare(candidate, declaredAt: url, deadline: deadline)
                 guard let bytes = try assets.storedBytes(for: prepared.descriptor.assetVersionID) else {
                     entries.append(placeholder(candidate))
                     continue
@@ -277,6 +273,27 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         }
 
         return PublishedCardMediaPlan(originRevisionID: revision, entries: entries)
+    }
+
+    /// The largest version the site serves, or the declared picture when there is no larger one.
+    private func prepare(
+        _ candidate: MediaCandidateSnapshot, declaredAt url: URL, deadline: Date
+    ) async throws -> PreparedMedia {
+        func request(_ url: URL, byteLimit: Int? = nil, deadline: Date) -> MediaCandidatePreparationRequest {
+            MediaCandidatePreparationRequest(
+                url: url, role: candidate.role, targetWidth: V2MediaPipeline.targetWidth,
+                mediaTypeHint: candidate.mediaTypeHint, byteLimit: byteLimit, deadline: deadline
+            )
+        }
+        for larger in LargerPicture.addresses(for: url) {
+            // A guess leaves half the time to the address that is known to exist.
+            if let prepared = try? await preparation.prepareCandidate(request(
+                larger, byteLimit: Self.largerPictureByteLimit, deadline: deadline - Self.timeAllowed / 2
+            )), (prepared.descriptor.pixelWidth ?? 0) > (candidate.pixelWidth ?? 0) {
+                return prepared
+            }
+        }
+        return try await preparation.prepareCandidate(request(url, deadline: deadline))
     }
 
     private func reusable(_ candidate: MediaCandidateSnapshot) -> PublishedAssetRequest? {
@@ -321,17 +338,21 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         )
     }
 
-    /// Prefer a full image, then poster, then thumbnail; connector position breaks ties.
+    /// Prefer a full image, then poster, then thumbnail; among those, the widest up to a card's width.
+    /// Connector position breaks ties.
     private static func preferredIndex(in candidates: [MediaCandidateSnapshot]) -> Int? {
         candidates.indices
             .filter { PublishedMediaPlacement.isRenderable(candidates[$0].role) }
             .min { lhs, rhs in
-                let left = priority(candidates[lhs].role)
-                let right = priority(candidates[rhs].role)
-                return left == right
-                    ? candidates[lhs].position < candidates[rhs].position
-                    : left < right
+                let left = rank(candidates[lhs])
+                let right = rank(candidates[rhs])
+                return left < right
             }
+    }
+
+    private static func rank(_ candidate: MediaCandidateSnapshot) -> (Int, Int, Int) {
+        let width = min(candidate.pixelWidth ?? usualWidth, V2MediaPipeline.targetWidth)
+        return (priority(candidate.role), -width, candidate.position)
     }
 
     private static func priority(_ role: MediaRole) -> Int {

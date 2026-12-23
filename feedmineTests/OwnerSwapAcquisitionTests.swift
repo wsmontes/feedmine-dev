@@ -862,18 +862,66 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
     /// lost four pictures of four).
     func testASlowFeedStillPublishesItsPicture() async throws {
         let clock = AdvancingClock()
-        let picture = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 360)).pngData { context in
-            UIColor.red.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 640, height: 360))
+        let shown = try await publishedPicture(["https://images.example.test/a.png"], clock: clock) { request in
+            guard request.url?.pathExtension == "png" else { clock.advance(8); return nil }
+            return Self.picture(width: 640)
         }
-        let feed = Self.rss(items: 1).replacingOccurrences(
-            of: "</item>",
-            with: "<enclosure url=\"https://images.example.test/a.png\" type=\"image/png\" length=\"1\"/></item>"
-        )
+        XCTAssertEqual(shown, 640, "the picture was reachable, so the card shows it")
+    }
+
+    /// The feed names a thumbnail and the site has the whole picture beside it: the card shows the picture.
+    func testACardShowsTheLargerPictureWhenTheSiteHasOne() async throws {
+        let shown = try await publishedPicture(["https://images.example.test/a-300x169.png"]) { request in
+            Self.picture(width: request.url?.lastPathComponent == "a.png" ? 1280 : 300)
+        }
+        XCTAssertEqual(shown, 1280)
+    }
+
+    func testACardKeepsTheDeclaredPictureWhenThereIsNoLargerOne() async throws {
+        let shown = try await publishedPicture(["https://images.example.test/a-300x169.png"]) { request in
+            request.url?.lastPathComponent == "a.png" ? nil : Self.picture(width: 300)
+        }
+        XCTAssertEqual(shown, 300)
+    }
+
+    /// A feed that lists one photo in several sizes says how wide each is.
+    func testTheWidestDeclaredPictureIsTheOneShown() async throws {
+        let shown = try await publishedPicture(
+            ["https://images.example.test/s.png", "https://images.example.test/l.png"], widths: [140, 1024]
+        ) { Self.picture(width: $0.url?.lastPathComponent == "l.png" ? 1024 : 140) }
+        XCTAssertEqual(shown, 1024)
+    }
+
+    private nonisolated static func picture(width: CGFloat) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: width, height: (width * 9 / 16).rounded())
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
+    /// Publishes one item that declares `pictures` and answers the width of the one its card shows. The
+    /// site answers a picture's address with `site`, and 404 where that is nil.
+    private func publishedPicture(
+        _ pictures: [String], widths: [Int] = [], clock: any EditorialClock = SystemEditorialClock(),
+        site: @escaping @Sendable (URLRequest) -> Data?
+    ) async throws -> Int? {
+        let media: [String] = pictures.enumerated().map { index, address in
+            let width = index < widths.count ? " width=\"\(widths[index])\"" : ""
+            return "<media:content url=\"\(address)\" medium=\"image\"\(width)/>"
+        }
+        let feed = Self.rss(items: 1)
+            .replacingOccurrences(of: "</item>", with: media.joined(separator: "") + "</item>")
+            .replacingOccurrences(
+                of: "<rss version=\"2.0\">",
+                with: "<rss version=\"2.0\" xmlns:media=\"http://search.yahoo.com/mrss/\">"
+            )
         StubURLProtocol.answer { request in
-            if request.url?.pathExtension == "png" { return (200, ["Content-Type": "image/png"], picture) }
-            clock.advance(8)
-            return (200, ["ETag": "\"v1\""], Data(feed.utf8))
+            let answer = site(request)
+            if request.url?.pathExtension == "xml" { return (200, ["Content-Type": "application/rss+xml"], Data(feed.utf8)) }
+            return (answer == nil ? 404 : 200, ["Content-Type": "image/png"], answer ?? Data())
         }
         let plan = try resolvedMainPlan(region: "", clock: clock)
         let transport = PolicyEnforcingHTTPTransport(session: stubSession)
@@ -895,14 +943,14 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             userActions: UnusedUserActions(),
             onSnapshot: { _, _ in }
         )
-        let source = Self.source(url: "https://feeds.example.test/slow.xml")
+        let source = Self.source(url: "https://feeds.example.test/pictures.xml")
         await full.watch(descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [source])) { _ in }
 
         let repository = PublicationRepository(database: database)
         let edition = try XCTUnwrap(try repository.activeEdition(for: plan.context))
         let card = try XCTUnwrap(try repository.cards(in: edition.editionID, fromOrdinal: 0, limit: 1).first)
-        XCTAssertNotNil(card.payload.media.shown, "the picture was reachable, so the card shows it")
         await full.teardown()
+        return card.payload.media.shown?.pixelWidth
     }
 
     /// A background demand is served by the launch's runtime.

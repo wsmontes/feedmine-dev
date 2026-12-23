@@ -328,6 +328,20 @@ final class MediaPreparationTests: XCTestCase {
         await expectEqual(fixture.transport.callCount, 1)
     }
 
+    /// A guess at a larger picture may land on a print-sized original: it is refused, not downloaded.
+    func testACandidateOverItsByteLimitIsRefused() async {
+        let fixture = MediaPipelineFixture()
+        await fixture.transport.respond(with: Data(repeating: 1, count: 100))
+        do {
+            _ = try await fixture.preparation.prepareCandidate(MediaCandidatePreparationRequest(
+                url: MediaFixture.mediaURL, byteLimit: 99, deadline: MediaInstant.at(60)
+            ))
+            XCTFail("100 bytes passed a limit of 99")
+        } catch {
+            XCTAssertEqual(error as? MediaPreparationError, .budgetRejected(.tooManyBytes(100)))
+        }
+    }
+
     func testLocalMaterializationReadsDurableBytesWithoutNetwork() async throws {
         let directory = try makeTemporaryDirectory()
         let store = LocalAssetStore(rootDirectory: directory.url)
