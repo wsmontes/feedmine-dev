@@ -418,7 +418,8 @@ final class FunctionalJourneyTests: XCTestCase {
             for card in cards.allElementsBoundByIndex.prefix(5)
             where card.exists && card.frame.midY > 190 && card.frame.midY < app.frame.height - 160 {
                 if !card.staticTexts["Podcast"].exists, !card.staticTexts["Video"].exists,
-                   card.buttons["card.bookmark"].isHittable { return card }
+                   card.buttons["card.bookmark"].isHittable,
+                   card.buttons["card.bookmark"].value as? String == "not bookmarked" { return card }
             }
             app.swipeUp(velocity: 500)
             sleep(1)
