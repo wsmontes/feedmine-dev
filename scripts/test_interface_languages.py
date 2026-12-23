@@ -13,7 +13,7 @@ WRITING = {
     "ko": "\uac00-\ud7af", "zh-Hans": "\u4e00-\u9fff", "zh-Hant": "\u4e00-\u9fff",
 }
 # Names, and texts that are the same word everywhere.
-SAME = re.compile(r"FeedMine|Feedmine|feedmine\.app|OPML|RSS|SF Mono|New York|Georgia|San Francisco|Podcasts?|FeedKit|GitHub|OK|min\b")
+SAME = re.compile(r"\b(?:via|from)\b|FeedMine|Feedmine|feedmine\.app|OPML|RSS|SF Mono|New York|Georgia|San Francisco|Podcasts?|FeedKit|GitHub|OK|min\b")
 
 
 def problems(language: str, strings: dict) -> list[str]:
@@ -27,7 +27,8 @@ def problems(language: str, strings: dict) -> list[str]:
             found.append(f"missing: {key}")
             continue
         wanted, stated = PLACEHOLDER.findall(key), PLACEHOLDER.findall(value)
-        if len(wanted) != len(stated):
+        # The second placeholder of the tip is the English plural "s", which no other language should print.
+        if len(wanted) != len(stated) and not (key.startswith("Tip: ") and stated == ["%1$lld"]):
             found.append(f"placeholders: {key} -> {value}")
         words = re.search(r"[A-Za-z]{3}", SAME.sub("", PLACEHOLDER.sub("", key)))
         symbol = re.fullmatch(r"[a-z0-9]+(\.[a-z0-9]+)*", key)
