@@ -844,6 +844,22 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         }
     }
 
+    /// The waiting screen counts what arrived: a page sent twice counts once, a source with nothing new is
+    /// not announced, and a filter starts over.
+    func testTheWaitingScreenCountsWhatArrived() {
+        var arrivals = FeedArrivals()
+        func arrive(_ source: String, _ items: Int, page: String = "p", watch: Int = 1) {
+            arrivals.add(FeedArrival(watch: watch, source: source, fingerprint: page, items: items))
+        }
+        arrive("A", 20); arrive("A", 20); arrive("B", 0); arrive("C", 5); arrive("D", 1); arrive("E", 1); arrive("F", 1)
+        XCTAssertEqual(arrivals.items, 28)
+        XCTAssertEqual(arrivals.latest.map(\.title), ["F", "E", "D", "C"])
+        arrive("G", 3, watch: 2)
+        arrive("A", 9, page: "late", watch: 1)
+        XCTAssertEqual(arrivals.items, 3)
+        XCTAssertEqual(arrivals.latest.map(\.title), ["G"])
+    }
+
     /// The player shows the picture of the card that was tapped, in the app and on the lock screen.
     func testThePlayerShowsThePictureOfTheCardThatWasTapped() throws {
         let player = AudioPlayerManager.shared
@@ -1148,16 +1164,14 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
 
         let acquiringDisplay = FeedLoadingDisplay.forSurface(session: acquiring, loader: loader)
         XCTAssertEqual(acquiringDisplay.source, "session")
-        XCTAssertEqual(acquiringDisplay.displayedCount, 32)
+        XCTAssertEqual(acquiringDisplay.displayedCount, 118)
         XCTAssertNil(acquiringDisplay.percentage)
         XCTAssertFalse(acquiringDisplay.hasProgressBar)
-        XCTAssertTrue(acquiringDisplay.title.contains("32"), acquiringDisplay.title)
-        XCTAssertFalse(
-            acquiringDisplay.title.contains("118"),
-            "the title states what the acquisition owner took on, not the catalogue the session was offered: \(acquiringDisplay.title)"
-        )
-        XCTAssertTrue(acquiringDisplay.detail.contains("32"), acquiringDisplay.detail)
+        // How many sources are asked at a time is the app's own business: "Acquiring 8 sources" told a
+        // reader with thousands of them that there were eight.
+        XCTAssertTrue(acquiringDisplay.title.contains("118"), acquiringDisplay.title)
         XCTAssertTrue(acquiringDisplay.detail.contains("118"), acquiringDisplay.detail)
+        XCTAssertFalse((acquiringDisplay.title + acquiringDisplay.detail).contains("32"), acquiringDisplay.detail)
         XCTAssertFalse(acquiringDisplay.detail.contains("1/3"), acquiringDisplay.detail)
         XCTAssertNotEqual(acquiringDisplay, legacy, "the statement is not the runway's counters")
         XCTAssertNotEqual(
@@ -1335,8 +1349,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         )
         let acquiringDisplay = FeedEmptyDisplay.forSurface(session: acquiring, mode: .generic, loader: loader)
         let line = try XCTUnwrap(acquiringDisplay.progressText)
-        XCTAssertTrue(line.contains("32"), line)
-        XCTAssertTrue(line.contains("118"), line)
+        XCTAssertTrue(line.contains("118") && !line.contains("32"), line)
         XCTAssertFalse(line.contains("Fetching articles from"), line)
         XCTAssertEqual(acquiringDisplay.title, "No articles yet")
 
@@ -1497,23 +1510,14 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertEqual(display, .session(statement))
         XCTAssertEqual(display.source, "session")
         XCTAssertNil(display.runwayReady, "the runtime states no completion for the runway's cue to watch")
-        let content = try XCTUnwrap(display.content(readyPulse: false))
-        XCTAssertEqual(
-            content,
-            .figures(
-                counter: "· Waiting for the source catalogue",
-                articles: nil,
-                isComplete: false,
-                label: "Waiting for the source catalogue"
-            ),
-            "the chip states the session's own sentence and no first-screen clause"
-        )
-        XCTAssertEqual(
+        // No figure yet, and beside four buttons the sentence was cut ("Waiting for the source cat…"): the
+        // page below says it whole.
+        XCTAssertNil(display.content(readyPulse: false))
+        XCTAssertNil(
             display.content(readyPulse: true),
-            content,
             "the completion cue is the runway's; the session's lane does not raise it"
         )
-        XCTAssertEqual(display.diagnosticValue, "· Waiting for the source catalogue")
+        XCTAssertEqual(display.diagnosticValue, "none")
 
         // The same loader on the lane that still owns the chip: verbatim, the runway's own figures. The
         // whole value is pinned, so every legacy property the lane reads is accounted for — the runway's
@@ -1558,10 +1562,6 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
             )
         )
         XCTAssertNotEqual(display, legacy, "the statement is not the runway's counters")
-        XCTAssertFalse(
-            content.diagnosticValue.contains("1/4"),
-            "the runway's denominator is not reachable from the session's lane: \(content.diagnosticValue)"
-        )
 
         // The chip is the session's in every state of that surface, not only while nothing is published:
         // the loading chrome's guard (the session has published nothing yet) is narrower than the chip's,
@@ -1604,7 +1604,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
             acquiringContent,
             .figures(counter: "· \(71_234.formatted()) sources", articles: nil, isComplete: false, label: sentence)
         )
-        XCTAssertTrue(sentence.contains("32") && sentence.contains("watched"), sentence)
+        XCTAssertTrue(sentence.contains(71_234.formatted()) && !sentence.contains("32"), sentence)
         XCTAssertFalse(
             acquiringContent.diagnosticValue.contains("verified"),
             "the runtime watches sources; it does not verify them: \(acquiringContent.diagnosticValue)"

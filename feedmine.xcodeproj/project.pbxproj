@@ -26,6 +26,7 @@
 		C0FEED2B00000000000000C1 /* SurfaceContextAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000C1 /* SurfaceContextAdapters.swift */; };
 		C0FEED2B00000000000001F1 /* ReaderFilterRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000001F1 /* ReaderFilterRule.swift */; };
 		C0FEED2B00000000000001F3 /* FeedHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000001F3 /* FeedHealth.swift */; };
+		C0FEED6B00000000000001F3 /* FeedArrivals.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED6A00000000000001F3 /* FeedArrivals.swift */; };
 		C0FEED2B00000000000000C2 /* CardActionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000C2 /* CardActionBridge.swift */; };
 		C0FEED2B00000000000000C5 /* BackgroundRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000C5 /* BackgroundRefresh.swift */; };
 		C0FEED2B00000000000000C3 /* SurfacePlanMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A00000000000000C3 /* SurfacePlanMigrationTests.swift */; };
@@ -301,6 +302,7 @@
 		C0FEED2A00000000000000C1 /* SurfaceContextAdapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceContextAdapters.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000001F1 /* ReaderFilterRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFilterRule.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000001F3 /* FeedHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedHealth.swift; sourceTree = "<group>"; };
+		C0FEED6A00000000000001F3 /* FeedArrivals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedArrivals.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000C2 /* CardActionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardActionBridge.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000C5 /* BackgroundRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefresh.swift; sourceTree = "<group>"; };
 		C0FEED2A00000000000000C3 /* SurfacePlanMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfacePlanMigrationTests.swift; sourceTree = "<group>"; };
@@ -590,6 +592,7 @@
 				C0FEED2A00000000000000C1 /* SurfaceContextAdapters.swift */,
 				C0FEED2A00000000000001F1 /* ReaderFilterRule.swift */,
 				C0FEED2A00000000000001F3 /* FeedHealth.swift */,
+				C0FEED6A00000000000001F3 /* FeedArrivals.swift */,
 				C0FEED2A00000000000000C2 /* CardActionBridge.swift */,
 				C0FEED2A00000000000000C5 /* BackgroundRefresh.swift */,
 				C0FEED2A00000000000000F1 /* CanonicalContentSearch.swift */,
@@ -1347,6 +1350,7 @@
 				C0FEED2B00000000000000C1 /* SurfaceContextAdapters.swift in Sources */,
 				C0FEED2B00000000000001F1 /* ReaderFilterRule.swift in Sources */,
 				C0FEED2B00000000000001F3 /* FeedHealth.swift in Sources */,
+				C0FEED6B00000000000001F3 /* FeedArrivals.swift in Sources */,
 				C0FEED2B00000000000000C2 /* CardActionBridge.swift in Sources */,
 				C0FEED2B00000000000000C5 /* BackgroundRefresh.swift in Sources */,
 				C0FEED2B0000000000000023 /* ShadowInputBridge.swift in Sources */,

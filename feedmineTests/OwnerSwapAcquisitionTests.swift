@@ -860,6 +860,26 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
     /// start of the composition, a feed that took longer than that to answer left none, and the card kept
     /// the stand-in artwork for good (seen on the reader's iPhone, 2026-12-22: a page saved after 8.6 s
     /// lost four pictures of four).
+    /// The waiting screen has something to say: each answer is told as it comes, with what it brought.
+    func testEachSourcesAnswerIsReportedAsItArrives() async throws {
+        StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss(items: 3).utf8))
+        let clock = SystemEditorialClock()
+        let acquisition = V2Acquisition(
+            database: database, transport: PolicyEnforcingHTTPTransport(session: stubSession), clock: clock
+        )
+        let (stream, told) = AsyncStream.makeStream(of: FeedArrival.self)
+        await acquisition.reportArrivals { told.yield($0) }
+        _ = await acquisition.watch(
+            V2AcquisitionSourceDescriptor.descriptors(for: [Self.source(url: "https://feeds.example.test/told.xml")])
+        )
+        _ = await acquisition.acquire(for: try resolvedMainPlan(region: "", clock: clock), reason: .cold, at: clock.now)
+        told.finish()
+        var arrivals = FeedArrivals()
+        for await arrival in stream { arrivals.add(arrival) }
+        XCTAssertEqual(arrivals.items, 3)
+        XCTAssertEqual(arrivals.latest.map(\.title), ["Legacy"])
+    }
+
     func testASlowFeedStillPublishesItsPicture() async throws {
         let clock = AdvancingClock()
         let shown = try await publishedPicture(["https://images.example.test/a.png"], clock: clock) { request in

@@ -620,6 +620,10 @@ final class V2FullRuntime {
         await settleOnCurrentPlan()
     }
 
+    func reportArrivals(to handler: @escaping @Sendable (FeedArrival) -> Void) async {
+        await acquisition.reportArrivals(to: handler)
+    }
+
     /// The reader came back to the app, or the network did: a feed that had ended or given up is asked again.
     func readerReturned() async {
         guard let session, sourceFacts.current() != nil else { return }

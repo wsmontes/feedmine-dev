@@ -30,10 +30,17 @@ struct SyndicationAcquisitionSource: AcquisitionSource {
     let ingredient: SyndicationAcquisitionIngredient
     /// The throttle the last pull learned, consulted and updated by the next one (ADR-005 D13).
     let hostGate: SyndicationHostGateStore
+    /// Told what each answer brought: the page's fingerprint and how many items it holds.
+    let onArrival: @Sendable (String, Int) -> Void
 
-    init(ingredient: SyndicationAcquisitionIngredient, hostGate: SyndicationHostGateStore) {
+    init(
+        ingredient: SyndicationAcquisitionIngredient,
+        hostGate: SyndicationHostGateStore,
+        onArrival: @escaping @Sendable (String, Int) -> Void = { _, _ in }
+    ) {
         self.ingredient = ingredient
         self.hostGate = hostGate
+        self.onArrival = onArrival
     }
 
     func pull(_ request: AcquisitionPull) async throws -> AcquisitionSourceEvent {
@@ -44,7 +51,9 @@ struct SyndicationAcquisitionSource: AcquisitionSource {
         )
         switch outcome {
         case .batch(let batch):
-            return .batch(try stamped(batch.batch, proposed: batch.proposedCheckpoint, request: request))
+            let stamped = try stamped(batch.batch, proposed: batch.proposedCheckpoint, request: request)
+            onArrival(batch.batch.fingerprint, batch.batch.observations.count)
+            return .batch(stamped)
 
         case .notModified:
             // The endpoint confirmed the baseline the conditional request was built on: no

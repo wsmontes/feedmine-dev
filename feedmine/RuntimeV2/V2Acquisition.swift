@@ -176,6 +176,11 @@ actor V2Acquisition: FeedCompositionAcquiring {
         )
     }
 
+    private var onArrival: (@Sendable (FeedArrival) -> Void)?
+
+    /// Says each answer as it comes. Set before `watch`, which composes the sources that will answer.
+    func reportArrivals(to handler: @escaping @Sendable (FeedArrival) -> Void) { onArrival = handler }
+
     // MARK: - Composition
 
     /// Takes the sources this launch will acquire from and registers the window that starts at the head
@@ -397,7 +402,12 @@ actor V2Acquisition: FeedCompositionAcquiring {
         )
         let source = SyndicationAcquisitionSource(
             ingredient: ingredient,
-            hostGate: SyndicationHostGateStore()
+            hostGate: SyndicationHostGateStore(),
+            onArrival: { [onArrival, watchGeneration] fingerprint, items in
+                onArrival?(FeedArrival(
+                    watch: watchGeneration, source: descriptor.title, fingerprint: fingerprint, items: items
+                ))
+            }
         )
         return (
             AcquisitionTarget(

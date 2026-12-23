@@ -236,6 +236,10 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// a read taken any later would be a read after the first publication — the loading surface the copy
     /// exists for is gone by then.
     private(set) var acquisitionReport: V2AcquisitionReport?
+    /// What the sources have brought since the last watch, and what the catalogue holds by kind of content.
+    /// Both are the waiting screen's, and nothing else reads them.
+    private(set) var arrivals = FeedArrivals()
+    private(set) var catalogueKinds: [MediaKind: Int] = [:]
     /// The session's own counters, when this launch has one, for the diagnostics line.
     var sessionDiagnostics: String { sessionState.diagnostic }
 
@@ -655,6 +659,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 : await self?.launchSources(for: surface.plan.plan, loader: loader)
             guard !Task.isCancelled, let self else { return }
             if let launch, case .acquiring = self.sessionState {
+                self.catalogueKinds = launch.descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
             await full.planReplaced(surface.plan, descriptors: launch?.descriptors, sources: launch?.facts)
@@ -815,6 +820,9 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             if latest.contextKeyText == surface.contextKeyText, full.currentPlan()?.plan != latest.plan.plan {
                 await full.planReplaced(latest.plan)
             }
+            await full.reportArrivals { [weak self] arrival in
+                Task { @MainActor in self?.arrivals.add(arrival) }
+            }
             await full.watch(
                 descriptors: launch.descriptors,
                 sources: launch.facts
@@ -826,6 +834,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 // written even when the restore already painted: the surface reads its own snapshot, and
                 // the statement is what the loading chrome would say if there were no page.
                 self.acquisitionReport = report
+                self.catalogueKinds = launch.descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
             // A session the runtime *adopts* composes on its own: opening one whose context has no stored

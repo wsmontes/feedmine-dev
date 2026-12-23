@@ -204,7 +204,11 @@ struct FeedScreen: View {
             // The loading chrome on this surface is the runtime's own statement. The legacy startup
             // runway's counters are not read here at all — in this mode the legacy engine's requests are
             // refused by the gate, so those counters are not this launch's acquisition.
-            InitialFeedLoadingView(session: runtime.sessionLoadingStatement)
+            InitialFeedLoadingView(
+                session: runtime.sessionLoadingStatement,
+                arrivals: runtime.arrivals,
+                kinds: runtime.catalogueKinds
+            )
         case .content:
             // A refresh in flight does not empty this surface: the session keeps its last snapshot until
             // the next one lands, so the page the reader is on stays until there is a new one.
@@ -1767,14 +1771,14 @@ enum CompactFeedDisplay: Equatable {
         case .session(let statement):
             // `readyPulse` is not read on this lane: the cue marks the runway's wave, and the runtime
             // states no completion of its own to raise it for.
-            guard statement != .noCatalogue else { return nil }
-            let sentence = FeedLoadingDisplay.session(statement).detail
             // Beside four buttons there is room for one figure; the sentence stays for VoiceOver.
-            var counter = sentence
-            if case .acquiring(let sources, _) = statement {
-                counter = String(localized: "\(sources.formatted()) sources")
-            }
-            return .figures(counter: "· " + counter, articles: nil, isComplete: false, label: sentence)
+            guard case .acquiring(let sources, _) = statement else { return nil }
+            return .figures(
+                counter: "· " + String(localized: "\(sources.formatted()) sources"),
+                articles: nil,
+                isComplete: false,
+                label: FeedLoadingDisplay.session(statement).detail
+            )
         case .legacy(let facts):
             if facts.isPreparingRunway || readyPulse {
                 return .figures(
@@ -2159,7 +2163,7 @@ enum FeedLoadingDisplay: Equatable {
     var displayedCount: Int {
         switch self {
         case .runway(let fetched, _, _, _, _): return fetched
-        case .session(.acquiring(_, let watched)): return watched.count
+        case .session(.acquiring(let sources, _)): return sources
         case .session: return 0
         }
     }
@@ -2176,11 +2180,12 @@ enum FeedLoadingDisplay: Equatable {
             return String(localized: "Preparing your feed...")
         case .session(.readingCatalogue):
             return String(localized: "Preparing your feed...")
-        case .session(.acquiring(_, let watched)):
-            // The sources this launch's acquisition owner actually took on — not the catalogue's size,
-            // which is what the session is *offered* and is thousands of feeds larger. The catalogue is
-            // the detail line's own number, so the two never have to agree by coincidence.
-            return String(localized: "Acquiring \(watched.count) sources...")
+        case .session(.acquiring(let sources, _)):
+            // What the feed is made from. How many sources are asked at a time is the app's own business:
+            // "Acquiring 8 sources" told a reader with thousands of them that there were eight.
+            return sources == 1
+                ? String(localized: "Filling your feed from one source")
+                : String(localized: "Filling your feed from \(sources.formatted()) sources")
         case .session(.noCatalogue):
             return String(localized: "No sources enabled")
         }
@@ -2196,12 +2201,10 @@ enum FeedLoadingDisplay: Equatable {
             return String(localized: "\(fetched) of \(target) articles")
         case .session(.readingCatalogue):
             return String(localized: "Waiting for the source catalogue")
-        case .session(.acquiring(let sources, let watched)):
-            var line = String(localized: "\(watched.count) of \(sources) sources watched")
-            if watched.refused > 0 {
-                line += " · " + String(localized: "\(watched.refused) refused")
-            }
-            return line
+        case .session(.acquiring(let sources, _)):
+            return sources == 1
+                ? String(localized: "One source in your feed")
+                : String(localized: "\(sources.formatted()) sources in your feed")
         case .session(.noCatalogue):
             return String(localized: "Nothing to acquire from")
         }
@@ -2246,6 +2249,8 @@ struct InitialFeedLoadingView: View {
     /// and then this view is the legacy surface it was before the slice: `FeedLoadingDisplay.forSurface`
     /// is where the two lanes split.
     var session: MainFeedLoadingStatement? = nil
+    var arrivals = FeedArrivals()
+    var kinds: [MediaKind: Int] = [:]
 
     /// What this surface draws. It is the only thing the body reads, so the legacy counters are read on
     /// exactly one lane and the session's lane cannot read them at all.
@@ -2269,66 +2274,72 @@ struct InitialFeedLoadingView: View {
                 Text(display.title)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
                     .contentTransition(.numericText())
                     .animation(.smooth, value: display.displayedCount)
                     .padding(.top, 22)
 
-                Text(String(localized: "We are keeping you entertained while the content arrives."))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 330)
-                    .padding(.top, 8)
+                if session != nil {
+                    FeedArrivalsView(arrivals: arrivals, kinds: kinds, accent: engine.ink, reduceMotion: reduceMotion)
+                        .padding(.top, 20)
+                } else {
+                    Text(String(localized: "We are keeping you entertained while the content arrives."))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 330)
+                        .padding(.top, 8)
 
-                VStack(spacing: 8) {
-                    // The bar is the runway's own instrument: it fills with `fetched/target`. The
-                    // session's lane has no such fraction, so it draws no bar rather than an empty one.
-                    if display.hasProgressBar {
-                        GeometryReader { bar in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color.secondary.opacity(0.14))
-                                Capsule()
-                                    .fill(display.isReady ? Color.green : engine.accent)
-                                    .frame(width: max(4, bar.size.width * display.progressFraction))
+                    VStack(spacing: 8) {
+                        // The bar is the runway's own instrument: it fills with `fetched/target`. The
+                        // session's lane has no such fraction, so it draws no bar rather than an empty one.
+                        if display.hasProgressBar {
+                            GeometryReader { bar in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(Color.secondary.opacity(0.14))
+                                    Capsule()
+                                        .fill(display.isReady ? Color.green : engine.accent)
+                                        .frame(width: max(4, bar.size.width * display.progressFraction))
+                                }
+                            }
+                            .frame(height: 5)
+                            .animation(.smooth(duration: 0.3), value: display.progressFraction)
+                        }
+
+                        HStack {
+                            Text(verbatim: display.detail)
+                                .contentTransition(.numericText())
+                                .animation(.smooth, value: display.displayedCount)
+                            Spacer()
+                            if let percentage = display.percentage {
+                                Text(verbatim: percentage)
                             }
                         }
-                        .frame(height: 5)
-                        .animation(.smooth(duration: 0.3), value: display.progressFraction)
-                    }
-
-                    HStack {
-                        Text(verbatim: display.detail)
-                            .contentTransition(.numericText())
-                            .animation(.smooth, value: display.displayedCount)
-                        Spacer()
-                        if let percentage = display.percentage {
-                            Text(verbatim: percentage)
-                        }
-                    }
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: 290)
-                .padding(.top, 28)
-
-                VStack(spacing: 7) {
-                    Text(String(localized: "Loading articles"))
-                        .font(.caption2.weight(.semibold))
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-
-                    ZStack {
-                        Text(displayedSourceName.isEmpty ? display.title : displayedSourceName)
-                            .id(displayedSourceName)
-                            .transition(.opacity)
                     }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(engine.ink)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 300, minHeight: 42)
+                    .frame(maxWidth: 290)
+                    .padding(.top, 28)
+
+                    VStack(spacing: 7) {
+                        Text(String(localized: "Loading articles"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        ZStack {
+                            Text(displayedSourceName.isEmpty ? display.title : displayedSourceName)
+                                .id(displayedSourceName)
+                                .transition(.opacity)
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(engine.ink)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 300, minHeight: 42)
+                    }
+                    .padding(.top, 34)
                 }
-                .padding(.top, 34)
 
                 Spacer(minLength: 44)
             }
@@ -2340,7 +2351,11 @@ struct InitialFeedLoadingView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("initial-feed-loading")
         .accessibilityLabel(display.title)
-        .accessibilityValue(display.accessibilityValue)
+        .accessibilityValue(
+            arrivals.items > 0
+                ? String(localized: "\(arrivals.items.formatted()) stories and episodes so far")
+                : display.accessibilityValue
+        )
         // The doctrine's headline case ("close and reopen … no loading screen") is not measurable from the test side:
         // `XCUIApplication.launch()` returns only when the app is idle, which on a warm relaunch is ~2.2 s in, so the
         // test can only sample from there onward and the earlier window is unobserved. These lines timestamp the
@@ -2378,6 +2393,73 @@ struct InitialFeedLoadingView: View {
                 // names overlaid — a crossfade per 250 ms reads as a flicker, not as a ticker.
                 try? await Task.sleep(for: .milliseconds(900))
             }
+        }
+    }
+}
+
+/// The wait, as it goes: how much has arrived and who has just answered, over what the catalogue holds.
+private struct FeedArrivalsView: View {
+    let arrivals: FeedArrivals
+    let kinds: [MediaKind: Int]
+    let accent: Color
+    let reduceMotion: Bool
+
+    var body: some View {
+        VStack(spacing: 26) {
+            HStack(alignment: .top, spacing: 8) {
+                kind("newspaper", (kinds[.text] ?? 0) + (kinds[.forum] ?? 0), String(localized: "publications"))
+                kind("headphones", kinds[.audio] ?? 0, String(localized: "podcasts"))
+                kind("play.rectangle", kinds[.video] ?? 0, String(localized: "video channels"))
+            }
+            // Room kept for the row, so the title does not jump when it comes.
+            .frame(minHeight: 62)
+
+            VStack(spacing: 2) {
+                Text(arrivals.items.formatted())
+                    .font(.system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit())
+                    .foregroundStyle(accent)
+                    .contentTransition(.numericText(value: Double(arrivals.items)))
+                Text(String(localized: "stories and episodes so far"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .opacity(arrivals.items > 0 ? 1 : 0)
+
+            VStack(spacing: 10) {
+                ForEach(arrivals.latest) { source in
+                    HStack(spacing: 8) {
+                        Text(source.title).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(verbatim: "+\(source.items.formatted())")
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(accent)
+                    }
+                    .font(.subheadline)
+                    .opacity(source.id == arrivals.latest.first?.id ? 1 : 0.6)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .frame(maxWidth: 300, minHeight: 130, alignment: .top)
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.85), value: arrivals)
+        .animation(reduceMotion ? nil : .smooth, value: kinds)
+    }
+
+    @ViewBuilder
+    private func kind(_ symbol: String, _ count: Int, _ name: String) -> some View {
+        if count > 0 {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).foregroundStyle(accent).frame(height: 22)
+                Text(count.formatted())
+                    .font(.headline.monospacedDigit())
+                    .contentTransition(.numericText())
+                Text(name)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 }
