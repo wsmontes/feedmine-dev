@@ -91,6 +91,8 @@ struct MiniPlayerBar: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
             }
+            // The empty space between the title and the time opens the player too.
+            .contentShape(Rectangle())
             .onTapGesture { showFullPlayer = true }
             .sheet(isPresented: $showFullPlayer) {
                 FullPlayerView()
