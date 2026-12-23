@@ -23,8 +23,8 @@ de leitura e suas preferências ficam no aparelho. Não exige conta.
 
 ## Decided by the owner, 2026-12-23
 
-Free. Every country and region except China mainland. Contact: wawasoftbc@gmail.com.
-Privacy URL: https://wawasoft.net/privacy/. Support URL: https://wawasoft.net/support/ (page drafted, not yet live).
+Build 1.0 (60). Manual release, wanted for 2026-12-24. Free. Every country and region except China mainland. Contact: wawasoftbc@gmail.com.
+Privacy URL: https://wawasoft.net/privacy/. Support URL: https://wawasoft.net/support/ (live since 2026-12-23).
 Marketing URL: https://wawasoft.net/feedmine/.
 
 ## App Privacy answers
