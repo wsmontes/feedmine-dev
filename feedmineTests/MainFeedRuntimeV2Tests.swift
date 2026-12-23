@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 import UIKit
 import MediaPlayer
@@ -855,6 +856,51 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertNotNil(shown?.image(at: CGSize(width: 4, height: 4)))
         player.stop()
         XCTAssertNil(player.artwork)
+    }
+
+    /// The lock screen takes each publication as a new item and starts its controls over. Published on every
+    /// tick, with a made-up length of one second to begin with, the player there looked switched off.
+    func testTheLockScreenPlayerIsLeftAloneWhileTheEpisodePlays() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("lock-screen-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Self.writeSilence(seconds: 20, to: file)
+        let player = AudioPlayerManager.shared
+        defer { player.stop() }
+        let center = MPNowPlayingInfoCenter.default()
+
+        player.start(makeItem(id: "locked"), from: file)
+        player.seekForward(3)
+        XCTAssertEqual(player.currentTime, 3, "skipping ahead works before the length is known")
+        player.seek(to: 0)
+        XCTAssertNil(
+            center.nowPlayingInfo?[MPMediaItemPropertyPlaybackDuration], "a length nobody knows yet is not published"
+        )
+        XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 1)
+
+        let deadline = Date().addingTimeInterval(10)
+        while player.currentTime < 1, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertGreaterThanOrEqual(player.currentTime, 1, "the episode plays")
+        let length = try XCTUnwrap(center.nowPlayingInfo?[MPMediaItemPropertyPlaybackDuration] as? Double)
+        XCTAssertEqual(length, 20, accuracy: 0.5)
+
+        center.nowPlayingInfo?["untouched"] = true
+        try await Task.sleep(for: .seconds(2.5))
+        XCTAssertGreaterThan(player.currentTime, 3)
+        XCTAssertEqual(center.nowPlayingInfo?["untouched"] as? Bool, true, "nothing changed, so nothing is published")
+
+        player.togglePlayPause()
+        XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
+        XCTAssertGreaterThan(center.nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double ?? 0, 3)
+        player.seek(to: 12)
+        XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double, 12)
+    }
+
+    private static func writeSilence(seconds: Double, to file: URL) throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+        let frames = AVAudioFrameCount(seconds * format.sampleRate)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        try AVAudioFile(forWriting: file, settings: format.settings).write(from: buffer)
     }
 
     /// "Clear Read History" has to reach the engine that records what scrolled past, not only the old one.

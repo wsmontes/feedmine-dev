@@ -11,7 +11,6 @@ final class AudioPlayerManager {
     private var timeObserver: Any?
     private var lastSavedAt: TimeInterval = 0
     private var timeControlObserver: NSKeyValueObservation?
-    private var lastNowPlayingUpdate: TimeInterval = 0
     private var endObserver: NSObjectProtocol?
     private var statusObserver: NSKeyValueObservation?
     private var interruptionObserver: NSObjectProtocol?
@@ -138,14 +137,14 @@ final class AudioPlayerManager {
         case .began:
             player?.pause()
             isPlaying = false
-            updateNowPlaying(force: true)
+            updateNowPlaying()
         case .ended:
             if let optionRaw,
                AVAudioSession.InterruptionOptions(rawValue: optionRaw).contains(.shouldResume) {
                 activateSession()
                 player?.play()
                 isPlaying = true
-                updateNowPlaying(force: true)
+                updateNowPlaying()
             }
         @unknown default: break
         }
@@ -173,14 +172,9 @@ final class AudioPlayerManager {
         MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 
-    private func updateNowPlaying(force: Bool = false) {
-        // Throttle: skip rapid updates from 0.5s time observer (#29)
-        if !force {
-            let now = Date().timeIntervalSince1970
-            guard now - lastNowPlayingUpdate >= 1.0 else { return }
-            lastNowPlayingUpdate = now
-        }
-
+    /// Tells the system what is playing. Called when something changes and never on a tick: the system moves
+    /// the clock by itself, and takes each publication as a new item, starting the lock screen's controls over.
+    private func updateNowPlaying() {
         guard let item = currentItem else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
@@ -193,12 +187,14 @@ final class AudioPlayerManager {
             MPMediaItemPropertyArtist: showTitle,
             MPMediaItemPropertyAlbumTitle: "Feedmine",
             MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
-            MPMediaItemPropertyPlaybackDuration: max(duration, 1),
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: Double(player?.rate ?? 0),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
-            MPNowPlayingInfoPropertyAssetURL: item.audioPlaybackURL?.absoluteString ?? "",
             "feedmineItemID": item.id,  // guards against stale artwork from rapid skips
         ]
+        // Unknown until the audio answers. A made-up length leaves the lock screen's bar at its end.
+        if duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+        }
         // Add excerpt as description for richer lock screen info
         if !item.excerpt.isEmpty {
             info[MPMediaItemPropertyComments] = item.excerpt
@@ -212,7 +208,7 @@ final class AudioPlayerManager {
         // (S11).
         let center = MPNowPlayingInfoCenter.default()
         // Reuse the artwork already published for this same item instead of re-reading its image data from
-        // disk on every position tick: the artwork of an episode does not change while it plays.
+        // disk on every change: the artwork of an episode does not change while it plays.
         if let published = center.nowPlayingInfo,
            published["feedmineItemID"] as? String == item.id,
            let artwork = published[MPMediaItemPropertyArtwork] {
@@ -301,14 +297,19 @@ final class AudioPlayerManager {
             lastPlaybackError = "Audio unavailable"
             return false
         }
+        start(item, from: url, artwork: artwork)
+        return true
+    }
 
+    /// Plays `item` from `url`, the address its audio resolved to.
+    func start(_ item: FeedItem, from url: URL, artwork: UIImage? = nil) {
         if currentItem?.id == item.id {
             prepareCompletedItemForReplay()
             activateSession()
             player?.play()
             isPlaying = true
-            updateNowPlaying(force: true)
-            return true
+            updateNowPlaying()
+            return
         }
 
         stop()
@@ -341,6 +342,7 @@ final class AudioPlayerManager {
                 @unknown default:
                     break
                 }
+                self.updateNowPlaying()
             }
         }
         p.play()
@@ -383,7 +385,7 @@ final class AudioPlayerManager {
                 }
                 self.lastSavedAt = self.currentTime
                 self.clearSavedPosition(for: item.id)
-                self.updateNowPlaying(force: true)
+                self.updateNowPlaying()
             }
         }
 
@@ -400,12 +402,12 @@ final class AudioPlayerManager {
                 if time.seconds.isFinite {
                     self.currentTime = time.seconds
                 }
-                if self.duration == 0,
-                   let dur = self.player?.currentItem?.duration.seconds,
-                   dur.isFinite {
+                // The audio's own length wins over the one the feed declared.
+                if let dur = self.player?.currentItem?.duration.seconds,
+                   dur.isFinite, dur > 0, abs(dur - self.duration) >= 1 {
                     self.duration = dur
+                    self.updateNowPlaying()
                 }
-                self.updateNowPlaying()
                 // Persist position every ~5 seconds using elapsed check (#31)
                 if self.currentTime - self.lastSavedAt >= 5, self.currentTime > 0 {
                     self.savePosition()
@@ -413,8 +415,6 @@ final class AudioPlayerManager {
                 }
             }
         }
-
-        return true
     }
 
     func togglePlayPause() {
@@ -428,7 +428,7 @@ final class AudioPlayerManager {
             player?.play()
             isPlaying = true
         }
-        updateNowPlaying(force: true)
+        updateNowPlaying()
     }
 
     func seek(to time: TimeInterval) {
@@ -452,7 +452,7 @@ final class AudioPlayerManager {
     }
 
     func seekForward(_ seconds: Double = 15) {
-        let new = min(currentTime + seconds, duration)
+        let new = duration > 0 ? min(currentTime + seconds, duration) : currentTime + seconds
         seek(to: new)
     }
 
@@ -484,7 +484,7 @@ final class AudioPlayerManager {
         duration = 0
         scrubTime = 0
         lastSavedAt = 0
-        updateNowPlaying(force: true)
+        updateNowPlaying()
     }
 
     func clearPlaybackError() {
