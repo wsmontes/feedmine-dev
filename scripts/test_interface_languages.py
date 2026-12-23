@@ -16,6 +16,19 @@ WRITING = {
 SAME = re.compile(r"\b(?:via|from)\b|FeedMine|Feedmine|feedmine\.app|OPML|RSS|SF Mono|New York|Georgia|San Francisco|Podcasts?|FeedKit|GitHub|OK|min\b")
 
 
+RIGHT_TO_LEFT = ("ar", "he")
+RIGHT_TO_LEFT_MARK = "\u200f"
+
+
+def starts_backwards(text: str) -> bool:
+    """iOS lays a paragraph out by its first letter: a Latin name there turns a Hebrew sentence around."""
+    for line in text.split("\n"):
+        first = re.search("%(?:\\d+\\$)?@|[A-Za-z\u0590-\u06ff\u200f]", line.replace("lld", ""))
+        if first and re.search("[\u0590-\u06ff]", line) and re.match("[%A-Za-z]", first[0]):
+            return True
+    return False
+
+
 def problems(language: str, strings: dict) -> list[str]:
     found = []
     for key, entry in strings.items():
@@ -30,6 +43,8 @@ def problems(language: str, strings: dict) -> list[str]:
         # The second placeholder of the tip is a plural "s": Portuguese uses it twice, most languages must not print it.
         if len(wanted) != len(stated) and not (key.startswith("Tip: ") and stated[0] == "%1$lld"):
             found.append(f"placeholders: {key} -> {value}")
+        if language in RIGHT_TO_LEFT and starts_backwards(value):
+            found.append(f"direction: {key} -> {value}")
         words = re.search(r"[A-Za-z]{3}", SAME.sub("", PLACEHOLDER.sub("", key)))
         symbol = re.fullmatch(r"[a-z0-9]+(\.[a-z0-9]+)*", key)
         if words and not symbol and language in WRITING and not re.search(f"[{WRITING[language]}]", value):

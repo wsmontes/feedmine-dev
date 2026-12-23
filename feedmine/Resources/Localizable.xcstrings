@@ -1444,7 +1444,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ من %2$@"
+            "value": "‏%1$@ من %2$@"
           }
         },
         "ca": {
@@ -1528,7 +1528,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@, מקור: %2$@"
+            "value": "‏%1$@, מקור: %2$@"
           }
         },
         "hi": {
@@ -2928,7 +2928,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ د"
+            "value": "‏%@ د"
           }
         },
         "ca": {
@@ -3012,7 +3012,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ דק׳"
+            "value": "‏%@ דק׳"
           }
         },
         "hi": {
@@ -13756,7 +13756,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "FeedKit على GitHub"
+            "value": "‏FeedKit على GitHub"
           }
         },
         "ca": {
@@ -13840,7 +13840,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "FeedKit ב-GitHub"
+            "value": "‏FeedKit ב-GitHub"
           }
         },
         "hi": {
@@ -17003,7 +17003,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "Georgia — عناوين مذيّلة ونص SF"
+            "value": "‏Georgia — عناوين مذيّلة ونص SF"
           }
         },
         "ca": {
@@ -17087,7 +17087,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Georgia — כותרות עם תגים, טקסט SF"
+            "value": "‏Georgia — כותרות עם תגים, טקסט SF"
           }
         },
         "hi": {
@@ -22713,7 +22713,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "New York — خط تحريري مذيّل، ثابت"
+            "value": "‏New York — خط تحريري مذيّل، ثابت"
           }
         },
         "ca": {
@@ -22797,7 +22797,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "New York — גופן עיתונאי עם תגים, קבוע"
+            "value": "‏New York — גופן עיתונאי עם תגים, קבוע"
           }
         },
         "hi": {
@@ -28657,7 +28657,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "San Francisco — يتغير سمك الخط مع ساعات اليوم"
+            "value": "‏San Francisco — يتغير سمك الخط مع ساعات اليوم"
           }
         },
         "ca": {
@@ -28741,7 +28741,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "San Francisco — העובי משתנה לפי שעות היום"
+            "value": "‏San Francisco — העובי משתנה לפי שעות היום"
           }
         },
         "hi": {
@@ -30476,7 +30476,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "SF Mono — تقني، ثابت"
+            "value": "‏SF Mono — تقني، ثابت"
           }
         },
         "ca": {
@@ -30560,7 +30560,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "SF Mono — טכני, קבוע"
+            "value": "‏SF Mono — טכני, קבוע"
           }
         },
         "hi": {
@@ -44400,7 +44400,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "FeedMine מאחד פרסומים עצמאיים, פודקאסטים, ערוצי וידאו ומקורות ציבוריים. אפשר לקבוע את התמהיל לבד — או להתחיל רחב ולגלות."
+            "value": "‏FeedMine מאחד פרסומים עצמאיים, פודקאסטים, ערוצי וידאו ומקורות ציבוריים. אפשר לקבוע את התמהיל לבד — או להתחיל רחב ולגלות."
           }
         },
         "hi": {
@@ -51834,7 +51834,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "FeedMine מוריד ערוצים, תמונות, שמע ועמודים ישירות מהמפרסמים, כולל YouTube ומארחי פודקאסטים. כמו בכל דפדפן, הם רואים את כתובת ה-IP שלך. עמודים שייפתחו עשויים להגדיר קובצי Cookie לפי המדיניות שלהם."
+            "value": "‏FeedMine מוריד ערוצים, תמונות, שמע ועמודים ישירות מהמפרסמים, כולל YouTube ומארחי פודקאסטים. כמו בכל דפדפן, הם רואים את כתובת ה-IP שלך. עמודים שייפתחו עשויים להגדיר קובצי Cookie לפי המדיניות שלהם."
           }
         },
         "hi": {
@@ -83184,7 +83184,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ من %@"
+            "value": "‏%@ من %@"
           }
         },
         "id": {
@@ -83298,7 +83298,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@, מקור: %@"
+            "value": "‏%@, מקור: %@"
           }
         },
         "hi": {
@@ -88058,7 +88058,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feedmine לא הצליח לפתוח את מסד הנתונים המקומי. הנתונים השמורים שלך לא נמחקו. יש לסגור את היישום ולפתוח אותו שוב. השינויים מושבתים עד שמסד הנתונים ייפתח כרגיל."
+            "value": "‏Feedmine לא הצליח לפתוח את מסד הנתונים המקומי. הנתונים השמורים שלך לא נמחקו. יש לסגור את היישום ולפתוח אותו שוב. השינויים מושבתים עד שמסד הנתונים ייפתח כרגיל."
           }
         },
         "hi": {
@@ -96932,7 +96932,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feedmine قارئ RSS مستقل ومفتوح المصدر. لا خوارزميات ولا إعلانات ولا حسابات، بل قصص من أنحاء العالم كما تريدها."
+            "value": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا خوارزميات ولا إعلانات ولا حسابات، بل قصص من أنحاء العالم كما تريدها."
           }
         },
         "id": {
@@ -97046,7 +97046,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feedmine הוא קורא RSS עצמאי בקוד פתוח. בלי אלגוריתמים, בלי פרסומות ובלי חשבונות — רק סיפורים מכל העולם, בתנאים שלך."
+            "value": "‏Feedmine הוא קורא RSS עצמאי בקוד פתוח. בלי אלגוריתמים, בלי פרסומות ובלי חשבונות — רק סיפורים מכל העולם, בתנאים שלך."
           }
         },
         "hi": {
@@ -110224,7 +110224,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ جاهز"
+            "value": "‏%@ جاهز"
           }
         },
         "id": {
