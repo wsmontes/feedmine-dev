@@ -119,9 +119,7 @@ struct FeedScreen: View {
     /// The number of cards the page the reader is on is drawing, in that page's own terms: the session's
     /// published cards for the surface the session owns, the legacy page's items everywhere else.
     ///
-    /// It is the subject of the "first useful content" metric, which used to read the legacy page in
-    /// every mode — in `v2Full` that page is the cached one, so the interval it measured was not the one
-    /// the reader saw.
+    /// It is the subject of the "first useful content" metric.
     private var surfaceContentCount: Int {
         guard let surface = runtime.sessionSurface else { return loader.items.count }
         return surface == .content ? runtime.presentation.ordinalCount : 0
@@ -228,13 +226,8 @@ struct FeedScreen: View {
         }
     }
 
-    /// The feed's content for a selection the runtime does not own — and for every mode but the
-    /// acquiring one, unchanged from before this slice.
-    ///
-    /// The phase, the emptiness and the empty-state variant come from the legacy loader's own page,
-    /// which is the page that selection actually has. In `v2Full` too: the gate refuses *fetches*
-    /// (`RSSFetcher.performFetch`), and the store's local content, filters and taxonomy keep working, so
-    /// a bookmark box or a Smart Feed still draws its own articles.
+    /// The feed's content for a selection the runtime does not own: Last clicked, Smart Bookmarks, and the
+    /// whole feed when the runtime's database cannot open. It is the old store's own page.
     @ViewBuilder
     private var legacyFeedContent: some View {
         switch loader.feedDisplayPhase {

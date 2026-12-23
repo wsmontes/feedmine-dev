@@ -335,7 +335,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
             in: database
         )
         // The bridge row is what makes the mapping durable for every other reader (ADR-003 D18): a
-        // rebuild, a rollback or a diagnosis resolves the same catalogue key to the same runtime source.
+        // rebuild or a diagnosis resolves the same catalogue key to the same runtime source.
         // `catalog_source_id` is the catalogue's own compact id — the column D2's only translation
         // (`LegacySourceMap.runtimeSource(forCatalogSource:)`) looks the runtime source up by — so a
         // placeholder id would make the row useless, and the schema's `> 0` check refuses one anyway.

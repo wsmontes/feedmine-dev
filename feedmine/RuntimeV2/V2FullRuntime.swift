@@ -367,7 +367,7 @@ private actor SessionRefillPort: RunwayRefilling {
     }
 }
 
-/// How a `v2Full` launch's feed is run: the acquisition owner, the session, and the snapshot stream.
+/// How the feed is run: the acquisition owner, the session, and the snapshot stream.
 ///
 /// The pieces are composed here because two of them need the
 /// loader, which exists only after the screen attaches: the plan a surface composes under comes from the
@@ -486,7 +486,7 @@ final class V2FullRuntime {
             SnapshotMedia
         ) -> Void
     ) async {
-        contextKey = surface.contextKey
+        contextKey = surface.plan.context
 
         seed = Self.seed()
         plan = SessionPlan(FeedCompositionPlan(
@@ -498,7 +498,7 @@ final class V2FullRuntime {
             projections: .empty,
             seed: seed
         ))
-        let contextKey = surface.contextKey
+        let contextKey = surface.plan.context
         // The closure answers with the *current* plan, so replacing it (`planReplaced`) is what makes a
         // filter change reach the live session (contract P0.4): the composer reads the plan source once
         // per composition, which is exactly when a change should be seen.
@@ -570,7 +570,7 @@ final class V2FullRuntime {
         let session = FeedSession(
             state: FeedSessionState(
                 stamp: sessionStamp,
-                context: surface.contextKey,
+                context: surface.plan.context,
                 historyScope: surface.plan.historyPolicy.scope,
                 historyPolicy: surface.plan.historyPolicy,
                 renderEnvironment: renderEnvironment,
@@ -734,7 +734,7 @@ final class V2FullRuntime {
             for await snapshot in await session.snapshots() {
                 guard !Task.isCancelled else { return }
                 Log.feed.info(
-                    "runtime-v2 v2Full snapshot edition=\(snapshot.editionID?.description ?? "none") cards=\(snapshot.cards.count) sequence=\(snapshot.sequence) context=\(snapshot.contextKey)"
+                    "runtime-v2 snapshot edition=\(snapshot.editionID?.description ?? "none") cards=\(snapshot.cards.count) sequence=\(snapshot.sequence) context=\(snapshot.contextKey)"
                 )
                 let media = await self.media(for: snapshot)
                 guard !Task.isCancelled else { return }

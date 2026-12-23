@@ -695,11 +695,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         let watched = await acquisition.watch(V2AcquisitionSourceDescriptor.descriptors(for: [source]))
         XCTAssertEqual(watched.watched, 1, "the composition refused the source: \(watched.refused)")
 
-        let plan = try FeedSurfaceCatalog.resolvedPlan(
-            .main,
-            inputs: FeedSurfaceCatalog.Inputs(scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan"),
-            clock: clock
-        )
+        let plan = try resolvedMainPlan(clock: clock)
         let acquired = await acquisition.acquire(for: plan, reason: .cold, at: Date())
         let summary = try XCTUnwrap(acquired, "the composition acquired no episode")
         XCTAssertGreaterThanOrEqual(
@@ -805,8 +801,6 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             clock: clock
         )
         let surface = FeedSurfaceContext(
-            row: FeedSurfaceCatalog.plan(for: .main),
-            contextKey: plan.context,
             plan: plan,
             editionID: try EditionID(1)
         )
@@ -992,8 +986,6 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         )
         await full.start(
             plan: FeedSurfaceContext(
-                row: FeedSurfaceCatalog.plan(for: .main),
-                contextKey: plan.context,
                 plan: plan,
                 editionID: try EditionID(1)
             ),
@@ -1031,8 +1023,6 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             clock: clock
         )
         let surface = FeedSurfaceContext(
-            row: FeedSurfaceCatalog.plan(for: .main),
-            contextKey: plan.context,
             plan: plan,
             editionID: try EditionID(1)
         )
@@ -1102,8 +1092,6 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             clock: clock
         )
         let surface = FeedSurfaceContext(
-            row: FeedSurfaceCatalog.plan(for: .main),
-            contextKey: planA.context,
             plan: planA,
             editionID: try EditionID(1)
         )
@@ -1149,16 +1137,10 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
     }
 
     /// The Main Feed's plan for one region, from the catalogue's own vocabulary.
-    private func resolvedMainPlan(region: String, clock: any EditorialClock) throws -> ResolvedFeedPlan {
-        try FeedSurfaceCatalog.resolvedPlan(
-            .main,
-            inputs: FeedSurfaceCatalog.Inputs(
-                scopeKey: "preset=latest|box=-",
-                planIdentity: "MainFeedPlan",
-                region: region
-            ),
-            clock: clock
-        )
+    private func resolvedMainPlan(region: String = "", clock: any EditorialClock) throws -> ResolvedFeedPlan {
+        var inputs = MainFeedPlan.Inputs(scopeKey: "preset=latest|box=-")
+        inputs.region = region
+        return try FeedPlanResolver(clock: clock).resolve(MainFeedPlan.plan(inputs), projections: .empty)
     }
 
     /// The reader's own page comes first, and the source catalogue after it.
@@ -1176,11 +1158,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
     func testAStoredEditionPaintsBeforeTheCatalogueIsWatched() async throws {
         StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss.utf8))
         let clock = SystemEditorialClock()
-        let plan = try FeedSurfaceCatalog.resolvedPlan(
-            .main,
-            inputs: FeedSurfaceCatalog.Inputs(scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan"),
-            clock: clock
-        )
+        let plan = try resolvedMainPlan(clock: clock)
         let repository = PublicationRepository(database: database)
         let edition = try publishStoredEdition(count: 3, plan: plan, repository: repository)
 
@@ -1194,8 +1172,6 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             clock: clock
         )
         let surface = FeedSurfaceContext(
-            row: FeedSurfaceCatalog.plan(for: .main),
-            contextKey: plan.context,
             plan: plan,
             editionID: edition.edition.editionID
         )
@@ -1339,11 +1315,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         )
         XCTAssertEqual(try count("acquisition_target"), windowWidth)
 
-        let plan = try FeedSurfaceCatalog.resolvedPlan(
-            .main,
-            inputs: FeedSurfaceCatalog.Inputs(scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan"),
-            clock: clock
-        )
+        let plan = try resolvedMainPlan(clock: clock)
 
         // Demand persists: every episode moves the window. Bounded, so a walk that never reaches the tail
         // of the catalogue fails rather than running forever.
@@ -1376,11 +1348,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
     func testAnotherLaunchAsksTheSourcesTheLastOneDidNotReach() async throws {
         StubURLProtocol.answer(status: 200, headers: [:], body: Data(Self.rss.utf8))
         let clock = SystemEditorialClock()
-        let plan = try FeedSurfaceCatalog.resolvedPlan(
-            .main,
-            inputs: FeedSurfaceCatalog.Inputs(scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan"),
-            clock: clock
-        )
+        let plan = try resolvedMainPlan(clock: clock)
         let urls = (0..<16).map { "https://feeds.example.test/queue\($0).xml" }
         let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: urls.map { Self.source(url: $0) })
         var asked: [Set<String>] = []
@@ -1723,11 +1691,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         let owner = EpisodeOwner(coordinator: coordinator, catalogue: [target], database: database)
 
         let repository = PublicationRepository(database: database)
-        let plan = try FeedSurfaceCatalog.resolvedPlan(
-            .main,
-            inputs: FeedSurfaceCatalog.Inputs(scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan"),
-            clock: clock
-        )
+        let plan = try resolvedMainPlan(clock: clock)
         let contextKey = plan.context
         let compositionPlan = FeedCompositionPlan(
             plan: plan,

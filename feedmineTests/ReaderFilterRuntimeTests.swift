@@ -578,15 +578,16 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         mood: String = "All", taxonomyURLs: [String] = [], subject: SubjectSelection? = nil,
         preset: String = "", at date: Date = Date()
     ) throws -> ResolvedFeedPlan {
-        try FeedSurfaceCatalog.resolvedPlan(
-            .main,
-            inputs: FeedSurfaceCatalog.Inputs(
-                scopeKey: "preset=latest|box=-", planIdentity: "MainFeedPlan", presetIdentity: preset, region: region,
-                contentType: contentType, languages: languages, mood: mood, taxonomyURLs: taxonomyURLs,
-                subjectSelection: subject
-            ),
-            clock: FixedSurfaceClock(milliseconds: Int64(date.timeIntervalSince1970 * 1000))
-        )
+        var inputs = MainFeedPlan.Inputs(scopeKey: "preset=latest|box=-")
+        inputs.presetIdentity = preset
+        inputs.region = region
+        inputs.contentType = contentType
+        inputs.languages = languages
+        inputs.mood = mood
+        inputs.taxonomyURLs = taxonomyURLs
+        inputs.subjectSelection = subject
+        return try FeedPlanResolver(clock: FixedSurfaceClock(milliseconds: Int64(date.timeIntervalSince1970 * 1000)))
+            .resolve(MainFeedPlan.plan(inputs), projections: .empty)
     }
 
     private func source(
@@ -670,8 +671,6 @@ private final class RunningFixture {
     func open(_ plan: ResolvedFeedPlan) async throws {
         await full.start(
             plan: FeedSurfaceContext(
-                row: FeedSurfaceCatalog.plan(for: .main),
-                contextKey: plan.context,
                 plan: plan,
                 editionID: try EditionID(1)
             ),

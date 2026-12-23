@@ -1436,9 +1436,6 @@ enum FeedTextSanitizer {
     /// stripping therefore belongs on the display side, and every runtime path that shows that text has
     /// to come through here — the session card the presentation pipeline materializes, the bookmark
     /// snapshot the user-state projection writes into `feedmine.sqlite`, and a canonical search row.
-    /// Until this existed, the legacy ingestion stripped markup (`extractExcerpt`) while every runtime
-    /// path forwarded it, so the same feed showed `<p>…` in `v2Full` and clean text in `legacy`.
-    /// Measured on screen on 2026-09-18 (`docs/runtime-v2/contract-matrix.md`'s screenshot note).
     ///
     /// Whitespace is collapsed and the result is cut to `limit` characters at a word boundary, which is
     /// what `extractExcerpt` has always done for the legacy path.

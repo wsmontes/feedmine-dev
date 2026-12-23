@@ -405,12 +405,7 @@ struct FeedItemCardView: View, Equatable {
                             .padding(-14)
                     }
                     .buttonStyle(.plain)
-                    // The identifier and the value are one contract: `card.bookmark` is what a test
-                    // targets (`ScreenID.cardBookmark`), and the value is the only way the state is
-                    // observable from outside — the label is an SF Symbol image, so the filled and
-                    // empty states are otherwise indistinguishable to XCUITest. Added for the
-                    // reverse half of the ADR-004 D12 window (plan §14 PR-17 item 2): a bookmark
-                    // taken while `v2Full` owns the feed must hydrate after a rollback to build 17.
+                    // The label is an image, so the value is the only way to tell from outside whether it is filled.
                     .accessibilityIdentifier("card.bookmark")
                     .accessibilityValue(isBookmarked ? "bookmarked" : "not bookmarked")
                     .animation(.spring(response: 0.3, dampingFraction: 0.6), value: isBookmarked)

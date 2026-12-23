@@ -214,11 +214,8 @@ protocol RuntimeBackgroundRefreshing: AnyObject {
 
 /// The launch's Runtime V2 acquisition owner, when this process has one.
 ///
-/// The background task must express its demand to the same acquisition architecture the foreground uses
-/// (contract I-9, P1.1). A `v2Full` launch composes that owner in the scene, which can happen *after* the
-/// background task has been delivered — the ordering `FeedLoaderProvider` exists for — so the scheduler
-/// asks a provider: it gets the live owner, or nothing, and then the legacy path answers. Under `v2Full`
-/// that fallback is refused by `LegacyAcquisitionGate` anyway, which is exactly the state this closes.
+/// It is composed with the scene, which can happen after the background task has been delivered, so the
+/// scheduler asks here: it gets the live owner, or nothing.
 @MainActor
 enum RuntimeAcquisitionProvider {
     private(set) static var owner: (any RuntimeBackgroundRefreshing)?

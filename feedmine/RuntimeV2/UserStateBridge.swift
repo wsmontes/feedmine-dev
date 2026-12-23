@@ -55,8 +55,7 @@ struct BookmarkSnapshot: Hashable, Sendable {
 ///
 /// `user.sqlite` owns the bookmark, but the legacy reader renders one by joining
 /// `bookmark_item.item_id` to `feedmine.sqlite.feed_item` — the join `BookmarkStore.bookmarkedItems`
-/// performs, and the only hydration build 17 has. A card the runtime acquired has no such row, so a
-/// bookmark on it is stored and invisible both in the mode it was taken in and after a rollback. This
+/// performs. A card the runtime acquired has no such row, so its bookmark would be stored and invisible. This
 /// is that row, derived from the bookmark's own snapshot: the durable content record of ADR-004 D7, in
 /// the shape the legacy schema declares.
 ///
@@ -103,8 +102,7 @@ struct LegacyCardContent: Hashable, Sendable {
 ///   fetched that article — and ADR-004 D1 forbids rewriting a row V2 does not own. The bookmark then
 ///   hydrates from the row the legacy lane wrote, which is the better outcome anyway.
 /// * **One row per action, never one per card.** Nothing here runs for a published card the reader did
-///   not act on. An eager mirror of the feed would bloat the legacy database and make the rollback
-///   window meaningless, and the row it would add is one the reader never asked to keep.
+///   not act on.
 ///
 /// The row is pinned through `BookmarkStore.synchronizeRetentionPin` afterwards, so the legacy retention
 /// pass treats it exactly as it treats a legacy bookmark: the insert selects the `feed_item` row, which

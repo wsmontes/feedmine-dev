@@ -8,8 +8,7 @@ import FeedDomain
 /// That hash is therefore *not* an external identity — it cannot be reversed — so an item whose raw
 /// GUID the bridge has not seen is recorded as `unresolved` rather than guessed into a record.
 ///
-/// The mapper's inputs are the raw parser values, so the capture point (a connector or the shadow
-/// bridge) decides what "raw" means and the core never re-derives it.
+/// The mapper's inputs are the raw parser values.
 enum LegacyItemMapper {
 
     /// What identifies the item, in the order ADR-003 D10/D16 prescribes.

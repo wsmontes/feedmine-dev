@@ -5,15 +5,7 @@ import FeedRuntime
 import FeedStorage
 @testable import feedmine
 
-/// PR-14 item 1 and item 2 on the app side: the surface plans are registered, they resolve under the
-/// history scope their row declares, the online content demand is separate from the local search, and
-/// the local content search reads the index the launch's mode installed — the canonical
-/// `origin_search` in a launch whose runtime owns acquisition, the legacy `feed_item_fts` otherwise.
-///
-/// The matrix itself lives in the package (`FeedSurfaceCatalog`) and is asserted there; what these
-/// tests pin is that the app's adapters *use* it — a surface whose row says it preserves navigable
-/// history must not be given a plan that excludes by `seen`, and a local content search must not be
-/// able to start an online sweep as a side effect.
+/// The Main Feed's selection as a plan, and the search: local and online, on the runtime's index.
 @MainActor
 final class SurfacePlanMigrationTests: XCTestCase {
 
@@ -52,61 +44,6 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertEqual(started.sorted(), [0, 1])
     }
 
-    /// Every surface the app renders resolves, and the scope it resolves under is the one the row
-    /// declares. A row that forgot a surface, or a surface resolved under another surface's scope,
-    /// fails here rather than in production.
-    func testEveryCardSurfaceResolvesUnderItsOwnHistoryScope() throws {
-        let adapters = SurfaceContextAdapters(clock: fixedClock)
-        let cases: [(FeedSurface, HistoryScope)] = [
-            (.main, .main),
-            (.sourceCollection, .collection(key: "collection-7")),
-            (.bookmarks, .bookmark(listKey: nil)),
-            (.search, .search),
-            (.smartFeed, .smartFeed(key: "smart-3")),
-            (.persistentSearch, .persistentSearch(key: "saved-1")),
-            (.lastClicked, .lastClicked),
-            (.onboarding, .onboarding),
-        ]
-        for (surface, expectedScope) in cases {
-            let inputs = self.inputs(for: surface)
-            let context = try adapters.context(surface, inputs: inputs)
-            XCTAssertEqual(context.plan.historyPolicy.scope, expectedScope, "\(surface.rawValue)")
-            XCTAssertEqual(
-                context.plan.historyPolicy.applySeen,
-                expectedScope.allowsSeenExclusion,
-                "\(surface.rawValue): a surface may not declare an exposure rule of its own"
-            )
-            XCTAssertEqual(context.contextKey.surface, FeedSurfaceCatalog.plan(for: surface).contextSurface)
-            XCTAssertEqual(context.row, FeedSurfaceCatalog.plan(for: surface))
-        }
-    }
-
-    /// The Source surface's plan names a runtime source identity, and ADR-003 D2/D18 forbid deriving
-    /// one from a catalogue id or a URL — so the app cannot state the plan, and says so instead of
-    /// inventing a scope. This is the PR-14 gap the report names, as a test.
-    func testSourceSurfaceRefusesAPlanWithoutAnAllocatedRuntimeIdentity() throws {
-        let adapters = SurfaceContextAdapters(clock: fixedClock)
-        let inputs = self.inputs(for: .source, scopeKey: "https://example.com/feed.xml")
-
-        XCTAssertThrowsError(try adapters.context(.source, inputs: inputs)) { error in
-            XCTAssertEqual(error as? FeedSurfacePlanError, .runtimeIdentityUnavailable(.source))
-        }
-
-        let sourceID = try FeedDomain.SourceID(9)
-        let context = try adapters.context(.source, inputs: inputs, runtimeSourceID: sourceID)
-        XCTAssertEqual(context.plan.historyPolicy.scope, .source(sourceID))
-        XCTAssertFalse(context.plan.historyPolicy.applySeen, "a source keeps its complete history")
-    }
-
-    /// Catalogue browse composes no cards, so it has no plan. It is the source-search surface, and
-    /// the row says it is a local catalogue query: no plan, no history scope, no network.
-    func testCatalogueBrowseHasNoEditorialPlan() {
-        let row = FeedSurfaceCatalog.plan(for: .catalogueBrowse)
-        XCTAssertNil(row.contextSurface)
-        XCTAssertEqual(row.acquisitions, [.localCatalogueQuery])
-        XCTAssertEqual(row.owner, "SQLiteCatalogRepository")
-    }
-
     // MARK: - The Main Feed's context is the runtime's context
 
     func testMainFeedContextKeyIsTheResolvedContextSerialized() {
@@ -116,68 +53,12 @@ final class SurfacePlanMigrationTests: XCTestCase {
         let key = MainFeedPresentation.contextKey(for: loader, contexts: adapters)
 
         XCTAssertEqual(key, adapters.mainFeed(loader: loader).contextKeyText)
-        XCTAssertEqual(adapters.mainFeed(loader: loader).contextKey.surface, .main)
+        XCTAssertEqual(adapters.mainFeed(loader: loader).plan.context.surface, .main)
         XCTAssertTrue(key.contains("preset=everything"), key)
         XCTAssertTrue(key.contains("box=-"), key)
     }
 
-    /// A card seen in Main never removes a card from a surface that preserves navigable history.
-    ///
-    /// Plan §19 #34 / ADR-007 D12, through the surfaces' own resolved plans: the rule is the resolver's
-    /// answer, not a convention this test restates.
-    func testMainExposureDoesNotHideTheOtherSurfacesHistory() throws {
-        let surviving: [FeedSurface] = [
-            .sourceCollection, .bookmarks, .search, .persistentSearch, .lastClicked, .onboarding,
-        ]
-        for surface in surviving {
-            XCTAssertFalse(
-                try FeedSurfaceCatalog.excludes(
-                    surface,
-                    cardSeenIn: .main,
-                    inputs: catalogInputs(for: surface),
-                    clock: fixedClock
-                ),
-                "\(surface.rawValue) must not hide a card because Main showed it"
-            )
-        }
-        XCTAssertTrue(
-            try FeedSurfaceCatalog.excludes(
-                .main,
-                cardSeenIn: .main,
-                inputs: catalogInputs(for: .main),
-                clock: fixedClock
-            ),
-            "the Main Feed is the surface that applies seen"
-        )
-        XCTAssertTrue(
-            try FeedSurfaceCatalog.excludes(
-                .smartFeed,
-                cardSeenIn: .smartFeed(key: "s"),
-                inputs: catalogInputs(for: .smartFeed, scopeKey: "s"),
-                clock: fixedClock
-            ),
-            "a smart feed excludes what it already showed"
-        )
-    }
-
     // MARK: - The search split (item 2)
-
-    /// Source search is a catalogue query; content search is the canonical FTS — the index whose read
-    /// path a launch whose runtime acquires installs (`FeedStore.useCanonicalContentSearch`, from
-    /// `MainFeedRuntime.startSession`) — and the online sweep is a separate explicit demand, declared
-    /// by exactly one row.
-    func testOnlyTheSearchSurfaceDeclaresAnOnlineContentDemand() {
-        let search = FeedSurfaceCatalog.plan(for: .search)
-        XCTAssertEqual(search.acquisitions, [.localContentSearch, .explicitOnlineContentDemand])
-
-        let declared = FeedSurfaceCatalog.matrix.filter {
-            $0.acquisitions.contains(.explicitOnlineContentDemand)
-        }
-        XCTAssertEqual(declared.map(\.surface), [.search])
-        // A saved search matches what has been admitted; it declares no refill of its own, so an
-        // online sweep is never smuggled in through a surface that shares the search vocabulary.
-        XCTAssertEqual(FeedSurfaceCatalog.plan(for: .persistentSearch).acquisitions, [.localContentSearch])
-    }
 
     /// A local content search with the online demand switched off is not an acquisition: the store
     /// states the demand it was given and issues none — and the index it answered from is the legacy
@@ -476,29 +357,6 @@ final class SurfacePlanMigrationTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    private func inputs(for surface: FeedSurface, scopeKey: String? = nil) -> FeedSurfaceContextInputs {
-        let defaults: [FeedSurface: String] = [
-            .main: "preset=everything|box=-",
-            .source: "https://example.com/feed.xml",
-            .sourceCollection: "collection-7",
-            .bookmarks: FeedSurfacePlan.allScopesKey,
-            .search: "all",
-            .smartFeed: "smart-3",
-            .persistentSearch: "saved-1",
-            .lastClicked: "recent",
-            .onboarding: "showcase",
-        ]
-        return FeedSurfaceContextInputs(
-            scopeKey: scopeKey ?? defaults[surface] ?? "scope",
-            planIdentity: "\(surface.rawValue)Plan"
-        )
-    }
-
-    private func catalogInputs(for surface: FeedSurface, scopeKey: String? = nil) -> FeedSurfaceCatalog.Inputs {
-        let inputs = self.inputs(for: surface, scopeKey: scopeKey)
-        return FeedSurfaceCatalog.Inputs(scopeKey: inputs.scopeKey, planIdentity: inputs.planIdentity)
-    }
 
     private func waitUntilSearchSettles(_ store: FeedStore, timeout: TimeInterval = 30) async {
         let deadline = Date().addingTimeInterval(timeout)

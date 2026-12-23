@@ -158,10 +158,7 @@ final class SearchEngine {
     private let userDB: DatabaseQueue?
     private var catalogDB: DatabaseQueue?
 
-    /// The canonical content index, present exactly when the launch's runtime owns acquisition
-    /// (`v2Full`), installed through `FeedStore.useCanonicalContentSearch`. Nil in every other mode:
-    /// the runtime database is then either not populated (`legacy`) or not the search's authority
-    /// (`mirroredShadow`), and the legacy `feed_item_fts` stays the index with content in it.
+    /// The runtime's content index. `nil` when its database could not open; the old store's index answers then.
     var canonicalContentSearch: CanonicalContentSearch?
 
     /// The result bound of the canonical read, matching the legacy read's own bound so switching
@@ -242,14 +239,8 @@ final class SearchEngine {
         )
     }
 
-    /// The local content half of a search: the canonical index when the launch's runtime owns
-    /// acquisition, the legacy `feed_item_fts` otherwise.
-    ///
-    /// The two are an either/or by construction, not a fallback. `canonicalContentSearch` is installed
-    /// by the composition that also closes the legacy producers (plan §14 PR-14 clause two), so the mode
-    /// that reads `origin_search` is exactly the mode that fills it; `legacy` never populates a runtime
-    /// database, and a shadow launch has no authority to search. Falling back on an empty canonical
-    /// index would answer from a database no producer in that mode is refreshing.
+    /// The local half of a search: the runtime's index, or the old store's when the runtime could not open.
+    /// There is no fallback between them: only one of the two is being filled.
     private func localContentItems(
         _ expression: SearchExpression,
         excluding savedIDs: Set<String>

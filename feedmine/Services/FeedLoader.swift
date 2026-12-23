@@ -1224,13 +1224,7 @@ final class FeedLoader {
         store.setActivityState(state)
     }
 
-    /// One bounded background demand, served by the owner that owns acquisition in this process
-    /// (plan §14 PR-15, contract P1.1).
-    ///
-    /// A launch whose runtime owns acquisition serves it through *that* owner: the legacy path below
-    /// would be a second engine asking for the same bytes, and under `v2Full` the gate refuses its
-    /// requests anyway, so routing there would mean a background refresh that does nothing. Nothing here
-    /// constructs a second store or fetcher, which is what closes P9.
+    /// One bounded background demand, served by the engine that runs the feed in this process.
     func runBackgroundRefresh(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport {
         if let owner = RuntimeAcquisitionProvider.owner {
             return await owner.runBackgroundMaintenance(demand)

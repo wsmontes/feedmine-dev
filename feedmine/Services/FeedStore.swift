@@ -2154,16 +2154,8 @@ final class FeedStore {
         // it before touching the bundled catalogue so a retained personal feed
         // can paint from SQLite while OPML/taxonomy startup continues.
         activePreset = Settings.activePreset
-        // Who owns the Main Feed in this process, stated once at launch and read here — never negotiated at
-        // runtime. `compose` closes the gate exactly when the resolved mode owns acquisition, so the gate is
-        // that statement (plan §13, contract I-8): with it closed, the legacy lane does not prepare a Main
-        // Feed page *at all*, because the presentation draws the session's page and a page built here could
-        // not reach a reader. Only the page is skipped; every part of the launch a surface still needs runs
-        // below (contract P1.2).
-        //
-        // What this replaces, measured: before the boundary, a `v2Full` launch built the legacy page anyway —
-        // the cached page was restored and published (`page[restore] items=1`), the cold-start loop started
-        // against 200 sources, made 50 requests the gate refused, and settled `.ready` on a page nobody drew.
+        // With the gate closed the runtime runs the Main Feed, and this store prepares no page for it. The rest
+        // of the launch still runs: the surfaces this store serves need it.
         let legacyOwnsMainFeedPage = !LegacyAcquisitionGate.isClosed
         if legacyOwnsMainFeedPage {
             // Phase 1: what the legacy lane can put on screen before the catalogue is ready — the whole point
@@ -4002,13 +3994,7 @@ final class FeedStore {
 
     // MARK: - Search
 
-    /// Installs the canonical content index the local search reads, or removes it.
-    ///
-    /// Called by the composition of a launch whose runtime owns acquisition (`v2Full`) and by its
-    /// teardown; never in `legacy`, `mirroredShadow` or `v2Presentation`, where nothing admits into a
-    /// runtime database and the legacy `feed_item_fts` over `feedmine.sqlite` remains the index with
-    /// content in it (plan §14 PR-14 clause two). The store does not decide the mode: it is handed the
-    /// read path the composition authorized, so the search cannot disagree with the producer.
+    /// Installs the runtime's content index for the local search, or removes it.
     func useCanonicalContentSearch(_ source: CanonicalContentSearch?) {
         searchEngine.canonicalContentSearch = source
     }
@@ -7280,7 +7266,7 @@ final class FeedStore {
             let grant = claimSourceDemand(
                 responsiveSources.map(\.url),
                 purpose: .onboardingShowcase,
-                freshnessWindowMs: FeedSurfaceCatalog.plan(for: .onboarding).refillFreshnessWindowMs
+                freshnessWindowMs: 900_000
             )
             let grantedURLs = Set(grant.led)
             let grantedSources = responsiveSources.filter {
@@ -7923,6 +7909,9 @@ final class FeedStore {
         await cachedSourceItems(sourceURLs: [source.feedURL], limit: nil)
     }
 
+    /// A source refilled this recently is shown from what is stored when the reader opens it.
+    private static let openedSourceFreshnessMs: Int64 = 300_000
+
     /// Explicit source intent overrides default dormancy for this request only.
     /// It does not subscribe/enable the source. The endpoint's complete current
     /// payload is persisted and merged with any older local history.
@@ -7934,7 +7923,7 @@ final class FeedStore {
         let grant = claimSourceDemand(
             [resolved.url],
             purpose: .sourceDetail,
-            freshnessWindowMs: FeedSurfaceCatalog.plan(for: .source).refillFreshnessWindowMs
+            freshnessWindowMs: Self.openedSourceFreshnessMs
         )
         guard !grant.led.isEmpty else {
             // servedFresh or shared: no request is made here. `FeedFetchStatus` has no notModified case —
@@ -8050,7 +8039,7 @@ final class FeedStore {
         let grant = claimSourceDemand(
             sources.map(\.url),
             purpose: .collectionDetail,
-            freshnessWindowMs: FeedSurfaceCatalog.plan(for: .sourceCollection).refillFreshnessWindowMs
+            freshnessWindowMs: Self.openedSourceFreshnessMs
         )
         let grantedURLs = Set(grant.led)
         let grantedSources = sources.filter {

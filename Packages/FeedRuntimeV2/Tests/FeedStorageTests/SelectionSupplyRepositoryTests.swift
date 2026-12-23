@@ -458,11 +458,7 @@ final class SelectionSupplyRepositoryTests: RuntimeV2TestCase {
         // The invariant is the scan above: no file in the selection path may name connector
         // evidence, a blob, or a protocol parser. This guard only exists so the scan cannot pass by
         // covering nothing, and the per-directory `files.isEmpty` assertions already do that job.
-        // An exact count would re-break on every legitimate addition — PR-14 added the per-surface
-        // planning pair (`FeedDomain/Plans/FeedSurfacePlans.swift`,
-        // `FeedRuntime/Selection/FeedSurfacePlanning.swift`), which are members of these paths by
-        // design and which passed the token scan. So assert the floor, and assert by name that the
-        // files the selection path is built from are still the ones being scanned.
+        // So assert the floor, and by name that the files the path is built from are still scanned.
         XCTAssertGreaterThanOrEqual(scanned, 7, "the three selection paths must all contribute sources")
         let required = [
             "Sources/FeedDomain/Plans/SelectionDraft.swift",

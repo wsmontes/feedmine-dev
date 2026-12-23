@@ -20,10 +20,7 @@ enum LegacySourceMapper {
 
     /// Connector namespace for feeds acquired over HTTP as RSS/Atom.
     ///
-    /// It is the connector's own namespace, taken from the connector rather than spelled here: the
-    /// objects, the bindings and the checkpoints of a syndication source all live in one namespace, and
-    /// a second spelling would make the shadow lane's objects and the production lane's objects two
-    /// identities for one source (ADR-003 D8).
+    /// It is the connector's own: a second spelling would make one source two identities (ADR-003 D8).
     static let syndicationNamespace = SyndicationNamespace.connector
 
     /// Canonicalization version recorded in the catalogue metadata for `SourceKey`.

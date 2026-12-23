@@ -7,9 +7,7 @@ import FeedStorage
 ///
 /// This is the read half of the index Admission writes: `origin_search` over `runtime-v2.sqlite`,
 /// queried through `CanonicalSearchRepository` and mapped onto the value the search list already
-/// renders. It exists only when the launch's runtime owns acquisition — `RuntimeCompositionRoot`
-/// composes the acquiring runtime for `v2Full` and for nothing else — so its presence *is* the answer
-/// to "which index does this launch's search read".
+/// renders. It is installed once the runtime's database is open.
 ///
 /// What the canonical schema does not carry, and where the value comes from instead:
 ///

@@ -2,6 +2,8 @@
 
 Deliverable of PR-00 in [`docs/superpowers/plans/2026-09-17-feedmine-runtime-v2-revised.md`](../superpowers/plans/2026-09-17-feedmine-runtime-v2-revised.md).
 
+> **History, not the present (2026-12-23).** The four launch modes, the shadow lane and the surface matrix below were removed: one engine runs the feed (`MainFeedRuntime`), and the old store serves the source page, collections, Smart Bookmarks and Last clicked. It also runs the feed for a launch in which the runtime's database cannot open.
+
 **Status: proposed material, measured at `b5c2f59c`.** The mode table is the plan's §13 proposal; the inventories below are facts about the base commit, each with `path:line` evidence. Cross-references to ADRs point at proposals, not approved decisions.
 
 ## 1. Runtime modes (proposal)

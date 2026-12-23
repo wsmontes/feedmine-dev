@@ -278,13 +278,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// acquiring runtime; and the acquiring mode on a selection its plan was not built for (a bookmark
     /// box, a Smart Feed, a collection — those keep their own legacy page, which the store still holds).
     ///
-    /// Before the screen attaches, `pageSource` is `.none` and the launch's own facts answer instead. A
-    /// runtime that owns acquisition claims the selection its plan is built for as the first thing
-    /// `attach` does, and that plan comes from the loader's selectors as the reader has them — so the
-    /// first frame is already that surface's, stating that nothing has been published. Answering `nil`
-    /// there was the one place this screen still painted the legacy startup runway on the session's
-    /// surface: 7.3 ms of every `v2Full` launch, measured by the loading-surface slice
-    /// (`loading-progress-report.md` §4, §7).
+    /// Before the screen attaches, `pageSource` is `.none`: the launch claims its selection first, so the
+    /// first frame is already that selection's, stating that nothing has been published.
     var sessionSurface: MainFeedSessionSurface? {
         switch presentation.pageSource {
         case .legacyPage:
@@ -426,9 +421,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         // What the reader asked for is observed beside which sources exist: an editorial change is a new
         // plan for this same session, not a catalogue restart (contract P0.4).
         armEditorialObservation()
-        // This launch owns acquisition, so it is the owner a background demand is served by (contract
-        // I-9, P1.1): the scheduler asks the provider, and under `v2Full` the legacy path it would
-        // otherwise take is refused by the gate.
+        // A background demand is served by this same engine.
         RuntimeAcquisitionProvider.adopt(self)
 
         // The session's plan is built from the loader's own selectors, so the selection it owns is known
@@ -733,7 +726,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 guard !Task.isCancelled else { return }
                 guard !isEmpty else {
                     self.sessionState = .noCatalogue
-                    Log.feed.error("runtime-v2 v2Full: no catalogue sources to acquire from; the session is not started")
+                    Log.feed.error("runtime-v2: no catalogue sources to acquire from; the session is not started")
                     return
                 }
             }
@@ -782,12 +775,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// The app's durable user-state port for a runtime card: the two databases a bookmark has to be
     /// readable in, and the runtime that projects it.
     ///
-    /// It is built here rather than at launch because both halves need the loader's own store — the
-    /// legacy `BookmarkStore` owns `user.sqlite` and the content database, and neither exists before the
-    /// loader does. The plan requires that a bookmark taken on a runtime card stay readable through the
-    /// app's own bookmark surface *and* be hydratable by the legacy reader after a rollback (ADR-004 D6,
-    /// D12; `rollout.md` §6), so both databases are handed to the port instead of the runtime inventing
-    /// an identity of its own.
+    /// It is built here because both halves need the loader's own store: a bookmark taken on a runtime card
+    /// must be readable in the reader's bookmark boxes, which live there (ADR-004 D6, D12).
     @MainActor
     private static func durableUserActions(
         full: V2FullRuntime,

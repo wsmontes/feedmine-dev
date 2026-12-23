@@ -6,7 +6,7 @@ import FeedStorage
 ///
 /// The runtime can read canonical supply, but it cannot invent *which* plan a screen is showing: the
 /// plan's source selection, its filters and its editorial revision come from the app's own selectors
-/// (`FeedSurfaceCatalog.Inputs`), and the projections the revision is computed from come from the
+/// (`MainFeedPlan.Inputs`), and the projections the revision is computed from come from the
 /// catalogue and the reader's user state. The composition root therefore states them once per context,
 /// and the composer only checks that what it was handed agrees with the context it was asked for.
 public struct FeedCompositionPlan: Sendable {
@@ -62,8 +62,7 @@ public struct FeedEligibilitySource: Sendable {
 /// What a composition does before it selects: it acquires (plan §14, ADR-005 D6/D8).
 ///
 /// Acquisition is a step of composition and not a side effect beside it. A launch that composes without
-/// acquiring selects against an empty supply and publishes nothing, which is exactly the failure
-/// `v2Full` would ship if the two were separate.
+/// acquiring selects against an empty supply and publishes nothing.
 public protocol FeedCompositionAcquiring: Sendable {
     /// Runs one bounded episode for the plan's context and returns what it did, or `nil` when this
     /// composition needs no acquisition (a plan whose supply is already local and fresh).
