@@ -4559,4 +4559,65 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(store.unifiedSearchResults.sources.count, 0)
     }
 
+    /// Settings counts, clears and exports what is in every box, not in the first one alone.
+    func testClearingBookmarksEmptiesEveryBox() async throws {
+        let store = try FeedStore(inMemory: true)
+        let loader = FeedLoader(store: store)
+        let posts = ["a", "b"].map { id in
+            FeedItem(id: id, sourceTitle: "S", sourceURL: "https://coffee.com/feed", category: "Coffee",
+                     title: id, excerpt: "E", url: "https://coffee.com/\(id)", imageURL: nil,
+                     publishedAt: Date(), audioURL: nil, duration: nil, region: "global")
+        }
+        _ = await store.persistFetchedItems(posts)
+        let later = try await loader.createBookmarkList(name: "Later")
+        try await store.toggleBookmark(itemID: "a", listID: later)
+        await loader.refreshBookmarkState()
+        XCTAssertEqual(loader.bookmarkedIDs, ["a"], "saved in a box that is not the first")
+
+        await loader.clearAllBookmarks()
+        XCTAssertEqual(loader.bookmarkedIDs, [])
+        let left = try await store.bookmarkedItems(listID: later)
+        XCTAssertEqual(left.map(\.id), [])
+    }
+
+    /// The reading numbers are the history's, whichever engine recorded it.
+    func testReadingStatsComeFromTheHistory() async throws {
+        let store = try FeedStore(inMemory: true)
+        let posts = [("a", "Coffee"), ("b", "Tea"), ("c", "Tea"), ("d", "Coffee"), ("e", "Coffee")].map { id, category in
+            FeedItem(id: id, sourceTitle: "S", sourceURL: "https://coffee.com/feed", category: category,
+                     title: id, excerpt: "E", url: "https://coffee.com/\(id)", imageURL: nil,
+                     publishedAt: Date(), audioURL: nil, duration: nil, region: "global")
+        }
+        _ = await store.persistFetchedItems(posts)
+        try await store.db.write { try $0.execute(sql: "UPDATE feed_item SET is_read = 1 WHERE id IN ('a', 'b', 'c')") }
+        let stats = await store.readingStats()
+        XCTAssertEqual(stats, FeedStore.ReadingStats(read: 3, topCategory: "Tea"))
+        await store.clearReadHistory()
+        let cleared = await store.readingStats()
+        XCTAssertEqual(cleared, FeedStore.ReadingStats(read: 0, topCategory: nil))
+    }
+
+    /// "Reset after 4 hours away" counts from when the reader left, also when the app was never closed.
+    func testFiltersExpireAfterTimeAway() async throws {
+        let store = try FeedStore(inMemory: true)
+        let loader = FeedLoader(store: store)
+        let expires = Settings.filterAutoExpire
+        defer { Settings.filterAutoExpire = expires; Settings.filterSetAt = 0; store.clearAllFilters() }
+        let left = Date()
+        store.setFilter(region: nil, nodeIDs: [], type: .video, mood: .all, languages: [])
+
+        Settings.filterAutoExpire = false
+        loader.readerLeft(at: left)
+        loader.readerCameBack(at: left.addingTimeInterval(5 * 3600))
+        XCTAssertEqual(store.activeContentType, .video, "the reader did not ask for it")
+
+        Settings.filterAutoExpire = true
+        loader.readerLeft(at: left)
+        loader.readerCameBack(at: left.addingTimeInterval(3 * 3600))
+        XCTAssertEqual(store.activeContentType, .video, "three hours are not four")
+        loader.readerLeft(at: left)
+        loader.readerCameBack(at: left.addingTimeInterval(5 * 3600))
+        XCTAssertEqual(store.activeContentType, .all)
+    }
+
 }

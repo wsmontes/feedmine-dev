@@ -206,18 +206,14 @@ final class BookmarkStore {
         }
     }
 
-    func clearAllBookmarks() {
-        Task {
-            do {
-                try await userDB.write { db in
-                    try db.execute(sql: "DELETE FROM bookmark_item")
-                }
-                try await contentDB.write { db in
-                    try db.execute(sql: "DELETE FROM bookmark_item")
-                }
-            } catch {
-                Log.db.error("Failed to clear all bookmarks: \(error.localizedDescription)")
+    func clearAllBookmarks() async {
+        do {
+            try await userDB.write { db in
+                try db.execute(sql: "DELETE FROM bookmark_item")
             }
+            try await synchronizeRetentionPins()
+        } catch {
+            Log.db.error("Failed to clear all bookmarks: \(error.localizedDescription)")
         }
     }
 

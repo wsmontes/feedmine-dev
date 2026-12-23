@@ -188,6 +188,79 @@ final class FunctionalJourneyTests: XCTestCase {
         tap(app.buttons["Copy to Clipboard"], "Copy to Clipboard")
     }
 
+    func testABoxIsMadeRenamedAndDeleted() {
+        launch()
+        tap(app.buttons["bookmark-boxes-button"], "Bookmarks")
+        tap(app.buttons["New Box"], "New Box")
+        type("Journey", into: app.alerts.textFields.firstMatch)
+        tap(app.alerts.buttons["Create"], "Create")
+        let made = app.buttons.matching(NSPredicate(format: "identifier == 'bookmarkBox.row' AND label CONTAINS 'Journey'")).firstMatch
+        XCTAssertTrue(made.waitForExistence(timeout: 10), "The new box must be listed")
+        made.swipeLeft()
+        tap(app.buttons["Rename"], "Rename")
+        type(" two", into: app.alerts.textFields.firstMatch)
+        tap(app.alerts.buttons["Rename"], "Rename")
+        let renamed = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Journey two'")).firstMatch
+        XCTAssertTrue(renamed.waitForExistence(timeout: 10), "and carry its new name")
+        renamed.swipeLeft()
+        tap(app.buttons["Delete"], "Delete")
+        XCTAssertTrue(renamed.waitForNonExistence(timeout: 10), "and go when it is deleted")
+        app.buttons["bookmarkBox.row"].firstMatch.swipeLeft()
+        XCTAssertFalse(app.buttons["Delete"].waitForExistence(timeout: 2), "The first box cannot be deleted")
+    }
+
+    func testClearingTheReadersDataInSettings() throws {
+        launch()
+        let card = try findCard()
+        card.buttons["card.bookmark"].tap()
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.72)).tap()
+        tap(app.navigationBars.buttons["Close"], "Close", timeout: 20)
+        more("Settings")
+        let clear = app.buttons["Clear All Bookmarks"]
+        for _ in 0..<6 where !clear.isHittable { app.swipeUp() }
+        XCTAssertFalse(app.staticTexts["0 articles read"].exists, "An opened article was read")
+        XCTAssertFalse(app.staticTexts["0 bookmarks"].exists, "A saved card is a bookmark")
+        tap(app.buttons["Clear Read History"], "Clear Read History")
+        tap(app.buttons["Clear All"].firstMatch, "Clear All")
+        XCTAssertTrue(app.staticTexts["0 articles read"].waitForExistence(timeout: 10))
+        tap(clear, "Clear All Bookmarks")
+        tap(app.buttons["Clear All"].firstMatch, "Clear All")
+        XCTAssertTrue(app.staticTexts["0 bookmarks"].waitForExistence(timeout: 10))
+        tap(app.navigationBars.buttons["Done"], "Done")
+
+        choosePreset("Last clicked")
+        XCTAssertTrue(app.staticTexts["Nothing opened yet"].waitForExistence(timeout: 20), "An empty page says why")
+        XCTAssertTrue(app.staticTexts["The posts you open are kept here."].exists, "and what fills it")
+        choosePreset("Everything")
+        XCTAssertTrue(waitUntil(30) { self.cards.count > 1 }, "The feed must come back")
+    }
+
+    func testAnAddedSourceCanBeRemoved() throws {
+        launch()
+        app.open(try XCTUnwrap(URL(string: "feedmine://import?url=https://www.githubstatus.com/history.rss")))
+        let said = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'imported' OR label CONTAINS 'already'"))
+        XCTAssertTrue(said.firstMatch.waitForExistence(timeout: 30))
+        more("Sources")
+        let row = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'githubstatus'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "The reader's own sources come first")
+        row.swipeLeft()
+        tap(app.buttons["Remove"], "Remove")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 20), "The source must go")
+        XCTAssertTrue(app.buttons["Import OPML File"].exists, "Importing needs no scrolling")
+    }
+
+    /// What was loaded stays readable without a network.
+    func testTheFeedOpensOffline() {
+        launch()
+        XCTAssertTrue(waitUntil(30) { self.cards.count > 2 })
+        app.terminate()
+        app.launchArguments += ["-network-profile", "offline"]
+        app.launch()
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 30), "The saved feed must open without a network")
+        app.swipeUp()
+        XCTAssertGreaterThan(cards.count, 0)
+    }
+
     // MARK: - What a reader does
 
     private func launch() {

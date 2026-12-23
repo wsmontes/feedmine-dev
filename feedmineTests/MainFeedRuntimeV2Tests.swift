@@ -930,7 +930,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         try UserStateProjectionStore(database: database).apply(
             kind: .read, subjectID: "a", wanted: true, operationID: "op", at: Date()
         )
-        loader.clearReadHistory()
+        await loader.clearReadHistory()
         let deadline = Date().addingTimeInterval(2)
         while try UserStateProjectionStore(database: database).projection(kind: .read, subjectID: "a") != nil,
               Date() < deadline {

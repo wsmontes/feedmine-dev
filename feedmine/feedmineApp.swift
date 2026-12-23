@@ -346,28 +346,8 @@ struct FeedmineApp: App {
         } else if url.isFileURL {
             if url.pathExtension.lowercased() == "opml" || url.pathExtension.lowercased() == "xml" {
                 Task {
-                    guard url.startAccessingSecurityScopedResource() else {
-                        NotificationCenter.default.post(name: .feedImportCompleted, object: nil,
-                            userInfo: ["message": String(localized: "Could not import feed")])
-                        return
-                    }
-                    defer { url.stopAccessingSecurityScopedResource() }
-                    let fileStore = ImportFileStore()
-                    guard let data = try? await fileStore.read(url: url) else {
-                        NotificationCenter.default.post(name: .feedImportCompleted, object: nil,
-                            userInfo: ["message": String(localized: "Could not import feed")])
-                        return
-                    }
-                    let fileName = url.deletingPathExtension().lastPathComponent
-                    let result = await loader.importOPML(data: data, fileName: fileName)
                     NotificationCenter.default.post(
-                        name: .feedImportCompleted,
-                        object: nil,
-                        userInfo: ["message": result.importedCount > 0
-                            ? String(localized: "\(result.importedCount) imported")
-                            : result.duplicateCount > 0
-                                ? String(localized: "\(result.duplicateCount) already in Sources")
-                                : String(localized: "Could not import feed")]
+                        name: .feedImportCompleted, object: nil, userInfo: ["message": await loader.importFile(url)]
                     )
                 }
             }

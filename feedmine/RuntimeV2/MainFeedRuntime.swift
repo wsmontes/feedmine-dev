@@ -745,7 +745,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         loader.useCanonicalContentSearch(
             CanonicalContentSearch(database: full.database, registry: loader.sourceRegistry)
         )
-        presentation.isSaved = { [weak loader] in loader?.savedIDs.contains($0) ?? false }
+        presentation.isSaved = { [weak loader] in loader?.bookmarkedIDs.contains($0) ?? false }
         boxes.preferred = { [weak loader] in loader?.preferredBookmarkListID }
         presentation.catalogued = { [weak loader] in loader?.source(forURL: $0) }
         presentation.turnedOff = { [weak self, weak loader] url in
@@ -753,7 +753,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                   letIn.facts[OPMLParser.normalizeURL(url)] == nil
             else { return false }
             // A source the catalogue has not named yet was not turned off by anyone.
-            return letIn.isCollection
+            return letIn.isCollection || loader.removedSourceURLs.contains(OPMLParser.normalizeURL(url))
                 || (loader.source(forURL: url) != nil && !loader.sourceRegistry.isSourceEnabled(url))
         }
         loader.clearRuntimeHistory = { Task { await full.clearHistory() } }

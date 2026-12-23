@@ -430,24 +430,6 @@ struct OPMLParser {
         return .text
     }
 
-    /// Lowercase scheme and host only. Trim whitespace. Remove trailing slash. Preserve path/query case.
-    /// Parse a single OPML file from any URL (for import)
-    static func parseImportedFile(url: URL) throws -> [FeedSource] {
-        let data = try Data(contentsOf: url)
-        let fileLanguage = extractLanguage(from: data)
-        let parser = XMLParser(data: data)
-        let fileName = url.deletingPathExtension().lastPathComponent
-        let delegate = OPMLDelegate(fallbackCategory: fileName.capitalized, fileLanguage: fileLanguage)
-        parser.delegate = delegate
-        // P2-13: Require successful parse — partial sources from malformed
-        // OPML are discarded.
-        guard parser.parse(), parser.parserError == nil else {
-            throw parser.parserError ?? NSError(domain: "OPMLParser", code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "Failed to parse OPML file"])
-        }
-        return delegate.sources
-    }
-
     /// Export current sources as an OPML string
     static func exportOPML(sources: [FeedSource]) -> String {
         let grouped = Dictionary(grouping: sources, by: \.category)

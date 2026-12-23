@@ -63,9 +63,12 @@ struct BookmarkBoxesView: View {
                             renameName = box.name
                         }
                         .tint(.blue)
-                        Button(role: .destructive) {
-                            Task { await delete(box) }
-                        } label: { Label("Delete", systemImage: "trash") }
+                        // The first box stays: it is where a post goes when no other is chosen.
+                        if !box.isDefault {
+                            Button(role: .destructive) {
+                                Task { await delete(box) }
+                            } label: { Label("Delete", systemImage: "trash") }
+                        }
                     }
                 }
                 .onMove { from, to in

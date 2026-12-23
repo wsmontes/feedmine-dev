@@ -2,9 +2,9 @@ import SwiftUI
 
 struct SettingsSheetView: View {
     @Environment(FeedLoader.self) private var loader
+    @Environment(\.dismiss) private var dismiss
     @Environment(LocaleManager.self) private var localeManager
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = true
-    @AppStorage("prefetchImages") private var prefetchImages = true
     @AppStorage("nightMode") private var nightMode = false
     @AppStorage("filterAutoExpire") private var filterAutoExpire = false
     @AppStorage("fontSize") private var fontSize = FontSize.medium.rawValue
@@ -20,11 +20,7 @@ struct SettingsSheetView: View {
     @State private var showFontStylePicker = false
     @State private var showRestartAlert = false
 
-    private var topCategory: String? {
-        let readItems = loader.items.filter { loader.isRead($0.id) }
-        let grouped = Dictionary(grouping: readItems, by: \.category)
-        return grouped.max(by: { $0.value.count < $1.value.count })?.key
-    }
+    @State private var stats = FeedStore.ReadingStats()
 
     enum FontSize: String, CaseIterable { case small, medium, large }
 
@@ -120,12 +116,6 @@ struct SettingsSheetView: View {
                     }
                 }
 
-                // MARK: - Performance
-                Section("Performance") {
-                    Toggle("Preload Images", systemImage: "photo.stack.fill", isOn: $prefetchImages)
-                        .tint(.blue)
-                }
-
                 Section {
                     Toggle("Night Mode", systemImage: "moon.stars.fill", isOn: $nightMode)
                         .tint(.orange)
@@ -157,7 +147,7 @@ struct SettingsSheetView: View {
                 Section("Reading Data") {
                     HStack {
                         VStack(alignment: .leading) {
-                            Text("\(loader.readItemIDs.count) articles read").font(.subheadline)
+                            Text("\(stats.read) articles read").font(.subheadline)
                             Text("\(loader.bookmarkedIDs.count) bookmarks")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -171,7 +161,7 @@ struct SettingsSheetView: View {
                     }
                     .confirmationDialog("Clear all read history?", isPresented: $showClearReadConfirmation) {
                         Button("Clear All", role: .destructive) {
-                            loader.clearReadHistory()
+                            clearHistory()
                         }
                     }
 
@@ -183,7 +173,7 @@ struct SettingsSheetView: View {
                     .disabled(loader.bookmarkedIDs.isEmpty)
                     .confirmationDialog("Remove all bookmarks?", isPresented: $showClearBookmarksConfirmation) {
                         Button("Clear All", role: .destructive) {
-                            loader.clearAllBookmarks()
+                            Task { await loader.clearAllBookmarks() }
                         }
                     }
                 }
@@ -200,12 +190,11 @@ struct SettingsSheetView: View {
                         isPresented: $showResetConfirmation
                     ) {
                         Button("Reset Everything", role: .destructive) {
-                            loader.clearReadHistory()
-                            loader.clearAllBookmarks()
+                            clearHistory()
+                            Task { await loader.clearAllBookmarks() }
                             loader.resetAllSourceToggles()
                             UserDefaults.standard.removeObject(forKey: "hasSeenOnboarding")
-                            Settings.filterRegion = nil
-                            Settings.activePreset = .everything
+                            loader.clearAllFilters()
                         }
                     }
 
@@ -221,9 +210,9 @@ struct SettingsSheetView: View {
                 // MARK: - Share Stats
                 Section {
                     Button {
-                        let topCat = topCategory ?? "None"
+                        let topCat = stats.topCategory ?? "None"
                         if let image = renderStatsCard(
-                            readCount: loader.readItemIDs.count,
+                            readCount: stats.read,
                             bookmarkCount: loader.bookmarkedIDs.count,
                             streakCount: Settings.sessionStreak,
                             topCategory: topCat,
@@ -275,7 +264,11 @@ struct SettingsSheetView: View {
                 }
             }
             .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
             .navigationBarTitleDisplayMode(.inline)
+            .task { stats = await loader.readingStats() }
             .sheet(isPresented: $showPalettePicker) {
                 palettePickerSheet
             }
@@ -291,6 +284,13 @@ struct SettingsSheetView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
+    }
+
+    private func clearHistory() {
+        Task {
+            await loader.clearReadHistory()
+            stats = await loader.readingStats()
+        }
     }
 
     // MARK: - Palette Picker Sheet

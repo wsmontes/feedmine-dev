@@ -1525,6 +1525,7 @@ struct FeedScreen: View {
         switch phase {
         case .active:
             loader.setActivityState(.active)
+            loader.readerCameBack()
             runtime.sceneChanged(isActive: true)
             engine.refresh()
             // Do NOT restore scroll on foreground: SwiftUI already preserves
@@ -1534,6 +1535,7 @@ struct FeedScreen: View {
             loader.setActivityState(.inactive)
         case .background:
             loader.setActivityState(.background)
+            loader.readerLeft()
             runtime.sceneChanged(isActive: false)
             SmartFeedBackgroundScheduler.shared.schedule()
             AudioPlayerManager.shared.savePosition()

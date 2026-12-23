@@ -288,18 +288,6 @@ final class FeedStore {
         isSourceEligible(sourceURL: item.sourceURL, taxonomySelectionActive: !cachedTaxonomyFeedURLs.isEmpty)
     }
 
-    /// Prefetch images for items if enabled (default: true).
-    private func prefetchImagesIfEnabled(for items: [FeedItem]) {
-        // When the prepared pipeline is active, CardPreparationCoordinator and
-        // MediaAssetStore handle all image resolution via single-flight
-        // deduplication. Avoid duplicate downloads that compete for network.
-        guard !usePreparedPipeline else { return }
-        guard Settings.prefetchImages else { return }
-        let urls = items.compactMap { $0.bestImageURL ?? $0.imageURL }
-        guard !urls.isEmpty else { return }
-        Task { await prefetcher.prefetch(urls: urls, priorityURLs: urls) }
-    }
-
     /// Resolve article-page artwork in parallel background tasks so images
     /// are cached before cards render. Does NOT block the feed pipeline —
     /// items enter the reservoir immediately. Sentinel writes on failure
@@ -347,21 +335,6 @@ final class FeedStore {
                 await self?.imageResolutionQueue.enqueue(itemID: item.id)
             }
         }
-    }
-
-    /// Prefetch the next batch of upcoming items so images are cached before
-    /// the user scrolls to them.  Visible items are intentionally *not*
-    /// included — by the time they are visible the cells have already started
-    /// their own loads; the shared ``ImageDownloadTracker`` deduplicates them.
-    private func prefetchUpcoming() {
-        // When the prepared pipeline is active, CardPreparationCoordinator
-        // and MediaAssetStore handle all image resolution. Skip legacy
-        // prefetch to avoid duplicate network and disk work.
-        guard !usePreparedPipeline else { return }
-        guard Settings.prefetchImages else { return }
-        let upcoming = reservoir.upcomingItems(100).compactMap { $0.bestImageURL ?? $0.imageURL }
-        guard !upcoming.isEmpty else { return }
-        Task { await prefetcher.prefetch(urls: upcoming, priorityURLs: []) }
     }
 
     /// Normalize a set of language codes to ISO 639-1 base codes.
@@ -2044,7 +2017,6 @@ final class FeedStore {
 
         // Prefetch BEFORE enqueuing — downloads start while reservoir
         // processes interleaving/filtering, so images are cached by render time.
-        self.prefetchImagesIfEnabled(for: actualNew)
         self.collectWhatsNewCandidates(actualNew)
         self.throttledReservoirAppend(actualNew)
         await self.flushPendingReservoir()
@@ -2475,7 +2447,6 @@ final class FeedStore {
             display.setFeedDisplayPhase(.ready(contextID: presentationEpoch))
             // Warm-up image resolution/prefetch (no-ops when prepared pipeline is active).
             resolveArticleImagesInBackground(visibleItems)
-            prefetchUpcoming()
         }
 
         // Collection presets own an explicit source set, including personal
@@ -3702,6 +3673,12 @@ final class FeedStore {
         cachedTaxonomyFeedURLs = TaxonomyStore.shared.feedURLs(inSubtreesOf: activeNodeIDs)
     }
 
+    /// Whether the reader has been away, or left the filters alone, for longer than they last.
+    func filtersExpired(at now: Date) -> Bool {
+        Settings.filterAutoExpire && Settings.filterSetAt > 0
+            && now.timeIntervalSince1970 - Settings.filterSetAt > Self.filterExpirySeconds
+    }
+
     func restoreFilters() {
         let hasActiveFilters = Settings.filterRegion != nil
             || !Settings.filterTaxonomyNodes.isEmpty
@@ -3709,17 +3686,14 @@ final class FeedStore {
             || !Settings.filterLanguages.isEmpty
             || (FeedLoader.MoodFilter(rawValue: Settings.filterMood) ?? .all) != .all
 
-        if hasActiveFilters && Settings.filterAutoExpire {
-            let elapsed = Date().timeIntervalSince1970 - Settings.filterSetAt
-            if Settings.filterSetAt > 0 && elapsed > Self.filterExpirySeconds {
-                Settings.filterRegion = nil
-                Settings.filterTaxonomyNodes = []
-                Settings.filterContentType = "All"
-                Settings.filterMood = "all"
-                Settings.filterLanguages = []
-                Settings.filterSetAt = 0
-                return
-            }
+        if hasActiveFilters, filtersExpired(at: Date()) {
+            Settings.filterRegion = nil
+            Settings.filterTaxonomyNodes = []
+            Settings.filterContentType = "All"
+            Settings.filterMood = "all"
+            Settings.filterLanguages = []
+            Settings.filterSetAt = 0
+            return
         }
 
         activeRegion = Settings.filterRegion
@@ -4750,7 +4724,21 @@ final class FeedStore {
         }
     }
 
-    func clearReadHistory() {
+    struct ReadingStats: Equatable { var read = 0; var topCategory: String? }
+
+    func readingStats() async -> ReadingStats {
+        (try? await db.read { db in
+            ReadingStats(
+                read: try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM feed_item WHERE is_read = 1") ?? 0,
+                topCategory: try String.fetchOne(db, sql: """
+                    SELECT category FROM feed_item WHERE is_read = 1
+                    GROUP BY category ORDER BY COUNT(*) DESC, category LIMIT 1
+                    """)
+            )
+        }) ?? ReadingStats()
+    }
+
+    func clearReadHistory() async {
         readItemIDs.removeAll()
         clickedItemIDs.removeAll()
         clickedSourceURLs.removeAll()
@@ -4759,18 +4747,18 @@ final class FeedStore {
             reservoir.clear()
             setVisibleItems([], settlesPhase: false)
         }
-        Task {
+        do {
             try await db.write { db in
                 try db.execute(sql: "UPDATE feed_item SET is_read = 0, opened_at = NULL, clicked_at = NULL")
             }
+        } catch {
+            Log.db.error("Failed to clear the read history: \(error.localizedDescription)")
         }
     }
 
-    func clearAllBookmarks() {
-        bookmarkStore.clearAllBookmarks()
-        bookmarkedItemIDs.removeAll()
-        // Clearing the store left every visible card showing "saved" until the next reload.
-        restampBookmarkProjection()
+    func clearAllBookmarks() async {
+        await bookmarkStore.clearAllBookmarks()
+        await reloadBookmarks()
     }
 
     // MARK: - Source health
@@ -5289,7 +5277,6 @@ final class FeedStore {
             persistFetchedItems: { [self] in await persistFetchedItems($0) },
             throttledReservoirAppend: { [self] in throttledReservoirAppend($0) },
             collectCandidates: { [self] in collectWhatsNewCandidates($0) },
-            prefetchImages: { [self] in prefetchImagesIfEnabled(for: $0) },
             recordFetch: { [self] in scheduler.recordFetch(sourceURL: $0, outcome: $1) }
         )
     }
@@ -5822,7 +5809,6 @@ final class FeedStore {
 
         // Warm-up image resolution/prefetch (no-ops when prepared pipeline is active).
         resolveArticleImagesInBackground(actualNew)
-        prefetchImagesIfEnabled(for: actualNew)
 
         // Append to the reservoir via the batched off-main interleave path.
         throttledReservoirAppend(actualNew)
@@ -5967,7 +5953,6 @@ final class FeedStore {
         // Bypass throttling: the user is waiting for taxonomy-filtered items.
         // Flush synchronously so items are committed to the reservoir BEFORE
         // the .refresh pipeline runs — the refresh must see the new items.
-        prefetchImagesIfEnabled(for: actualNew)
         pendingReservoirItems.append(contentsOf: actualNew)
         reservoirFlushTask?.cancel()
         await flushPendingReservoir()
@@ -6203,7 +6188,6 @@ final class FeedStore {
             if !visibleNew.isEmpty {
                 throttledReservoirAppend(visibleNew)
                 collectWhatsNewCandidates(visibleNew)
-                prefetchImagesIfEnabled(for: visibleNew)
             }
         }
         if !actualNew.isEmpty {
@@ -6361,7 +6345,6 @@ final class FeedStore {
             saveSourceHealthBatch(healthEntries)
             let actualNew = await persistFetchedItems(result.items)
             admittedOutcomes = result.sourceOutcomes
-            prefetchImagesIfEnabled(for: actualNew)
             throttledReservoirAppend(actualNew)
             if reservoir.reservoirCount < Reservoir.progressiveFillTarget {
                 await flushPendingReservoir()
@@ -6724,7 +6707,6 @@ final class FeedStore {
         guard !visibleNew.isEmpty else { return actualNew.count }
         throttledReservoirAppend(visibleNew)
         collectWhatsNewCandidates(visibleNew)
-        prefetchImagesIfEnabled(for: visibleNew)
         await capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL))))
         return actualNew.count
     }
@@ -6813,7 +6795,6 @@ final class FeedStore {
                 if !visibleNew.isEmpty {
                     self.throttledReservoirAppend(visibleNew)
                     self.collectWhatsNewCandidates(visibleNew)
-                    self.prefetchImagesIfEnabled(for: visibleNew)
                     // Cap per source to prevent domination
                     await self.capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL))))
                 }
@@ -7386,7 +7367,6 @@ final class FeedStore {
         let actualNew = await persistFetchedItems(result.items, regionOverride: region)
         guard !actualNew.isEmpty else { return [] }
         await matchPersistentSearches(actualNew)
-        prefetchImagesIfEnabled(for: actualNew)
         // What actually gates publication: an item counts only once it is *persisted*, not once it is
         // fetched. `persistFetchedItems` is all-or-nothing, so counting the fetcher's items would let
         // the surface promise a ready screen while storage was still pending — the `/100` mistake in
@@ -7567,7 +7547,6 @@ final class FeedStore {
                     let visibleNew = await presentationItems(from: actualNew)
                     if !visibleNew.isEmpty {
                         throttledReservoirAppend(visibleNew)
-                        prefetchImagesIfEnabled(for: visibleNew)
                     }
                 }
             }

@@ -165,7 +165,7 @@ actor URLResolver {
             var pending = 0
             while started < cap, let candidate = iterator.next() {
                 group.addTask {
-                    await self.probeFeedURL(candidate) ? .match(candidate) : .miss
+                    await self.answersWithAFeed(candidate) ? .match(candidate) : .miss
                 }
                 started += 1
                 pending += 1
@@ -183,7 +183,7 @@ actor URLResolver {
                     pending -= 1
                     if let candidate = iterator.next() {
                         group.addTask {
-                            await self.probeFeedURL(candidate) ? .match(candidate) : .miss
+                            await self.answersWithAFeed(candidate) ? .match(candidate) : .miss
                         }
                         pending += 1
                     } else if pending == 0 {
@@ -477,7 +477,7 @@ actor URLResolver {
     // MARK: - Probe Helper
 
     /// Quick check if a URL returns a valid feed (HTTP 200 + XML/JSON feed content).
-    private func probeFeedURL(_ urlString: String) async -> Bool {
+    func answersWithAFeed(_ urlString: String) async -> Bool {
         guard let url = URL(string: urlString) else { return false }
         return await firstPart(of: url)?.looksLikeFeedData ?? false
     }

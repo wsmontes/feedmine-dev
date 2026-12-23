@@ -2,120 +2,42 @@ import SwiftUI
 
 struct SourceManagementView: View {
     @Environment(FeedLoader.self) private var loader
-    @State private var isTesting = false
-    /// Keyed by source URL (not title) — many feeds share a title, which would
-    /// collide and overwrite each other's result. Title is carried in the value
-    /// for display.
-    @State private var testResults: [String: TestResult] = [:]
-    /// Display order for the health results, computed once per run. The body used to sort the whole
-    /// result set on every evaluation, so each completed request re-sorted every result by title.
-    @State private var healthOrder: [String] = []
-    /// Running count of `.ok` results, so the footer does not rescan the whole dictionary per body pass.
-    @State private var healthSucceeded = 0
-    /// The run in flight, held so it can be cancelled: the button used to start an untracked task that
-    /// kept testing the whole catalog after the sheet was dismissed.
-    @State private var healthTask: Task<Void, Never>?
+    @Environment(\.dismiss) private var dismiss
     @State private var showFileImporter = false
-    @State private var importError: String?
+    @State private var importMessage: String?
+    @State private var isImporting = false
+    @State private var check: [String: Bool] = [:]
+    @State private var isChecking = false
+    @State private var checkTask: Task<Void, Never>?
     @State private var pendingCategoryIDs = Set<String>()
     @State private var enabledPendingCategoryIDs = Set<String>()
 
-    struct TestResult {
-        let title: String
-        var status: SourceStatus
-    }
-
-    enum SourceStatus {
-        case ok, failed, testing
-        var icon: String {
-            switch self { case .ok: "checkmark.circle.fill"; case .failed: "xmark.circle.fill"; case .testing: "circle.dashed" }
-        }
-        var color: Color {
-            switch self { case .ok: .green; case .failed: .red; case .testing: .gray }
-        }
-        var label: String {
-            switch self { case .ok: "OK"; case .failed: "Failed"; case .testing: "Testing..." }
-        }
-    }
-
-    private var sourcesByCategory: [(String, [FeedSource])] {
-        let grouped = Dictionary(grouping: loader.sources, by: \.category)
-        return grouped.sorted { $0.key < $1.key }
-    }
-
     var body: some View {
+        let added = loader.addedSources
+        let categories = Dictionary(grouping: loader.sources, by: \.category)
+            .map { (name: $0.key, sources: $0.value) }.sorted { $0.name < $1.name }
         NavigationStack {
             List {
-                if loader.sources.isEmpty {
-                    ContentUnavailableView(
-                        "No Sources",
-                        systemImage: "antenna.radiowaves.left.and.right",
-                        description: Text("Enable some countries or topics in Filters to start seeing content.")
-                    )
-                }
+                if !added.isEmpty { addedSection(added) }
 
-                // Category toggles
-                Section("Categories") {
-                    ForEach(sourcesByCategory, id: \.0) { category, sources in
+                Section {
+                    Button { showFileImporter = true } label: {
                         HStack {
-                            Label("\(category) (\(sources.count))", systemImage: categoryIcon(category))
-                            Spacer()
-                            Toggle("", isOn: Binding(
-                                get: {
-                                    pendingCategoryIDs.contains(category)
-                                        ? enabledPendingCategoryIDs.contains(category)
-                                        : loader.isCategoryEnabled(category)
-                                },
-                                set: { setCategory(category, enabled: $0) }
-                            ))
-                            .labelsHidden()
-                            .tint(.green)
+                            Label("Import OPML File", systemImage: "doc.badge.plus")
+                            if isImporting { Spacer(); ProgressView() }
                         }
                     }
-                }
-
-                ForEach(sourcesByCategory, id: \.0) { category, sources in
-                    Section {
-                        ForEach(sources, id: \.url) { source in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 4) {
-                                        Text(source.title)
-                                            .font(.subheadline)
-                                        let health = loader.healthFor(source)
-                                        if health.isStale {
-                                            Image(systemName: "exclamationmark.triangle.fill")
-                                                .font(.caption2)
-                                                .foregroundStyle(.orange)
-                                        }
-                                        if health.consecutiveFailures > 0 {
-                                            Text("\(health.consecutiveFailures) fails")
-                                                .font(.caption2)
-                                                .foregroundStyle(.red)
-                                        }
-                                    }
-                                    Text(source.url)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-
-                                Spacer()
-
-                                Toggle("", isOn: Binding(
-                                    get: { loader.isSourceEnabled(source.url) },
-                                    set: { _ in
-                                        loader.toggleSource(source.url)
-                                    }
-                                ))
-                                .labelsHidden()
-                                .tint(.green)
-                            }
-                        }
-                    } header: {
-                        Label(category, systemImage: categoryIcon(category))
-                            .font(.subheadline)
+                    .disabled(isImporting)
+                    if let importMessage {
+                        Text(importMessage).font(.caption).foregroundStyle(.secondary)
                     }
+                    NavigationLink { ExportView() } label: {
+                        Label("Export Sources", systemImage: "square.and.arrow.up")
+                    }
+                } header: {
+                    Text("Import & Export")
+                } footer: {
+                    Text("Import an OPML file or export in multiple formats (OPML, CSV, Markdown, HTML, JSON).")
                 }
 
                 Section {
@@ -125,98 +47,109 @@ struct SourceManagementView: View {
                         Text("\(loader.enabledSources.count) of \(loader.sources.count)")
                             .foregroundStyle(.secondary)
                     }
-                    HStack {
-                        Text("Disabled")
-                        Spacer()
-                        Text("\(loader.disabledSourceIDs.count)")
-                            .foregroundStyle(.secondary)
-                    }
                 } footer: {
                     Text("When you turn a source off, its posts leave the feed.")
                 }
 
-                Section {
-                    Button {
-                        startHealthCheck()
-                    } label: {
-                        HStack {
-                            Label("Test All Sources", systemImage: "checkmark.circle")
-                            Spacer()
-                            if isTesting {
-                                ProgressView()
+                Section("Categories") {
+                    ForEach(categories, id: \.name) { category in
+                        NavigationLink {
+                            CategorySourcesView(name: category.name, sources: category.sources)
+                        } label: {
+                            HStack {
+                                Label("\(category.name) (\(category.sources.count))", systemImage: icon(category.name))
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: {
+                                        pendingCategoryIDs.contains(category.name)
+                                            ? enabledPendingCategoryIDs.contains(category.name)
+                                            : loader.isCategoryEnabled(category.name)
+                                    },
+                                    set: { setCategory(category.name, enabled: $0) }
+                                ))
+                                .labelsHidden()
+                                .tint(.green)
                             }
                         }
                     }
-                    .disabled(isTesting)
-
-                    if !testResults.isEmpty {
-                        ForEach(healthOrder, id: \.self) { url in
-                            if let result = testResults[url] {
-                                HStack {
-                                    Image(systemName: result.status.icon)
-                                        .font(.caption)
-                                        .foregroundStyle(result.status.color)
-                                    Text(result.title)
-                                        .font(.caption)
-                                    Spacer()
-                                    Text(result.status.label.shown)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Health Check")
-                } footer: {
-                    if !testResults.isEmpty {
-                        Text("\(healthSucceeded)/\(testResults.count) sources responding")
-                    }
-                }
-
-                Section {
-                    Button {
-                        showFileImporter = true
-                    } label: {
-                        Label("Import OPML File", systemImage: "doc.badge.plus")
-                    }
-                    if let error = importError {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-
-                    NavigationLink {
-                        ExportView()
-                    } label: {
-                        Label("Export Sources", systemImage: "square.and.arrow.up")
-                    }
-                } header: {
-                    Text("Import & Export")
-                } footer: {
-                    Text("Import an OPML file or export in multiple formats (OPML, CSV, Markdown, HTML, JSON).")
                 }
             }
             .navigationTitle("Sources")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
-        // The health run belongs to this sheet: dismissing it must stop the requests it started.
-        .onDisappear { healthTask?.cancel() }
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.xml, .init(filenameExtension: "opml")!]) { result in
-            switch result {
-            case .success(let url):
-                do {
-                    let newSources = try OPMLParser.parseImportedFile(url: url)
-                    loader.addSources(newSources)
-                    importError = nil
-                } catch {
-                    importError = "Failed to parse: \(error.localizedDescription)"
-                }
-            case .failure(let error):
-                importError = error.localizedDescription
+        .onDisappear { checkTask?.cancel() }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.xml, .init(filenameExtension: "opml")!]
+        ) { picked in
+            switch picked {
+            case .success(let url): Task { await importFile(url) }
+            case .failure(let error): importMessage = error.localizedDescription
             }
+        }
+    }
+
+    private func addedSection(_ added: [FeedSource]) -> some View {
+        Section {
+            ForEach(added, id: \.url) { source in
+                HStack {
+                    SourceToggleRow(source: source)
+                    if let answers = check[source.url] {
+                        Image(systemName: answers ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .foregroundStyle(answers ? .green : .red)
+                            .accessibilityLabel(answers ? "OK" : "Failed")
+                    }
+                }
+                .swipeActions {
+                    Button(role: .destructive) {
+                        Task { await loader.removeAddedSource(source.url) }
+                    } label: { Label("Remove", systemImage: "trash") }
+                }
+            }
+            Button {
+                checkTask = Task { await checkAdded(added) }
+            } label: {
+                HStack {
+                    Label("Test These Sources", systemImage: "checkmark.circle")
+                    if isChecking { Spacer(); ProgressView() }
+                }
+            }
+            .disabled(isChecking)
+        } header: {
+            Text("Added by You")
+        } footer: {
+            Text("Swipe a source to remove it.")
+        }
+    }
+
+    private func importFile(_ url: URL) async {
+        isImporting = true
+        defer { isImporting = false }
+        importMessage = await loader.importFile(url)
+    }
+
+    private func checkAdded(_ sources: [FeedSource]) async {
+        isChecking = true
+        defer { isChecking = false }
+        check = [:]
+        let resolver = URLResolver()
+        await withTaskGroup(of: (String, Bool).self) { group in
+            var waiting = sources.makeIterator()
+            func next() {
+                guard let source = waiting.next() else { return }
+                group.addTask { (source.url, await resolver.answersWithAFeed(source.url)) }
+            }
+            for _ in 0..<5 { next() }
+            while let (url, answers) = await group.next(), !Task.isCancelled {
+                check[url] = answers
+                next()
+            }
+            group.cancelAll()
         }
     }
 
@@ -227,81 +160,17 @@ struct SourceManagementView: View {
         } else {
             enabledPendingCategoryIDs.remove(category)
         }
-        let feedback = UIImpactFeedbackGenerator(style: .light)
-        feedback.impactOccurred()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
 
+        // The switch moves first: a category can hold thousands of sources.
         DispatchQueue.main.async {
             guard pendingCategoryIDs.contains(category), enabledPendingCategoryIDs.contains(category) == enabled else { return }
             loader.setCategoryEnabled(category, enabled: enabled)
-            if enabledPendingCategoryIDs.contains(category) == enabled {
-                pendingCategoryIDs.remove(category)
-            }
+            pendingCategoryIDs.remove(category)
         }
     }
 
-    private func startHealthCheck() {
-        healthTask?.cancel()
-        healthTask = Task { await testSources() }
-    }
-
-    /// Tests every source with a bounded sliding window. Cancelled when the sheet goes away or a new run
-    /// starts, and it stops issuing requests the moment it is cancelled: the button used to launch an
-    /// untracked task that kept walking a catalog of tens of thousands of feeds after dismissal.
-    private func testSources() async {
-        isTesting = true
-        testResults = [:]
-        healthSucceeded = 0
-        // Order computed once, in the order the results are displayed (by title, as before).
-        healthOrder = loader.sources.sorted { $0.title < $1.title }.map(\.url)
-
-        for source in loader.sources {
-            testResults[source.url] = TestResult(title: source.title, status: .testing)
-        }
-
-        // Bound concurrency with a sliding window. loader.sources can hold
-        // thousands of feeds; firing that many simultaneous URLSession requests
-        // exhausts the connection pool and produces mass false failures. Keep
-        // at most `cap` in flight, refilling each slot as it completes.
-        let cap = 10
-        await withTaskGroup(of: (String, SourceStatus).self) { group in
-            var iterator = loader.sources.makeIterator()
-            var started = 0
-            while started < cap, !Task.isCancelled, let source = iterator.next() {
-                group.addTask { await Self.testSource(source) }
-                started += 1
-            }
-            while let (url, status) = await group.next() {
-                guard !Task.isCancelled else { break }
-                testResults[url]?.status = status
-                if status == .ok { healthSucceeded += 1 }
-                guard !Task.isCancelled, let source = iterator.next() else { continue }
-                group.addTask { await Self.testSource(source) }
-            }
-            group.cancelAll()
-        }
-
-        isTesting = false
-    }
-
-    private static func testSource(_ source: FeedSource) async -> (String, SourceStatus) {
-        guard let url = URL(string: source.url) else {
-            return (source.url, .failed)
-        }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 10
-        request.setValue("Feedmine/1.0", forHTTPHeaderField: "User-Agent")
-        do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-                return (source.url, .ok)
-            }
-            return (source.url, .failed)
-        } catch {
-            return (source.url, .failed)
-        }
-    }
-
-    private func categoryIcon(_ category: String) -> String {
+    private func icon(_ category: String) -> String {
         switch category.lowercased() {
         case "tech": return "laptopcomputer"
         case "news": return "newspaper.fill"
@@ -310,5 +179,38 @@ struct SourceManagementView: View {
         case "culture": return "theatermasks.fill"
         default: return "dot.radiowaves.left.and.right"
         }
+    }
+}
+
+private struct CategorySourcesView: View {
+    let name: String
+    let sources: [FeedSource]
+    @State private var query = ""
+
+    var body: some View {
+        List(query.isEmpty ? sources : sources.filter { $0.title.localizedStandardContains(query) }, id: \.url) {
+            SourceToggleRow(source: $0)
+        }
+        .searchable(text: $query)
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct SourceToggleRow: View {
+    @Environment(FeedLoader.self) private var loader
+    let source: FeedSource
+
+    var body: some View {
+        Toggle(isOn: Binding(
+            get: { loader.isSourceEnabled(source.url) },
+            set: { _ in loader.toggleSource(source.url) }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source.title).font(.subheadline)
+                Text(source.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .tint(.green)
     }
 }

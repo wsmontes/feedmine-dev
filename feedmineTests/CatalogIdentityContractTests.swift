@@ -333,9 +333,9 @@ final class CatalogIdentityContractTests: XCTestCase {
         XCTAssertEqual(sources.count, 1)
     }
 
-    /// P0-04: Empty imported sources correctly clears the SQLite table.
+    /// What the reader added, the reader can take away, and it does not come back at the next launch.
     @MainActor
-    func testEmptyImportedSourcesClearsSQLiteTable() async throws {
+    func testASourceTheReaderRemovesIsGoneFromStorage() async throws {
         let store = try FeedStore(inMemory: true)
         let loader = FeedLoader(store: store)
         loader.importPipeline = ImportPipeline(probe: { _ in .success(title: "A feed") })
@@ -345,10 +345,9 @@ final class CatalogIdentityContractTests: XCTestCase {
         var imported = try store.userRepo.loadImportedSources()
         XCTAssertEqual(imported.count, 1, "Should have 1 imported source in SQLite")
 
-        // Remove all imported sources from registry and persist
-        let nonImported = store.registry.sources.filter { $0.region != "imported" }
-        store.registry.sources = nonImported
-        loader.addSources([])  // triggers persistImportedSources → SQLite DELETE + re-insert empty
+        await loader.removeAddedSource("https://example.com/feed.xml?auth=secret")
+        XCTAssertEqual(loader.addedSources.count, 0)
+        XCTAssertFalse(loader.removedSourceURLs.isEmpty, "its cards leave the page on screen")
 
         imported = try store.userRepo.loadImportedSources()
         XCTAssertEqual(imported.count, 0, "SQLite imported_source table should be empty")

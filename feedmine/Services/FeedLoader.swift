@@ -573,16 +573,8 @@ final class FeedLoader {
 
     var readItemIDs: Set<String> { store.readItemIDs }
 
-    /// Cached bookmark item IDs — refreshed on load and on toggle.
-    private var bookmarkItemIDs: Set<String> = []
-
-    var bookmarkedItems: [FeedItem] {
-        items.filter { bookmarkItemIDs.contains($0.id) }
-    }
-
-    var bookmarkedIDs: Set<String> { bookmarkItemIDs }
     /// Every post in any of the reader's boxes.
-    var savedIDs: Set<String> { store.bookmarkedItemIDs }
+    var bookmarkedIDs: Set<String> { store.bookmarkedItemIDs }
 
     /// Currently selected bookmark box — when set, the feed becomes a fixed
     /// list of that box's contents, ordered by save date. Dismiss to clear.
@@ -633,12 +625,6 @@ final class FeedLoader {
         do {
             let lists = try await store.allBookmarkLists()
             bookmarkLists = lists
-            guard let defaultID = lists.first(where: { $0.isDefault })?.id ?? lists.first?.id else {
-                bookmarkItemIDs = []
-                return
-            }
-            let items = try await store.bookmarkedItems(listID: defaultID)
-            bookmarkItemIDs = Set(items.map(\.id))
             await store.reloadBookmarks()
         } catch {
             Log.feed.error("refreshBookmarkState error: \(error)")
@@ -674,22 +660,6 @@ final class FeedLoader {
     }
 
     // MARK: - Source health (stub)
-
-    struct SourceHealth {
-        var lastFetchDate: Date?
-        var consecutiveFailures: Int = 0
-        var lastArticleCount: Int = 0
-        var isStale: Bool { consecutiveFailures >= 3 }
-    }
-    private var sourceHealth: [String: SourceHealth] = [:]
-
-    func healthFor(_ source: FeedSource) -> SourceHealth {
-        SourceHealth(
-            lastFetchDate: store.lastFetchDate(for: source.url),
-            consecutiveFailures: store.consecutiveFailures(for: source.url)
-        )
-    }
-
     // MARK: - Init
 
     /// Non-nil if the default FeedStore failed to initialize.
@@ -972,9 +942,27 @@ final class FeedLoader {
         store.clearAllFilters()
     }
 
-    func clearReadHistory() {
-        store.clearReadHistory()
+    func clearReadHistory() async {
         clearRuntimeHistory?()
+        await store.clearReadHistory()
+    }
+
+    func readingStats() async -> FeedStore.ReadingStats { await store.readingStats() }
+
+    private var hasExpiringFilters: Bool {
+        hasRegionSelection || hasTaxonomySelection || selectedMood != .all
+            || selectedContentType != .all || hasLanguageSelection
+    }
+
+    /// The reader's filters last as long as the reader is here and four hours more.
+    func readerLeft(at now: Date = Date()) {
+        if hasExpiringFilters { Settings.filterSetAt = now.timeIntervalSince1970 }
+    }
+
+    func readerCameBack(at now: Date = Date()) {
+        guard hasExpiringFilters, store.filtersExpired(at: now) else { return }
+        TaxonomyStore.shared.clearSelection()
+        store.clearAllFilters()
     }
 
     /// Clears the history the launch's runtime keeps, installed by the runtime that owns the feed.
@@ -984,10 +972,9 @@ final class FeedLoader {
     /// empty in that mode, because the store acquires nothing.
     @ObservationIgnored var runtimePage: (() -> [MainFeedRow])?
 
-    func clearAllBookmarks() {
-        bookmarkItemIDs.removeAll()
-        store.clearAllBookmarks()
-        Task { await refreshBookmarkState() }
+    func clearAllBookmarks() async {
+        await store.clearAllBookmarks()
+        if let openBox = selectedBookmarkListID { selectedBookmarkListID = openBox }
     }
 
     func resetAllSourceToggles() {
@@ -1495,10 +1482,6 @@ final class FeedLoader {
         }
     }
 
-    func isBookmarked(_ itemID: String) -> Bool {
-        bookmarkItemIDs.contains(itemID)
-    }
-
     func markAllAsRead() {
         store.markAllAsRead(items.map(\.id))
     }
@@ -1598,32 +1581,36 @@ final class FeedLoader {
 
     var importPipeline = ImportPipeline()
 
-    /// Legacy addSources — still works but prefer importFeeds for new code.
-    func addSources(_ newSources: [FeedSource]) {
-        store.registry.sources = OPMLParser.deduplicateSources(
-            store.registry.sources + newSources
-        )
-        persistImportedSources()
-        Task {
-            await TaxonomyStore.shared.build(
-                from: store.registry.sources,
-                sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
-            )
-        }
-        // Trigger fetch for new sources + reload feed
-        Task { await fetchAndReloadAfterImport(newSources) }
+    /// Sources join the reader's list in one way, whatever they came from.
+    private func add(_ sources: [FeedSource]) async {
+        guard !sources.isEmpty else { return }
+        removedSourceURLs.subtract(sources.map { OPMLParser.normalizeURL($0.url) })
+        await replaceSources(OPMLParser.deduplicateSources(store.registry.sources + sources))
+        await fetchAndReloadAfterImport(sources)
     }
 
-    /// Replace the entire source list (used by collection management: rename, delete, move).
-    func replaceAllSources(_ sources: [FeedSource]) {
+    private func replaceSources(_ sources: [FeedSource]) async {
         store.registry.sources = sources
         persistImportedSources()
-        Task {
-            await TaxonomyStore.shared.build(
-                from: store.registry.sources,
-                sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
-            )
-        }
+        await TaxonomyStore.shared.build(
+            from: store.registry.sources,
+            sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
+        )
+    }
+
+    /// The sources the reader brought, which are the ones the reader can take away.
+    var addedSources: [FeedSource] { store.registry.sources.filter { $0.region == "imported" } }
+
+    /// Taken away in this launch: their cards leave the page on screen too.
+    @ObservationIgnored private(set) var removedSourceURLs: Set<String> = []
+
+    func removeAddedSource(_ sourceURL: String) async {
+        let identity = OPMLParser.normalizeURL(sourceURL)
+        guard addedSources.contains(where: { OPMLParser.normalizeURL($0.url) == identity }) else { return }
+        // Off is a mark kept by address: added again, the source must not come back turned off.
+        if !store.registry.isSourceEnabled(sourceURL) { store.registry.toggleSource(sourceURL) }
+        removedSourceURLs.insert(identity)
+        await replaceSources(store.registry.sources.filter { OPMLParser.normalizeURL($0.url) != identity })
     }
 
     /// Import feed URLs (paste, share sheet, etc.) with full validation.
@@ -1637,17 +1624,7 @@ final class FeedLoader {
         let (result, sources) = await importPipeline.ingest(
             urls: urls, category: category, existingURLs: existingURLs
         )
-        if !sources.isEmpty {
-            store.registry.sources = OPMLParser.deduplicateSources(
-                store.registry.sources + sources
-            )
-            persistImportedSources()
-            await TaxonomyStore.shared.build(
-                from: store.registry.sources,
-                sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
-            )
-            await fetchAndReloadAfterImport(sources)
-        }
+        await add(sources)
         return result
     }
 
@@ -1657,18 +1634,23 @@ final class FeedLoader {
         let (result, sources) = await importPipeline.ingest(
             opmlData: data, fileName: fileName, existingURLs: existingURLs, validate: validate
         )
-        if !sources.isEmpty {
-            store.registry.sources = OPMLParser.deduplicateSources(
-                store.registry.sources + sources
-            )
-            persistImportedSources()
-            await TaxonomyStore.shared.build(
-                from: store.registry.sources,
-                sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
-            )
-            await fetchAndReloadAfterImport(sources)
-        }
+        await add(sources)
         return result
+    }
+
+    /// Imports the OPML file the reader picked or opened with the app, and says what came of it.
+    func importFile(_ url: URL) async -> String {
+        // A file outside the app is readable only while its access is open; one handed to the app needs none.
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? await ImportFileStore().read(url: url) else {
+            return String(localized: "Could not import feed")
+        }
+        let result = await importOPML(data: data, fileName: url.deletingPathExtension().lastPathComponent)
+        if result.importedCount > 0 { return String(localized: "\(result.importedCount) imported") }
+        return result.duplicateCount > 0
+            ? String(localized: "\(result.duplicateCount) already in Sources")
+            : String(localized: "Could not import feed")
     }
 
     /// Import from a remote OPML URL.
@@ -1677,17 +1659,7 @@ final class FeedLoader {
         guard let (result, sources) = await importPipeline.ingest(
             opmlURL: url, existingURLs: existingURLs, validate: validate
         ) else { return nil }
-        if !sources.isEmpty {
-            store.registry.sources = OPMLParser.deduplicateSources(
-                store.registry.sources + sources
-            )
-            persistImportedSources()
-            await TaxonomyStore.shared.build(
-                from: store.registry.sources,
-                sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
-            )
-            await fetchAndReloadAfterImport(sources)
-        }
+        await add(sources)
         return result
     }
 

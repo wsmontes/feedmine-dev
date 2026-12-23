@@ -101,7 +101,6 @@ final class WhatsNewManager {
         persistFetchedItems: @escaping ([FeedItem]) async -> [FeedItem],
         throttledReservoirAppend: @escaping ([FeedItem]) -> Void,
         collectCandidates: @escaping ([FeedItem]) -> Void,
-        prefetchImages: @escaping ([FeedItem]) -> Void,
         recordFetch: @escaping (String, FeedFetchOutcome) -> Void
     ) {
         // A cancelled task may already be inside GRDB's transactional write.
@@ -136,7 +135,6 @@ final class WhatsNewManager {
             let actualNew = await persistFetchedItems(result.items)
             guard !Task.isCancelled else { return }
             if !actualNew.isEmpty {
-                prefetchImages(actualNew)
                 throttledReservoirAppend(actualNew)
                 collectCandidates(actualNew)
                 for source in sources {

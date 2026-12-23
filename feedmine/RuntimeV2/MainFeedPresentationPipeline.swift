@@ -259,7 +259,7 @@ final class MainFeedPresentation {
             _ = loader.layout
             _ = loader.activePreset
             _ = loader.selectedBookmarkListID
-            _ = loader.savedIDs
+            _ = loader.bookmarkedIDs
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isAttached, let loader = self.loader else { return }

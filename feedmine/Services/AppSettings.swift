@@ -25,7 +25,6 @@ enum Keys {
     static let nightMode = "nightMode"
 
     // Behavior
-    static let prefetchImages = "prefetchImages"
     static let showDebugBar = "showDebugBar"
     static let hasSeenOnboarding = "hasSeenOnboarding"
     static let contentFiltersEnabled = "contentFiltersEnabled"
@@ -109,10 +108,6 @@ enum Settings {
     static var paletteFamily: String {
         get { d.string(forKey: Keys.paletteFamily) ?? "warmEarth" }
         set { d.set(newValue, forKey: Keys.paletteFamily) }
-    }
-    static var prefetchImages: Bool {
-        get { d.object(forKey: Keys.prefetchImages) as? Bool ?? true }
-        set { d.set(newValue, forKey: Keys.prefetchImages) }
     }
     static var showDebugBar: Bool {
         get { d.bool(forKey: Keys.showDebugBar) }
