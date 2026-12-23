@@ -99,7 +99,7 @@ struct LanguageSelectionControl: View {
         VStack(spacing: 12) {
             HStack {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                 TextField(String(localized: "Find a language"), text: $languageSearch)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)

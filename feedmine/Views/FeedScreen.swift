@@ -64,6 +64,7 @@ struct FeedScreen: View {
         #endif
     }
     @AppStorage("nightMode") private var nightMode = false
+    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
     @AppStorage("lastScrollItemID") private var lastScrollItemID = ""
     @AppStorage("filterLensDismissedSignature") private var filterLensDismissedSignature = ""
     @AppStorage("searchIncludesSources") private var searchIncludesSources = true
@@ -131,6 +132,14 @@ struct FeedScreen: View {
 
     private var screenContent: some View {
         ZStack(alignment: .top) {
+            // The feed goes on loading behind the welcome, and VoiceOver must not wander into what cannot be seen.
+            feedLayers.accessibilityHidden(!hasSeenOnboarding)
+            OnboardingTipsView()
+        }
+    }
+
+    private var feedLayers: some View {
+        ZStack(alignment: .top) {
             // Full-bleed feed content with circadian page tint. The 2s period
             // crossfade is scoped to this background only — attaching it higher
             // (screenWithSheets) animated every animatable property in the whole
@@ -157,11 +166,13 @@ struct FeedScreen: View {
                 legacyFeedContent
             }
 
-            // Floating compact header
-            VStack(spacing: 0) {
-                compactHeader
-                if isSearching { searchBar.transition(.move(edge: .top).combined(with: .opacity)) }
-                Spacer()
+            // Floating compact header, with nothing to do behind the welcome
+            if hasSeenOnboarding {
+                VStack(spacing: 0) {
+                    compactHeader
+                    if isSearching { searchBar.transition(.move(edge: .top).combined(with: .opacity)) }
+                    Spacer()
+                }
             }
 
             // Shake detector. On the surface the session owns, the refresh is the session's: the legacy
@@ -184,9 +195,7 @@ struct FeedScreen: View {
                     .background(.ultraThinMaterial)
             }
 
-            // Toast + Onboarding overlays
             toastOverlay
-            OnboardingTipsView()
         }
     }
 
@@ -682,7 +691,7 @@ struct FeedScreen: View {
     private var searchBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(.quiet)
                 TextField("Add a term · use -term to exclude", text: $searchText)
                     .focused($searchFocused)
                     .accessibilityIdentifier("unified-search-field")
@@ -774,7 +783,7 @@ struct FeedScreen: View {
         let expression = SearchExpression(terms: searchTerms)
         if !expression.canSearch {
             Label("Add at least one positive term to search", systemImage: "info.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
         } else if searchIncludesContents && loader.isSearchScanning {
             HStack(spacing: 7) {
                 Image(systemName: "network")
@@ -784,7 +793,7 @@ struct FeedScreen: View {
                     Text("· \(loader.searchDiscoveredItemCount) new cached")
                 }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.quiet)
         } else if searchIncludesContents && loader.searchScanCompleted {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark.circle")
@@ -794,10 +803,10 @@ struct FeedScreen: View {
                     Text("· \(loader.searchDiscoveredItemCount) new cached")
                 }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.quiet)
         } else if loader.isSearchLoading {
             Label("Searching…", systemImage: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
         }
     }
 
@@ -813,7 +822,7 @@ struct FeedScreen: View {
                 title,
                 systemImage: isOn.wrappedValue ? "checkmark.square.fill" : "square"
             )
-            .foregroundStyle(isOn.wrappedValue ? engine.ink : Color.secondary)
+            .foregroundStyle(isOn.wrappedValue ? engine.ink : Color.quiet)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(accessibilityID)
@@ -830,7 +839,7 @@ struct FeedScreen: View {
                     HStack(spacing: 10) {
                         ProgressView()
                         Text("Searching the local library…")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 18)
@@ -911,7 +920,7 @@ struct FeedScreen: View {
             Spacer()
             Text("\(count)")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
         }
         .font(.subheadline)
         .foregroundStyle(engine.ink)
@@ -926,7 +935,7 @@ struct FeedScreen: View {
         } label: {
             HStack(alignment: .top, spacing: 11) {
                 Image(systemName: saved ? "bookmark.fill" : (item.isRead ? "clock.fill" : "doc.text"))
-                    .foregroundStyle(saved ? engine.ink : Color.secondary)
+                    .foregroundStyle(saved ? engine.ink : Color.quiet)
                     .frame(width: 24, height: 24)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
@@ -935,13 +944,13 @@ struct FeedScreen: View {
                         .lineLimit(2)
                     Text(item.sourceTitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.quiet)
             }
             .padding(12)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -1125,7 +1134,7 @@ struct FeedScreen: View {
             Text(LocalizedStringKey(title))
                 .font(.caption)
                 .fontWeight(.medium)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
             Spacer()
         }
         .padding(.horizontal, 16)
@@ -1596,6 +1605,7 @@ private struct CollectionOPMLExportView: View {
                     }
                 } footer: {
                     Text("The OPML contains exactly the sources in this collection.")
+                        .foregroundStyle(.quiet)
                 }
             }
             .navigationTitle("Export collection")
@@ -1607,7 +1617,7 @@ private struct CollectionOPMLExportView: View {
             }
         }
         .task { await prepareExport() }
-        .presentationDetents([.medium])
+        .sheetHeights([.medium])
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 
@@ -1865,14 +1875,14 @@ struct CompactFeedStatus: View {
                         }
                     }
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(isComplete ? Color.green : Color.secondary)
+                    .foregroundStyle(isComplete ? Color.green : Color.quiet)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .accessibilityLabel(label)
                 case .catalogueLine(let text):
                     Text(text)
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
             }
         }
@@ -1940,7 +1950,7 @@ private struct SourceSearchRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 11) {
             Image(systemName: mediaIcon)
-                .foregroundStyle(source.defaultEnabled ? Color.accentColor : Color.secondary)
+                .foregroundStyle(source.defaultEnabled ? Color.accentColor : Color.quiet)
                 .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 7) {
@@ -1954,13 +1964,13 @@ private struct SourceSearchRow: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .background(Color.secondary.opacity(0.13), in: Capsule())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                 }
                 if let description = source.sourceDescription, !description.isEmpty {
                     Text(description)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                         .lineLimit(2)
                 }
                 HStack(spacing: 5) {
@@ -1976,12 +1986,12 @@ private struct SourceSearchRow: View {
                     }
                 }
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.quiet)
             }
             Spacer(minLength: 4)
             Image(systemName: "chevron.right")
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.quiet)
         }
         .padding(12)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -2196,7 +2206,7 @@ struct InitialFeedLoadingView: View {
                 } else {
                     Text(String(localized: "We are keeping you entertained while the content arrives."))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 330)
                         .padding(.top, 8)
@@ -2228,7 +2238,7 @@ struct InitialFeedLoadingView: View {
                             }
                         }
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                     }
                     .frame(maxWidth: 290)
                     .padding(.top, 28)
@@ -2236,7 +2246,7 @@ struct InitialFeedLoadingView: View {
                     VStack(spacing: 7) {
                         Text(String(localized: "Loading articles"))
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
 
                         ZStack {
                             Text(displayedSourceName.isEmpty ? display.title : displayedSourceName)
@@ -2332,7 +2342,7 @@ private struct FeedArrivalsView: View {
                     .contentTransition(.numericText(value: Double(arrivals.items)))
                 Text(String(localized: "stories and episodes so far"))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
             }
             .opacity(arrivals.items > 0 ? 1 : 0)
 
@@ -2367,7 +2377,7 @@ private struct FeedArrivalsView: View {
                     .contentTransition(.numericText())
                 Text(name)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
@@ -2425,7 +2435,7 @@ struct EndOfFeedFooterView: View {
                 .font(.subheadline.weight(.medium))
             Text("Nothing left to show here right now. New articles arrive as the sources publish them.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)

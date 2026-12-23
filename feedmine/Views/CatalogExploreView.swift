@@ -49,7 +49,7 @@ struct CatalogExploreView: View {
         HStack(spacing: 8) {
             HStack {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                     .font(.subheadline)
 
                 TextField("Search catalog...", text: $viewModel.searchText)
@@ -61,7 +61,7 @@ struct CatalogExploreView: View {
                         viewModel.clearSearch()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                             .font(.subheadline)
                     }
                     .buttonStyle(.plain)
@@ -101,7 +101,7 @@ struct CatalogExploreView: View {
     private var browseContent: some View {
         List {
             if !viewModel.nodes.isEmpty {
-                Section("Nodes") {
+                Section(quiet: "Nodes") {
                     ForEach(viewModel.nodes) { node in
                         nodeRow(node)
                     }
@@ -109,7 +109,7 @@ struct CatalogExploreView: View {
             }
 
             if !viewModel.sources.isEmpty {
-                Section("Sources") {
+                Section(quiet: "Sources") {
                     ForEach(viewModel.sources) { source in
                         sourceRow(source)
                     }
@@ -167,7 +167,7 @@ struct CatalogExploreView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: node.kind.icon)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                     .font(.subheadline)
                     .frame(width: 20)
                 Text(node.name)
@@ -176,14 +176,14 @@ struct CatalogExploreView: View {
                 if node.sourceCount > 0 {
                     Text("\(node.sourceCount)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background(.quaternary, in: Capsule())
                 }
                 Image(systemName: "chevron.right")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.quiet)
             }
         }
         .buttonStyle(.plain)
@@ -195,7 +195,7 @@ struct CatalogExploreView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: source.mediaKind.icon)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                     .font(.subheadline)
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
@@ -205,7 +205,7 @@ struct CatalogExploreView: View {
                     if let host = source.displayHost {
                         Text(host)
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.quiet)
                             .lineLimit(1)
                     }
                 }
@@ -218,7 +218,7 @@ struct CatalogExploreView: View {
                 if let lang = source.language {
                     Text(lang.uppercased())
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(.quaternary, in: Capsule())
@@ -265,7 +265,7 @@ struct CatalogExploreView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
             }
             .buttonStyle(.plain)
         }
@@ -282,7 +282,7 @@ struct CatalogExploreView: View {
     private func sourceDetailsView(_ details: SourceDetails) -> some View {
         NavigationStack {
             List {
-                Section("Info") {
+                Section(quiet: "Info") {
                     LabeledContent("Title", value: details.title)
                     LabeledContent("URL") {
                         Text(details.declaredURL.absoluteString)
@@ -299,7 +299,7 @@ struct CatalogExploreView: View {
                     LabeledContent("Media") {
                         HStack(spacing: 4) {
                             Image(systemName: details.mediaKind.icon)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                             Text(details.mediaKind.rawValue.capitalized)
                         }
                     }
@@ -309,14 +309,14 @@ struct CatalogExploreView: View {
                 }
 
                 if !details.placements.isEmpty {
-                    Section("Placements (\(details.placements.count))") {
+                    Section(quiet: "Placements (\(details.placements.count))") {
                         ForEach(details.placements) { placement in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(placement.nodeName)
                                     .font(.subheadline)
                                 Text(placement.opmlFile)
                                     .font(.caption)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.quiet)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }

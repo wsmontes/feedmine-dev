@@ -97,7 +97,7 @@ struct CuratedFeedInspectorView: View {
                         .fontWeight(.bold)
                     Text("Edit what Feedmine learned, or turn learning off.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
             }
 
@@ -127,7 +127,7 @@ struct CuratedFeedInspectorView: View {
                 .monospacedDigit()
             Text(label)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 9)
@@ -147,10 +147,10 @@ struct CuratedFeedInspectorView: View {
                     Spacer()
                     Text("\(profile.languages.count)")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                     Image(systemName: showAllLanguages ? "chevron.up" : "chevron.down")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
             }
             .buttonStyle(.plain)
@@ -227,11 +227,11 @@ struct CuratedFeedInspectorView: View {
             if profile.evidence.isEmpty {
                 Text("This feed started balanced. Adjust the controls above whenever you like.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
             } else {
                 Text("Its preference trail is local and human-readable.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
 
                 ForEach(Array(profile.evidence.suffix(12).reversed())) { item in
                     evidenceRow(item)
@@ -255,7 +255,7 @@ struct CuratedFeedInspectorView: View {
                 Spacer()
                 Text(item.createdAt, style: .date)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.quiet)
             }
 
             if item.outcome == .left || item.outcome == .both || item.outcome == .opened {
@@ -276,7 +276,7 @@ struct CuratedFeedInspectorView: View {
 
             Text(item.affectedKeys.map(\.curatedFeatureDisplayName).joined(separator: " · "))
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
                 .lineLimit(2)
         }
     }
@@ -296,7 +296,7 @@ struct CuratedFeedInspectorView: View {
                     .lineLimit(2)
                 Text(source)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                     .lineLimit(1)
             }
         }
@@ -310,7 +310,7 @@ struct CuratedFeedInspectorView: View {
                 .foregroundStyle(engine.ink)
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.quiet)
         .padding(.horizontal, 8)
     }
 

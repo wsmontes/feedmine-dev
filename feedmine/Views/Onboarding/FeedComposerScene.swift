@@ -117,13 +117,13 @@ struct FeedComposerScene: View {
         VStack(spacing: 12) {
             Image(systemName: "rectangle.stack")
                 .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
             Text(String(localized: "Your posts will load when you open the feed."))
                 .font(.body)
                 .multilineTextAlignment(.center)
             Text(String(localized: "This preview only shows what has already arrived."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
         }
         .padding(.horizontal, 32)
     }
@@ -156,7 +156,7 @@ struct FeedComposerScene: View {
 
                         Text(String(localized: "Optional. Change anything later."))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
 
                     // Languages
@@ -292,7 +292,7 @@ struct FeedComposerScene: View {
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.quiet)
     }
 
     // MARK: - Preview Scheduling

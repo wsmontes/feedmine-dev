@@ -36,10 +36,10 @@ struct SettingsSheetView: View {
         NavigationStack {
             Form {
                 // MARK: - Appearance
-                Section("Appearance") {
-                    HStack {
+                Section(quiet: "Appearance") {
+                    SpreadRow {
                         Text("Font Size")
-                        Spacer()
+                    } value: {
                         Picker("", selection: $fontSize) {
                             Text("Small").tag(FontSize.small.rawValue)
                             Text("Medium").tag(FontSize.medium.rawValue)
@@ -55,17 +55,19 @@ struct SettingsSheetView: View {
                     NavigationLink {
                         languagePickerView
                     } label: {
-                        HStack {
+                        SpreadRow {
                             Text("Language")
-                            Spacer()
+                        } value: {
                             Text(localeManager.selectedLanguage.displayName)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                         }
                     }
                 } header: {
                     Text("Language")
+                        .foregroundStyle(.quiet)
                 } footer: {
                     Text("Changing the language requires restarting the app.")
+                        .foregroundStyle(.quiet)
                 }
 
                 // MARK: - Circadian Design
@@ -77,15 +79,15 @@ struct SettingsSheetView: View {
                         Button {
                             showPalettePicker = true
                         } label: {
-                            HStack {
+                            SpreadRow {
                                 Text("Palette Family")
                                     .foregroundStyle(Color.primary)
-                                Spacer()
-                                Text(selectedPalette.label)
-                                    .foregroundStyle(Color.secondary)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
+                            } value: {
+                                HStack {
+                                    Text(selectedPalette.label)
+                                    Image(systemName: "chevron.right").font(.caption)
+                                }
+                                .foregroundStyle(.quiet)
                             }
                         }
                     }
@@ -96,24 +98,28 @@ struct SettingsSheetView: View {
                     Button {
                         showFontStylePicker = true
                     } label: {
-                        HStack {
+                        SpreadRow {
                             Text("Font Style")
-                            Spacer()
-                            Text(selectedFontStyle.label)
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                        } value: {
+                            HStack {
+                                Text(selectedFontStyle.label)
+                                Image(systemName: "chevron.right").font(.caption)
+                            }
+                            .foregroundStyle(.quiet)
                         }
                     }
                 } header: {
                     Text("Circadian Design")
+                        .foregroundStyle(.quiet)
                 } footer: {
-                    if circadianPaletteOn {
-                        Text("Colors and typography shift subtly with the time of day. ")
-                            + Text("\(CircadianEngine.shared.period.emoji) \(CircadianEngine.shared.period.label) now")
-                            .foregroundStyle(CircadianEngine.shared.ink)
+                    Group {
+                        if circadianPaletteOn {
+                            Text("Colors and typography shift subtly with the time of day. ")
+                                + Text("\(CircadianEngine.shared.period.emoji) \(CircadianEngine.shared.period.label) now")
+                                .foregroundStyle(CircadianEngine.shared.ink)
+                        }
                     }
+                    .foregroundStyle(.quiet)
                 }
 
                 Section {
@@ -124,32 +130,36 @@ struct SettingsSheetView: View {
                     NavigationLink {
                         ContentFilterView()
                     } label: {
-                        HStack {
+                        SpreadRow {
                             Label("Content Filters", systemImage: "eye.slash.fill")
-                            Spacer()
+                        } value: {
                             let count = ContentFilterStore.shared.filters.filter(\.isEnabled).count
                             if count > 0 {
                                 Text("\(count) active")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                             }
                         }
                     }
                 } header: {
                     Text("Reading")
+                        .foregroundStyle(.quiet)
                 } footer: {
-                    if filterAutoExpire {
-                        Text("Category, mood, and content type filters reset after 4 hours away so you never open to an empty feed.")
+                    Group {
+                        if filterAutoExpire {
+                            Text("Category, mood, and content type filters reset after 4 hours away so you never open to an empty feed.")
+                        }
                     }
+                    .foregroundStyle(.quiet)
                 }
 
                 // MARK: - Reading Data
-                Section("Reading Data") {
+                Section(quiet: "Reading Data") {
                     HStack {
                         VStack(alignment: .leading) {
                             Text("\(stats.read) articles read").font(.subheadline)
                             Text("\(loader.bookmarkedIDs.count) bookmarks")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(.quiet)
                         }
                         Spacer()
                     }
@@ -179,7 +189,7 @@ struct SettingsSheetView: View {
                 }
 
                 // MARK: - Data Management
-                Section("Storage") {
+                Section(quiet: "Storage") {
                     Button(role: .destructive) {
                         showResetConfirmation = true
                     } label: {
@@ -202,7 +212,7 @@ struct SettingsSheetView: View {
                         HStack {
                             Text("Last saved")
                             Spacer()
-                            Text(date, style: .relative).foregroundStyle(.secondary).font(.caption)
+                            Text(date, style: .relative).foregroundStyle(.quiet).font(.caption)
                         }
                     }
                 }
@@ -227,18 +237,18 @@ struct SettingsSheetView: View {
                     } label: {
                         Label("Share My Stats", systemImage: "chart.bar.fill")
                     }
-                } header: { Text("Share") }
+                } header: { Text("Share").foregroundStyle(.quiet) }
 
                 // MARK: - About
-                Section("About") {
+                Section(quiet: "About") {
                     HStack {
                         Text("Version"); Spacer()
                         Text("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"))")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                     HStack {
                         Text("Sources"); Spacer()
-                        Text("\(loader.sourceCount) feeds · \(loader.opmlFileCount) files").foregroundStyle(.secondary)
+                        Text("\(loader.sourceCount) feeds · \(loader.opmlFileCount) files").foregroundStyle(.quiet)
                     }
                     NavigationLink {
                         PrivacyPolicyView()
@@ -259,8 +269,9 @@ struct SettingsSheetView: View {
                     Link(destination: URL(string: "https://github.com/nmdias/FeedKit")!) {
                         Label("FeedKit on GitHub", systemImage: "link")
                     }
-                } header: { Text("Feedback") } footer: {
+                } header: { Text("Feedback").foregroundStyle(.quiet) } footer: {
                     Text("Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.")
+                        .foregroundStyle(.quiet)
                 }
             }
             .navigationTitle("Settings")
@@ -282,7 +293,7 @@ struct SettingsSheetView: View {
                 Text("Please restart FeedMine to apply the new language.")
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 
@@ -317,7 +328,7 @@ struct SettingsSheetView: View {
                                     .foregroundStyle(.primary)
                                 Text(family.subtitle)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                             }
                             Spacer()
                             if family == selectedPalette {
@@ -336,7 +347,7 @@ struct SettingsSheetView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .sheetHeights([.medium])
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 
@@ -361,7 +372,7 @@ struct SettingsSheetView: View {
                                     .foregroundStyle(.primary)
                                 Text(styleDescription(style))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                             }
                             Spacer()
                             if style == selectedFontStyle {
@@ -380,7 +391,7 @@ struct SettingsSheetView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .sheetHeights([.medium])
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 
@@ -410,7 +421,7 @@ struct SettingsSheetView: View {
                         Spacer()
                         Text(language.code)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                         if language.code == localeManager.selectedLanguage.code {
                             Image(systemName: "checkmark")
                                 .foregroundStyle(CircadianEngine.shared.ink)
@@ -436,14 +447,14 @@ struct PrivacyPolicyView: View {
             Section {
                 Text("FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.")
             }
-            Section("Kept on this device") {
+            Section(quiet: "Kept on this device") {
                 Text("Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.")
             }
-            Section("Sent over the network") {
+            Section(quiet: "Sent over the network") {
                 Text("FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.")
                 Text("When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.")
             }
-            Section("Deleting your data") {
+            Section(quiet: "Deleting your data") {
                 Text("Clear your reading history or bookmarks in Settings. Deleting the app removes everything it stored on this device.")
             }
         }

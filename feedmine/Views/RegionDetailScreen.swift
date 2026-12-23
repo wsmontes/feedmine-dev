@@ -36,7 +36,7 @@ struct RegionDetailScreen: View {
                                 Text(source.title).font(.subheadline)
                                 Text(source.url)
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                                     .lineLimit(1)
                             }
                             Spacer()

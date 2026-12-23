@@ -56,7 +56,7 @@ struct ExportView: View {
         NavigationStack {
             Form {
                 // MARK: - Scope
-                Section("What to export") {
+                Section(quiet: "What to export") {
                     Picker("Scope", selection: $selectedScope) {
                         ForEach(ExportScope.allCases) { scope in
                             Label(scope.rawValue, systemImage: scope.icon).tag(scope)
@@ -94,7 +94,7 @@ struct ExportView: View {
                         if isLoadingBookmarks {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
-                                Text("Loading bookmarks…").foregroundStyle(.secondary)
+                                Text("Loading bookmarks…").foregroundStyle(.quiet)
                             }
                         }
                     }
@@ -103,12 +103,12 @@ struct ExportView: View {
                         Text("Sources")
                         Spacer()
                         Text("\(scopedSources.count) feeds")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                 }
 
                 // MARK: - Format
-                Section("Format") {
+                Section(quiet: "Format") {
                     ForEach(availableFormats) { format in
                         Button {
                             selectedFormat = format
@@ -129,11 +129,11 @@ struct ExportView: View {
 
                 // MARK: - Preview
                 if !preview.isEmpty {
-                    Section("Preview") {
+                    Section(quiet: "Preview") {
                         Text(preview)
                             .font(.system(.caption, design: .monospaced))
                             .lineLimit(12)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                 }
 
@@ -186,7 +186,7 @@ struct ExportView: View {
                 Task { await loadBookmarks() }
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 

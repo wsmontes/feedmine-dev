@@ -21,7 +21,6 @@ struct OnboardingTipsView: View {
                     complete()
                 }
             )
-            // The feed goes on loading behind it; VoiceOver must not wander into what cannot be seen.
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
             .transition(.opacity)

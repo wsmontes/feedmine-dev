@@ -39,7 +39,7 @@ struct TopicPreferenceRow: View {
         case .neutral:
             Text(level.topicLabel)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
         case .more:
             Text(level.topicLabel)
                 .font(.caption.weight(.medium))
@@ -53,7 +53,7 @@ struct TopicPreferenceRow: View {
         case .less:
             Text(level.topicLabel)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .background {

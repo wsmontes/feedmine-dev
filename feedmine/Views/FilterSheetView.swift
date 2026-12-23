@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FilterSheetView: View {
     @Environment(FeedLoader.self) private var loader
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.dismiss) private var dismiss
     @State private var draftContentType: FeedLoader.ContentType = .all
     @State private var draftLanguages: Set<String> = []
@@ -20,6 +21,78 @@ struct FilterSheetView: View {
             || draftPreset != .everything
             || loader.hasRegionSelection
             || loader.hasTaxonomySelection
+    }
+
+    private var presetPicker: some View {
+        Picker(selection: $draftPreset) {
+            Label("Everything", systemImage: "circle.grid.3x3.fill")
+                .tag(PresetSelector.everything)
+                .accessibilityIdentifier("preset-option-everything")
+            Label("Last clicked", systemImage: "clock.arrow.circlepath")
+                .tag(PresetSelector.lastClicked)
+                .accessibilityIdentifier("preset-option-last-clicked")
+
+            Section("Editorial") {
+                ForEach(FeedPreset.allCases.filter { $0 != .everything }) { preset in
+                    Label(preset.rawValue.shown, systemImage: preset.icon)
+                        .tag(PresetSelector.editorial(preset))
+                        .accessibilityIdentifier("preset-option-\(preset.rawValue.identifierSlug)")
+                }
+            }
+
+            if !availableCuratedFeeds.isEmpty {
+                Section("Curated Feeds") {
+                    ForEach(availableCuratedFeeds) { curatedFeed in
+                        Label(
+                            curatedFeed.name,
+                            systemImage: "slider.horizontal.3"
+                        )
+                        .tag(PresetSelector.curatedFeed(
+                            curatedFeedID: curatedFeed.id,
+                            curatedFeedName: curatedFeed.name
+                        ))
+                    }
+                }
+            }
+
+            if !availableCollections.isEmpty {
+                Section("Collections") {
+                    ForEach(availableCollections) { collection in
+                        Label(collection.name, systemImage: "folder.fill")
+                            .tag(PresetSelector.collection(
+                                collectionID: collection.id,
+                                collectionName: collection.name
+                            ))
+                    }
+                }
+            }
+
+            if !availableSmartFeeds.isEmpty {
+                Section("Smart Bookmarks") {
+                    ForEach(availableSmartFeeds) { smartFeed in
+                        Label(
+                            smartFeed.name,
+                            systemImage: "sparkles.rectangle.stack.fill"
+                        )
+                        .tag(PresetSelector.smartFeed(
+                            smartFeedID: smartFeed.id,
+                            smartFeedName: smartFeed.name
+                        ))
+                    }
+                }
+            }
+        } label: {
+            Label("Preset", systemImage: "sparkles")
+        }
+        // The option Labels above carry identifiers of their own, but a `.menu` Picker hands its
+        // content to UIKit, which rebuilds each option as a `UIMenu` item: the option's identifier
+        // does not survive into the presented menu. The picker row itself is identified here and
+        // the sweep opens it and taps the option by its label — the same thing a person does — so
+        // no option is unreachable from a test even though UIKit drops the per-option ids.
+        .accessibilityIdentifier("preset-picker")
+        .onChange(of: draftPreset) { _, _ in
+            presetIsDirty = true
+        }
     }
 
     var body: some View {
@@ -45,94 +118,31 @@ struct FilterSheetView: View {
                     .disabled(!hasDraftFilters && loader.searchQuery.isEmpty)
                 }
 
-                Section("Feeds") {
-                    Picker(selection: $draftPreset) {
-                        Label("Everything", systemImage: "circle.grid.3x3.fill")
-                            .tag(PresetSelector.everything)
-                            .accessibilityIdentifier("preset-option-everything")
-                        Label("Last clicked", systemImage: "clock.arrow.circlepath")
-                            .tag(PresetSelector.lastClicked)
-                            .accessibilityIdentifier("preset-option-last-clicked")
-
-                        Section("Editorial") {
-                            ForEach(FeedPreset.allCases.filter { $0 != .everything }) { preset in
-                                Label(preset.rawValue.shown, systemImage: preset.icon)
-                                    .tag(PresetSelector.editorial(preset))
-                                    .accessibilityIdentifier("preset-option-\(preset.rawValue.identifierSlug)")
-                            }
-                        }
-
-                        if !availableCuratedFeeds.isEmpty {
-                            Section("Curated Feeds") {
-                                ForEach(availableCuratedFeeds) { curatedFeed in
-                                    Label(
-                                        curatedFeed.name,
-                                        systemImage: "slider.horizontal.3"
-                                    )
-                                    .tag(PresetSelector.curatedFeed(
-                                        curatedFeedID: curatedFeed.id,
-                                        curatedFeedName: curatedFeed.name
-                                    ))
-                                }
-                            }
-                        }
-
-                        if !availableCollections.isEmpty {
-                            Section("Collections") {
-                                ForEach(availableCollections) { collection in
-                                    Label(collection.name, systemImage: "folder.fill")
-                                        .tag(PresetSelector.collection(
-                                            collectionID: collection.id,
-                                            collectionName: collection.name
-                                        ))
-                                }
-                            }
-                        }
-
-                        if !availableSmartFeeds.isEmpty {
-                            Section("Smart Bookmarks") {
-                                ForEach(availableSmartFeeds) { smartFeed in
-                                    Label(
-                                        smartFeed.name,
-                                        systemImage: "sparkles.rectangle.stack.fill"
-                                    )
-                                    .tag(PresetSelector.smartFeed(
-                                        smartFeedID: smartFeed.id,
-                                        smartFeedName: smartFeed.name
-                                    ))
-                                }
-                            }
-                        }
-                    } label: {
-                        Label("Preset", systemImage: "sparkles")
-                    }
-                    .pickerStyle(.menu)
-                    // The option Labels above carry identifiers of their own, but a `.menu` Picker hands its
-                    // content to UIKit, which rebuilds each option as a `UIMenu` item: the option's identifier
-                    // does not survive into the presented menu. The picker row itself is identified here and
-                    // the sweep opens it and taps the option by its label — the same thing a person does — so
-                    // no option is unreachable from a test even though UIKit drops the per-option ids.
-                    .accessibilityIdentifier("preset-picker")
-                    .onChange(of: draftPreset) { _, _ in
-                        presetIsDirty = true
+                Section(quiet: "Feeds") {
+                    // In very large text the system cuts a menu's value to the height of one line; a page of its own
+                    // has room for the choices.
+                    if textSize.isAccessibilitySize {
+                        presetPicker.pickerStyle(.navigationLink)
+                    } else {
+                        presetPicker.pickerStyle(.menu)
                     }
 
                     NavigationLink {
                         CountriesListScreen()
                     } label: {
-                        HStack {
+                        SpreadRow {
                             Label("Countries", systemImage: "globe")
-                            Spacer()
+                        } value: {
                             let enabled = countries.filter { loader.isRegionEnabled($0.region) }.count
                             Text("\(enabled) on")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                         }
                     }
                     .accessibilityIdentifier("countries-link")
                 }
 
-                Section("Content Type") {
+                Section(quiet: "Content Type") {
                     ForEach(FeedLoader.ContentType.allCases) { type in
                         Button {
                             draftContentType = draftContentType == type ? .all : type
@@ -154,7 +164,7 @@ struct FilterSheetView: View {
                     }
                 }
 
-                Section("Topics") {
+                Section(quiet: "Topics") {
                     NavigationLink {
                         TaxonomyBrowseView()
                     } label: {
@@ -164,7 +174,7 @@ struct FilterSheetView: View {
                             if !loader.selectedNodeNames.isEmpty {
                                 Text(loader.selectedNodeNames.prefix(3).joined(separator: ", "))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                                     .lineLimit(1)
                             }
                         }
@@ -173,12 +183,12 @@ struct FilterSheetView: View {
                     .accessibilityValue("\(loader.selectedNodeIDs.count)")
                 }
 
-                Section("Language") {
+                Section(quiet: "Language") {
                     let languages = loader.availableLanguages
                     if languages.isEmpty {
                         Text("No language data available")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     } else {
                         ForEach(languages) { lang in
                             Button {
@@ -206,7 +216,7 @@ struct FilterSheetView: View {
                                         }
                                     }
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                                     .lineLimit(1)
                                 }
                             }
@@ -216,7 +226,7 @@ struct FilterSheetView: View {
                     }
                 }
 
-                Section("Mood") {
+                Section(quiet: "Mood") {
                     ForEach(FeedLoader.MoodFilter.allCases) { mood in
                         Button {
                             draftMood = draftMood == mood ? .all : mood
@@ -243,7 +253,7 @@ struct FilterSheetView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         // Keep the filter controls legible over visual content and in store
         // screenshots; the default material sheet can otherwise show the feed
         // through the form on newer iOS releases.

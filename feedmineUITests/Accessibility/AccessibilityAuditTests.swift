@@ -36,16 +36,12 @@ final class AccessibilityAuditTests: XCTestCase {
 
     /// Audit the main timeline screen after onboarding is complete.
     func testAccessibilityAudit_MainTimeline() throws {
-        AppLauncher.launchAccessibility(app: app, locale: "en", showOnboarding: false)
-
-        try audit(surface: "timeline", requiring: element(ScreenID.filterButton))
+        try audit("timeline", requiring: firstCard) { launch(largest: $0) }
     }
 
     /// Audit the onboarding welcome screen.
     func testAccessibilityAudit_Onboarding() throws {
-        AppLauncher.launchAccessibility(app: app, locale: "en", showOnboarding: true)
-
-        try audit(surface: "onboarding", requiring: element(ScreenID.welcomeShape))
+        try audit("onboarding", requiring: element(ScreenID.welcomeShape)) { launch(largest: $0, onboarding: true) }
     }
 
     // MARK: - Catalog
@@ -55,94 +51,40 @@ final class AccessibilityAuditTests: XCTestCase {
     /// There is no tab bar and no `catalog` screen id: the catalog is `CatalogExploreView`, titled
     /// "Catalog" at its root (`CatalogBrowserViewModel.swift:95`, `CatalogExploreView.swift:23`), presented
     /// from the debug bar, which the compact header draws only under `showDebugBar` (FeedScreen.swift).
-    /// That bar is reached, with no production change, by its own toggle: a triple tap on the feed status
-    /// chip — the "secret gesture" the chip carries (`FeedScreen.swift`).
+    /// The launch turns that bar on.
     func testAccessibilityAudit_Catalog() throws {
-        AppLauncher.launchAccessibility(app: app, locale: "en", showOnboarding: false)
-        XCTAssertTrue(
-            element(ScreenID.filterButton).waitForExistence(timeout: UIWaits.extendedTimeout),
-            "The feed must be ready before the catalog can be opened (feed chrome: filter-button, FeedScreen.swift)"
-        )
-
-        // Toggle the developer debug bar only if it is not already up — the flag persists in UserDefaults
-        // across launches, so a previous run can have left it on — then take its catalog entry. Without the
-        // entry the catalog screen cannot be presented at all, and auditing the feed instead is the defect
-        // being fixed here.
-        let exploreCatalog = app.buttons[ScreenID.catalogExploreLabel]
-        if !exploreCatalog.exists {
-            let statusChip = app.staticTexts[ScreenID.feedStatusChipLabel]
-            XCTAssertTrue(
-                statusChip.waitForExistence(timeout: UIWaits.defaultTimeout),
-                "The feed status chip ('\(ScreenID.feedStatusChipLabel)') must be on screen to toggle the debug bar — it is the toggle's only handle — and the catalog entry is not already present"
-            )
-            statusChip.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        try audit("catalog", requiring: app.navigationBars[ScreenID.catalogTitle]) {
+            launch(largest: $0, debugBar: true)
+            tap(app.buttons[ScreenID.catalogExploreLabel])
         }
-        XCTAssertTrue(
-            exploreCatalog.waitForExistence(timeout: UIWaits.defaultTimeout),
-            "The debug bar's '\(ScreenID.catalogExploreLabel)' entry (FeedScreen.swift, `showDebugBar` branch) must appear after the status chip's triple-tap toggle; the catalog has no other entry point, so without it this audit cannot be run against the catalog."
-        )
-        exploreCatalog.tap()
-
-        try audit(surface: "catalog", requiring: app.navigationBars[ScreenID.catalogTitle])
     }
 
     // MARK: - Filter sheet
 
     /// Audit the content filter sheet.
     func testAccessibilityAudit_FilterSheet() throws {
-        AppLauncher.launchAccessibility(app: app, locale: "en", showOnboarding: false)
-
-        let filterButton = element(ScreenID.filterButton)
-        XCTAssertTrue(
-            filterButton.waitForExistence(timeout: UIWaits.extendedTimeout),
-            "filter-button must be reachable before the filter sheet can be presented (FeedScreen.swift)"
-        )
-        filterButton.tap()
-
-        // The sheet is proved by its own control, not by "a sheet/button/nav title appeared somewhere":
-        // `filter-done` is the sheet's Done button (FilterSheetView.swift:242).
-        try audit(surface: "filter-sheet", requiring: element(ScreenID.filterDone))
+        try audit("filter-sheet", requiring: element(ScreenID.filterDone)) {
+            launch(largest: $0)
+            tap(element(ScreenID.filterButton))
+        }
     }
 
     // MARK: - Settings
 
     /// Audit the settings sheet.
     func testAccessibilityAudit_Settings() throws {
-        AppLauncher.launchAccessibility(app: app, locale: "en", showOnboarding: false)
-        XCTAssertTrue(
-            element(ScreenID.filterButton).waitForExistence(timeout: UIWaits.extendedTimeout),
-            "The feed must be ready before settings can be opened (feed chrome: filter-button, FeedScreen.swift)"
-        )
-
-        let moreMenu = element(ScreenID.moreMenu)
-        XCTAssertTrue(
-            moreMenu.waitForExistence(timeout: UIWaits.defaultTimeout),
-            "more-menu must exist on the feed screen (FeedScreen.swift, the compact header's `Menu`)"
-        )
-        moreMenu.tap()
-
-        // The menu is only the way in: Settings itself is the sheet whose navigation bar is titled
-        // "Settings" (SettingsSheetView.swift:272), entered by the menu's own "Settings" item
-        // (FeedScreen.swift).
-        let settingsEntry = app.buttons["Settings"]
-        XCTAssertTrue(
-            settingsEntry.waitForExistence(timeout: UIWaits.defaultTimeout),
-            "The more-menu must offer its 'Settings' item (FeedScreen.swift) — auditing the open menu is not auditing Settings"
-        )
-        settingsEntry.tap()
-
-        try audit(surface: "settings", requiring: app.navigationBars[ScreenID.settingsTitle])
+        try audit("settings", requiring: app.navigationBars[ScreenID.settingsTitle]) {
+            launch(largest: $0)
+            tap(element(ScreenID.moreMenu))
+            tap(app.buttons["Settings"])
+        }
     }
 
     // MARK: - RTL locale (Arabic)
 
     /// Verify app remains operable in right-to-left locale.
     func testAccessibilityAudit_ArabicLocale() throws {
-        AppLauncher.launchAccessibility(app: app, locale: "ar", showOnboarding: false)
-
-        // The locale is the variable here, so the surface is held constant: the feed, proved by the one
-        // identifier every feed state carries, rather than by "some button exists".
-        try audit(surface: "timeline-rtl", requiring: element(ScreenID.filterButton))
+        try audit("timeline-rtl", requiring: firstCard) { launch(largest: $0, locale: "ar") }
     }
 
     // MARK: - Loading state
@@ -166,7 +108,7 @@ final class AccessibilityAuditTests: XCTestCase {
             """)
         }
 
-        try audit(surface: "loading", requiring: loading)
+        try audit("loading", requiring: loading) { launch(largest: $0, network: "offline") }
     }
 
     // MARK: - Empty state
@@ -188,35 +130,182 @@ final class AccessibilityAuditTests: XCTestCase {
             """)
         }
 
-        try audit(surface: "empty-state", requiring: empty)
+        try audit("empty-state", requiring: empty) { launch(largest: $0, network: "offline") }
+    }
+
+    // MARK: - What the audit cannot tell
+
+    /// The feed loads behind the welcome; what cannot be seen must not be read out.
+    func testTheFeedBehindTheWelcomeIsNotReadOut() throws {
+        AppLauncher.launchAccessibility(app: app, locale: "en", showOnboarding: true)
+        XCTAssertTrue(element(ScreenID.welcomeShape).waitForExistence(timeout: UIWaits.extendedTimeout))
+        sleep(4)  // the feed behind has its cards by now
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed-item-'"))
+        XCTAssertEqual(cards.count, 0)
+        XCTAssertFalse(element(ScreenID.filterButton).exists)
+    }
+
+    /// With the largest text, a sheet opens whole and a row's name and value are each readable.
+    func testSettingsWithTheLargestText() throws {
+        AppLauncher.launchAccessibility(app: app, locale: "en", showOnboarding: false, largestText: true)
+        XCTAssertTrue(element(ScreenID.moreMenu).waitForExistence(timeout: UIWaits.extendedTimeout))
+        attachShot("largest-feed")
+        element(ScreenID.moreMenu).tap()
+        app.buttons["Settings"].tap()
+        let bar = app.navigationBars[ScreenID.settingsTitle]
+        XCTAssertTrue(bar.waitForExistence(timeout: UIWaits.defaultTimeout))
+        sleep(1)
+        attachShot("largest-settings")
+        XCTAssertLessThan(bar.frame.minY, app.frame.height * 0.2, "The sheet opens whole")
+        XCTAssertGreaterThan(app.staticTexts["Font Size"].frame.width, app.frame.width * 0.45, "The name is not squeezed")
     }
 
     // MARK: - Audit plumbing
 
-    /// The one place an audit happens.
+    private func launch(
+        largest: Bool, onboarding: Bool = false, locale: String = "en", network: String? = nil, debugBar: Bool = false
+    ) {
+        AppLauncher.launchAccessibility(
+            app: app, locale: locale, showOnboarding: onboarding, networkProfile: network,
+            largestText: largest, debugBar: debugBar
+        )
+    }
+
+    private func tap(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: UIWaits.extendedTimeout), "\(element) must be there")
+        element.tap()
+    }
+
+    /// The one place an audit happens, on a surface proved by an identifier production sets for it.
     ///
-    /// The declared surface must be on screen — proved by an identifier production sets for it — before the
-    /// audit runs; the surface's screenshot is attached under its own name. If the surface is not there the
-    /// audit is **not** run: `continueAfterFailure` is on, so an `XCTAssert` alone would fall through into
-    /// auditing the wrong screen, which is precisely the failure this file was rewritten to remove.
-    private func audit(surface: String, requiring element: XCUIElement) throws {
+    /// Xcode's audit judges text by shrinking and growing it in place, and it is often wrong: of two labels of the
+    /// same colour on the same line it fails one. So contrast is measured here, from the pixels of every text on
+    /// screen, and must reach 4.5:1. A text size issue stands unless the same text, on the same
+    /// surface opened with the largest text, is drawn larger.
+    private func audit(_ surface: String, requiring element: XCUIElement, open: (Bool) -> Void) throws {
+        open(false)
         guard element.waitForExistence(timeout: UIWaits.extendedTimeout) else {
-            XCTFail("Refusing to audit '\(surface)': its surface ('\(element.identifier)') is not on screen, so the audit would land on whatever replaced it.")
+            XCTFail("Refusing to audit '\(surface)': it is not on screen, so the audit would land on whatever replaced it.")
             return
         }
+        settle()
+        attachShot(surface)
+        let screen = try XCTUnwrap(app.screenshot().image.cgImage)
+        let scale = CGFloat(screen.width) / app.frame.width
 
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "audit-\(surface)"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        let isFeed = surface.hasPrefix("timeline")  // a sheet has the feed's cards behind it
 
-        // Every issue still fails the test (`false` = not handled); it is only named first, because the
-        // failure Xcode records says "Contrast failed" without saying what failed it.
+        var sizes: [String: CGFloat] = [:]
         try app.performAccessibilityAudit { issue in
-            let subject = issue.element.map { "\($0.elementType.rawValue) id='\($0.identifier)' label='\($0.label.prefix(60))' frame=\($0.frame)" }
-            print("AUDIT \(surface) | \(issue.compactDescription) | \(subject ?? "no element")")
-            return false
+            let subject = issue.element
+            var label = subject?.label ?? ""
+            if label.isEmpty { label = subject?.placeholderValue ?? "" }
+            let frame = subject?.frame ?? .zero
+            switch issue.auditType {
+            case .contrast: return true  // measured below, on every text there is
+            case .dynamicType, .textClipped:
+                // Bars do not grow, the system's own included. A card's text is a preview, cut on purpose: the
+                // article has it whole, and with very large text the title is never cut.
+                if frame.maxY < 125 || (isFeed && self.isInCard(frame)) { return true }
+                guard !label.isEmpty else { break }
+                sizes[label] = frame.height
+                return true
+            default: break
+            }
+            print("AUDIT \(surface) | \(issue.compactDescription) | '\(label.prefix(60))' \(frame)")
+            // Words inside a story's photo, and the name a source gave itself, are not the app's to change.
+            return isFeed && (issue.auditType == .elementDetection && subject == nil
+                || issue.auditType == .sufficientElementDescription && self.cardTexts.contains(label))
         }
+
+        // Every text wholly on screen, below the bar, and not a card covered by a sheet.
+        let page = CGRect(x: 0, y: 125, width: app.frame.width, height: app.frame.height - 160)
+        let texts = app.staticTexts.allElementsBoundByIndex.prefix(60).map { ($0.label, $0.frame) }
+        let covered = isFeed ? [] : cardTexts
+        var measured = 0
+        for (label, frame) in texts where !frame.isEmpty && page.contains(frame) {
+            if covered.contains(label) { continue }
+            let ratio = Self.contrast(in: screen, frame.applying(.init(scaleX: scale, y: scale)))
+            measured += 1
+            XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(surface): '\(label.prefix(50))' can be read against its background")
+        }
+        print("AUDIT \(surface) | contrast measured on \(measured) texts")
+        XCTAssertGreaterThan(measured, 0)
+
+        guard !sizes.isEmpty else { return }
+
+        open(true)
+        XCTAssertTrue(element.waitForExistence(timeout: UIWaits.extendedTimeout))
+        settle()
+        attachShot("\(surface)-largest")
+        for (label, height) in sizes {
+            let text = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", label, label)).firstMatch
+            for _ in 0..<12 where !text.exists { app.swipeUp(velocity: 700) }
+            XCTAssertTrue(text.exists, "\(surface): '\(label)' is still there with the largest text")
+            guard text.exists else { continue }
+            print("AUDIT \(surface) | size \(height) -> \(text.frame.height) | \(label.prefix(50))")
+            XCTAssertGreaterThan(text.frame.height, height * 1.4, "\(surface): '\(label)' grows with the reader's text")
+        }
+    }
+
+    /// Text still fading in fails the contrast audit whatever its colour, and iOS draws a half-height sheet at 91% of
+    /// its size: whole, it is drawn at its own, and more of it is audited.
+    private func settle() {
+        let bar = app.navigationBars.firstMatch
+        if bar.exists, bar.frame.minY > app.frame.height * 0.3 {
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
+        }
+        sleep(2)
+    }
+
+    private func isInCard(_ frame: CGRect) -> Bool {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed-item-'"))
+            .allElementsBoundByIndex.prefix(6).contains { $0.frame.insetBy(dx: -1, dy: -1).contains(frame) }
+    }
+
+    /// The texts of the cards, wherever they are drawn.
+    private var cardTexts: Set<String> {
+        Set(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed-item-'"))
+            .allElementsBoundByIndex.prefix(6).flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) })
+    }
+
+    /// WCAG contrast between the background, the commonest shade in the area, and the shade farthest from it.
+    private static func contrast(in image: CGImage, _ area: CGRect) -> Double {
+        let area = area.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !area.isEmpty, let crop = image.cropping(to: area) else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+        guard let context = CGContext(
+            data: &pixels, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: crop.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return 0 }
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        func linear(_ part: UInt8) -> Double {
+            let value = Double(part) / 255
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        var shades: [Int: Int] = [:]
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let light = 0.2126 * linear(pixels[index]) + 0.7152 * linear(pixels[index + 1]) + 0.0722 * linear(pixels[index + 2])
+            shades[Int(light * 1000), default: 0] += 1
+        }
+        guard let page = shades.max(by: { $0.value < $1.value })?.key else { return 0 }
+        // A shade a few stray pixels have is not the text's.
+        let inked = shades.filter { $0.value >= 4 }.keys.map { shade in
+            (Double(max(shade, page)) / 1000 + 0.05) / (Double(min(shade, page)) / 1000 + 0.05)
+        }
+        return inked.max() ?? 0
+    }
+
+    private func attachShot(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "audit-\(name)"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private var firstCard: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed-item-'")).firstMatch
     }
 
     /// Match on identifier across every descendant, in whichever element type the view produced it:

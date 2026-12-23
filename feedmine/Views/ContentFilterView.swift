@@ -21,11 +21,11 @@ struct ContentFilterView: View {
                     if store.isEnabled && store.totalHiddenToday > 0 {
                         HStack {
                             Image(systemName: "info.circle")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                                 .font(.caption)
                             Text("\(store.totalHiddenToday) items hidden today")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                             Spacer()
                             Button("Reset") {
                                 store.resetDailyCounts()
@@ -36,6 +36,7 @@ struct ContentFilterView: View {
                     }
                 } footer: {
                     Text("Hide articles containing specific words. Filters apply to titles and excerpts in any language.")
+                        .foregroundStyle(.quiet)
                 }
 
                 // MARK: - Templates
@@ -45,8 +46,10 @@ struct ContentFilterView: View {
                     }
                 } header: {
                     Text("Templates")
+                        .foregroundStyle(.quiet)
                 } footer: {
                     Text("Pre-configured filters with keywords translated in 33 languages. Tap to enable.")
+                        .foregroundStyle(.quiet)
                 }
 
                 // MARK: - Custom Rules
@@ -66,10 +69,14 @@ struct ContentFilterView: View {
                     }
                 } header: {
                     Text("Custom Rules")
+                        .foregroundStyle(.quiet)
                 } footer: {
-                    if customFilters.isEmpty {
-                        Text("Add your own keywords to hide specific topics. Separate multiple words with commas.")
+                    Group {
+                        if customFilters.isEmpty {
+                            Text("Add your own keywords to hide specific topics. Separate multiple words with commas.")
+                        }
                     }
+                    .foregroundStyle(.quiet)
                 }
             }
             .navigationTitle("Content Filters")
@@ -96,7 +103,7 @@ struct ContentFilterView: View {
                 Text("Enter words separated by commas. Articles containing any of these words will be hidden.")
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 
@@ -121,7 +128,7 @@ struct ContentFilterView: View {
             HStack(spacing: 12) {
                 Image(systemName: templateIcon(filter.templateKey))
                     .font(.body)
-                    .foregroundStyle(filter.isEnabled ? engine.ink : .secondary)
+                    .foregroundStyle(filter.isEnabled ? engine.ink : Color.quiet)
                     .frame(width: 24)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -129,7 +136,7 @@ struct ContentFilterView: View {
                         .foregroundStyle(.primary)
                     Text(keywordPreview(filter))
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.quiet)
                         .lineLimit(1)
                 }
 
@@ -160,14 +167,14 @@ struct ContentFilterView: View {
     private func customRow(_ filter: ContentFilter) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "text.word.spacing")
-                .foregroundStyle(filter.isEnabled ? engine.ink : .secondary)
+                .foregroundStyle(filter.isEnabled ? engine.ink : Color.quiet)
                 .frame(width: 24)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(filter.name)
                 Text(filter.keywords.joined(separator: ", "))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.quiet)
                     .lineLimit(1)
             }
 

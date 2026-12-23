@@ -259,113 +259,116 @@ struct FeedEmptyStateView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        // As tall as the screen, or taller with very large text, and then it scrolls.
+        GeometryReader { screen in
+            ScrollView {
+                VStack(spacing: 24) {
+                    Spacer()
 
-            // Progress spinner during refresh — shows work is happening
-            if display.isRefreshing {
-                ProgressView()
-                    .tint(engine.ink)
-                    .scaleEffect(1.2)
-            }
+                    // Progress spinner during refresh — shows work is happening
+                    if display.isRefreshing {
+                        ProgressView()
+                            .tint(engine.ink)
+                            .scaleEffect(1.2)
+                    }
 
-            // Icon
-            ZStack {
-                Circle()
-                    .fill(engine.ink.opacity(0.1))
-                    .frame(width: 100, height: 100)
+                    // Icon
+                    ZStack {
+                        Circle()
+                            .fill(engine.ink.opacity(0.1))
+                            .frame(width: 100, height: 100)
 
-                Image(systemName: display.iconName)
-                    .font(.system(size: 40))
-                    .foregroundStyle(engine.ink)
-            }
+                        Image(systemName: display.iconName)
+                            .font(.system(size: 40))
+                            .foregroundStyle(engine.ink)
+                    }
 
-            // Title
-            Text(display.title)
-                .font(.title3)
-                .fontWeight(.bold)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .minimumScaleFactor(0.82)
-                .frame(maxWidth: 360)
-                .padding(.horizontal, 24)
-                .accessibilityIdentifier("feed-empty-title")
+                    // Title
+                    Text(display.title)
+                        .font(.title3)
+                        .fontWeight(.bold)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 360)
+                        .padding(.horizontal, 24)
+                        .accessibilityIdentifier("feed-empty-title")
 
-            // Description
-            Text(display.description(circadian: circadianNoArticlesMessage))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(4)
-                .minimumScaleFactor(0.9)
-                .padding(.horizontal, 32)
+                    // Description
+                    Text(display.description(circadian: circadianNoArticlesMessage))
+                        .font(.subheadline)
+                        .foregroundStyle(.quiet)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
 
-            // Fetching progress
-            if let progressText = display.progressText {
-                HStack(spacing: 4) {
-                    ProgressView()
-                        .scaleEffect(0.7)
-                    Text(progressText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.top, 8)
-            }
-
-            // Action buttons
-            if display.showActions {
-                VStack(spacing: 12) {
-                    if display.showOpenFilters {
-                        Button {
-                            let impact = UIImpactFeedbackGenerator(style: .light)
-                            impact.impactOccurred()
-                            showFilters = true
-                        } label: {
-                            HStack {
-                                Image(systemName: "line.3.horizontal.decrease")
-                                Text("Open Filters")
-                            }
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .frame(maxWidth: 200)
+                    // Fetching progress
+                    if let progressText = display.progressText {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                            Text(progressText)
+                                .font(.caption)
+                                .foregroundStyle(.quiet)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(engine.fill)
-                        .controlSize(.large)
-                    } else {
-                        Button {
-                            let impact = UIImpactFeedbackGenerator(style: .light)
-                            impact.impactOccurred()
-                            Task {
-                                if let onRefresh {
-                                    await onRefresh()
-                                } else {
-                                    await loader.refresh()
+                        .padding(.top, 8)
+                    }
+
+                    // Action buttons
+                    if display.showActions {
+                        VStack(spacing: 12) {
+                            if display.showOpenFilters {
+                                Button {
+                                    let impact = UIImpactFeedbackGenerator(style: .light)
+                                    impact.impactOccurred()
+                                    showFilters = true
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "line.3.horizontal.decrease")
+                                        Text("Open Filters")
+                                    }
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+                                    .frame(maxWidth: 200)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(engine.fill)
+                                .controlSize(.large)
+                            } else {
+                                Button {
+                                    let impact = UIImpactFeedbackGenerator(style: .light)
+                                    impact.impactOccurred()
+                                    Task {
+                                        if let onRefresh {
+                                            await onRefresh()
+                                        } else {
+                                            await loader.refresh()
+                                        }
+                                    }
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "arrow.clockwise")
+                                        Text("Refresh Now")
+                                    }
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+                                    .frame(maxWidth: 200)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(engine.fill)
+                                .controlSize(.large)
+
+                                if let tip = display.disabledSourcesTip {
+                                    Text(tip)
+                                        .font(.caption)
+                                        .foregroundStyle(.quiet)
                                 }
                             }
-                        } label: {
-                            HStack {
-                                Image(systemName: "arrow.clockwise")
-                                Text("Refresh Now")
-                            }
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .frame(maxWidth: 200)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(engine.fill)
-                        .controlSize(.large)
-
-                        if let tip = display.disabledSourcesTip {
-                            Text(tip)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                         }
                     }
-                }
-            }
 
-            Spacer()
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, minHeight: max(0, screen.size.height - 40))
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(.top, 40)
         .accessibilityIdentifier("feed-empty-state")

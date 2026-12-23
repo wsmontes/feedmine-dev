@@ -29,15 +29,17 @@ struct SourceManagementView: View {
                     }
                     .disabled(isImporting)
                     if let importMessage {
-                        Text(importMessage).font(.caption).foregroundStyle(.secondary)
+                        Text(importMessage).font(.caption).foregroundStyle(.quiet)
                     }
                     NavigationLink { ExportView() } label: {
                         Label("Export Sources", systemImage: "square.and.arrow.up")
                     }
                 } header: {
                     Text("Import & Export")
+                        .foregroundStyle(.quiet)
                 } footer: {
                     Text("Import an OPML file or export in multiple formats (OPML, CSV, Markdown, HTML, JSON).")
+                        .foregroundStyle(.quiet)
                 }
 
                 Section {
@@ -45,13 +47,14 @@ struct SourceManagementView: View {
                         Text("Enabled")
                         Spacer()
                         Text("\(loader.enabledSources.count) of \(loader.sources.count)")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                 } footer: {
                     Text("When you turn a source off, its posts leave the feed.")
+                        .foregroundStyle(.quiet)
                 }
 
-                Section("Categories") {
+                Section(quiet: "Categories") {
                     ForEach(categories, id: \.name) { category in
                         NavigationLink {
                             CategorySourcesView(name: category.name, sources: category.sources)
@@ -80,7 +83,7 @@ struct SourceManagementView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
         .onDisappear { checkTask?.cancel() }
         .fileImporter(
@@ -122,8 +125,10 @@ struct SourceManagementView: View {
             .disabled(isChecking)
         } header: {
             Text("Added by You")
+                .foregroundStyle(.quiet)
         } footer: {
             Text("Swipe a source to remove it.")
+                .foregroundStyle(.quiet)
         }
     }
 
@@ -208,7 +213,7 @@ private struct SourceToggleRow: View {
         )) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(source.title).font(.subheadline)
-                Text(source.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text(source.url).font(.caption2).foregroundStyle(.quiet).lineLimit(1)
             }
         }
         .tint(.green)

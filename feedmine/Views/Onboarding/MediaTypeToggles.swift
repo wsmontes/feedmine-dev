@@ -9,7 +9,7 @@ struct MediaTypeToggles: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(localized: "Content types"))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
 
             ForEach(MediaType.allCases, id: \.self) { type in
                 Toggle(isOn: Binding(

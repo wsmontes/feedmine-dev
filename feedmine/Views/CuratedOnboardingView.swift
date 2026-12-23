@@ -231,7 +231,7 @@ struct CuratedProfileControls: View {
                     .font(.headline)
                 Text("All sources clear the showcase quality floor. These controls describe the kind of editorial voice you want.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
 
                 ForEach(CuratedEditorialStyle.allCases) { style in
                     editorialControl(style)
@@ -248,7 +248,7 @@ struct CuratedProfileControls: View {
                     Text("\(Int(profile.discoveryLevel * 100))%")
                         .font(.subheadline)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
                 Slider(
                     value: Binding(
@@ -263,7 +263,7 @@ struct CuratedProfileControls: View {
                     Text("Exploratory")
                 }
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
 
                 Divider()
 
@@ -279,7 +279,7 @@ struct CuratedProfileControls: View {
                             .fontWeight(.semibold)
                         Text("Only explicit opens and choices — never a passing scroll.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                 }
                 .tint(accent)
@@ -303,7 +303,7 @@ struct CuratedProfileControls: View {
                 if confidence > 0 {
                     Text(confidenceLabel(confidence))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
                 Text(signedWeight(weight))
                     .font(.caption)
@@ -338,7 +338,7 @@ struct CuratedProfileControls: View {
                 if confidence > 0 {
                     Text(confidenceLabel(confidence))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
                 Text(signedWeight(weight))
                     .font(.caption)

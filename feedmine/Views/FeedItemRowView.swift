@@ -64,10 +64,10 @@ struct FeedItemRowView: View {
                         .foregroundStyle(categoryColor(item.category))
                     Text("·")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                     Text(item.sourceTitle)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                     Spacer()
                     if isBookmarked {
                         Image(systemName: "bookmark.fill")
@@ -80,11 +80,11 @@ struct FeedItemRowView: View {
                     .font(.subheadline)
                     .fontWeight(.medium)
                     .lineLimit(2)
-                    .foregroundStyle(isRead ? .secondary : .primary)
+                    .foregroundStyle(isRead ? .quiet : Color.primary)
 
                 Text(item.statedDate.map(formattedDate) ?? "")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
             }
         }
         .padding(.horizontal, 14)

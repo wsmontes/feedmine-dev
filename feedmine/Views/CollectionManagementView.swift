@@ -34,7 +34,7 @@ struct CollectionManagementView: View {
                                         Spacer()
                                         Text("\(collection.memberCount) sources")
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(.quiet)
                                     }
                                 }
                                 .swipeActions(edge: .trailing) {
@@ -54,6 +54,7 @@ struct CollectionManagementView: View {
                             .onMove(perform: moveCollections)
                         } footer: {
                             Text("Collections reference sources by their normalized feed address. Deleting one removes only the playlist, never the source or its OPML placement.")
+                                .foregroundStyle(.quiet)
                         }
                     }
                 }
@@ -111,7 +112,7 @@ struct CollectionManagementView: View {
             }
         }
         .task { await reload() }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 
@@ -170,12 +171,13 @@ private struct SourceCollectionDetailView: View {
                 .disabled(members.isEmpty)
             } footer: {
                 Text("Opening refreshes this exact set of sources and merges their available posts into one feed.")
+                    .foregroundStyle(.quiet)
             }
 
-            Section("Sources") {
+            Section(quiet: "Sources") {
                 if members.isEmpty {
                     Text("Add sources from a card or source result.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
                 ForEach(members) { member in
                     Button {
@@ -183,19 +185,19 @@ private struct SourceCollectionDetailView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: icon(for: member.mediaKind))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                                 .frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(member.title).foregroundStyle(.primary)
                                 Text(URL(string: member.sourceURL)?.host ?? member.sourceURL)
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                                     .lineLimit(1)
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.quiet)
                         }
                     }
                     .swipeActions {
@@ -256,10 +258,10 @@ struct AddSourceToCollectionSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Collections") {
+                Section(quiet: "Collections") {
                     if collections.isEmpty {
                         Text("Create the first collection below.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                     ForEach(collections) { collection in
                         Button { Task { await toggle(collection) } } label: {
@@ -269,14 +271,14 @@ struct AddSourceToCollectionSheet: View {
                                 if memberships.contains(collection.id) {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
                                 } else {
-                                    Image(systemName: "circle").foregroundStyle(.tertiary)
+                                    Image(systemName: "circle").foregroundStyle(.quiet)
                                 }
                             }
                         }
                     }
                 }
 
-                Section("Create and add") {
+                Section(quiet: "Create and add") {
                     TextField("Collection name", text: $newName)
                     Button {
                         Task { await createAndAdd() }
@@ -295,7 +297,7 @@ struct AddSourceToCollectionSheet: View {
             }
         }
         .task { await reload() }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
         .alert("Could not update collections", isPresented: Binding(
             get: { errorMessage != nil },
@@ -360,7 +362,7 @@ struct SourceFeedView: View {
                         HStack(spacing: 10) {
                             ProgressView()
                             Text(items.isEmpty ? "Loading every post available from this source…" : "Checking the source for more posts…")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                         }
                         .padding()
                     }
@@ -429,7 +431,7 @@ struct SourceFeedView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(source.title).font(.title2.bold())
                     if let host = source.displayHost {
-                        Text(host).font(.caption).foregroundStyle(.secondary)
+                        Text(host).font(.caption).foregroundStyle(.quiet)
                     }
                 }
                 Spacer()
@@ -462,7 +464,7 @@ struct SourceFeedView: View {
                 }
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.quiet)
 
             if !source.defaultEnabled {
                 Label(
@@ -470,7 +472,7 @@ struct SourceFeedView: View {
                     systemImage: "archivebox"
                 )
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
             }
 
             HStack {
@@ -486,7 +488,7 @@ struct SourceFeedView: View {
 
             Text("Includes all posts currently exposed by the feed plus retained local history. A publisher website may keep older archives that RSS/Atom does not expose.")
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.quiet)
         }
         .padding(16)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))

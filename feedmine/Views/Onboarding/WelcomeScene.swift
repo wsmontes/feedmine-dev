@@ -10,6 +10,7 @@ struct WelcomeScene: View {
     @Environment(FeedLoader.self) private var loader
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var appeared = false
 
     static let page = Color(hex: "#050A18")
@@ -23,10 +24,12 @@ struct WelcomeScene: View {
             // Cascading real feed cards
             cardCascade
 
-            // Foreground content: with very large text it is taller than the screen, and scrolls.
-            ViewThatFits(in: .vertical) {
-                foreground
-                ScrollView { foreground.padding(.top, 40) }
+            // As tall as the screen, or taller with very large text, and then it scrolls.
+            GeometryReader { screen in
+                ScrollView {
+                    foreground.frame(minHeight: screen.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .onAppear {
@@ -81,19 +84,13 @@ struct WelcomeScene: View {
                 .offset(y: appeared ? 0 : 16)
 
             // Trust signals
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    trustBadge(String(localized: "On-device"))
-                    Circle().fill(quiet).frame(width: 2, height: 2)
-                    trustBadge(String(localized: "No account"))
-                    Circle().fill(quiet).frame(width: 2, height: 2)
-                    trustBadge(String(localized: "Fully editable"))
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    trustBadge(String(localized: "On-device"))
-                    trustBadge(String(localized: "No account"))
-                    trustBadge(String(localized: "Fully editable"))
-                }
+            let badges = textSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 16))
+            badges {
+                trustBadge(String(localized: "On-device"))
+                trustBadge(String(localized: "No account"))
+                trustBadge(String(localized: "Fully editable"))
             }
             .font(.caption)
             .foregroundStyle(quiet)

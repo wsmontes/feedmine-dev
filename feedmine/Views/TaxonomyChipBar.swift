@@ -184,7 +184,7 @@ private struct FilterLensChip: View {
                 Image(systemName: "xmark")
                     .font(.caption2.weight(.bold))
                     .imageScale(.small)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
             }
             .foregroundStyle(.primary)
             .padding(.horizontal, 9)

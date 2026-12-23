@@ -20,7 +20,7 @@ struct StatsShareCard: View {
                 Spacer()
                 Text("My Stats")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
             }
             .padding(24)
 
@@ -40,7 +40,7 @@ struct StatsShareCard: View {
                 HStack {
                     Text("Top Category")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                     Spacer()
                     Text(topCategory)
                         .font(.caption)
@@ -49,7 +49,7 @@ struct StatsShareCard: View {
                 HStack {
                     Text("Sources")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                     Spacer()
                     Text("\(sourceCount)")
                         .font(.caption)
@@ -63,11 +63,11 @@ struct StatsShareCard: View {
             HStack {
                 Text("via feedmine.app")
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.quiet)
                 Spacer()
                 Text(Date(), style: .date)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.quiet)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 20)
@@ -95,7 +95,7 @@ struct StatBlock: View {
                 .fontWeight(.heavy)
             Text(label)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
         }
         .frame(maxWidth: .infinity)
     }

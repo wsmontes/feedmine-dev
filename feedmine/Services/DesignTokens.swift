@@ -169,3 +169,52 @@ private func scaleLightness(_ level: Int) -> Double {
 private func lerp(from a: Double, to b: Double, t: Double) -> Double {
     a + (b - a) * max(0, min(1, t))
 }
+
+// MARK: - Readable text
+
+extension ShapeStyle where Self == Color {
+    /// Text of less weight that can still be read. The system's secondary gray is 3.3:1 on a grouped page, under
+    /// the 4.5:1 small text needs; this is above 7:1 in light and dark.
+    static var quiet: Color { Color.primary.opacity(0.68) }
+}
+
+extension Section where Parent == Text, Content: View, Footer == EmptyView {
+    /// A titled section whose title can be read: the system draws it in its secondary gray.
+    init(quiet title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { Text(title).foregroundStyle(.quiet) })
+    }
+}
+
+/// A name and its value on one line, or one under the other in very large text, where a line holds neither.
+struct SpreadRow<Name: View, Value: View>: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ViewBuilder let name: Name
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        let stacked = textSize.isAccessibilitySize
+        let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
+        row {
+            name
+            if !stacked { Spacer() }
+            value
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct SheetHeight: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+    let detents: Set<PresentationDetent>
+
+    func body(content: Content) -> some View {
+        content.presentationDetents(textSize.isAccessibilitySize ? [.large] : detents)
+    }
+}
+
+extension View {
+    /// A sheet's heights. With very large text half a screen holds two rows, so it opens whole.
+    func sheetHeights(_ detents: Set<PresentationDetent>) -> some View {
+        modifier(SheetHeight(detents: detents))
+    }
+}

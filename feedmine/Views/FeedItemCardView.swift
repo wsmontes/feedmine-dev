@@ -62,9 +62,6 @@ struct FeedItemCardView: View, Equatable {
     /// presentation-driven image decisions are correct without rendering.
     var hasImageTest: Bool { hasImage }
 
-    /// The excerpt and the date. The system's secondary and tertiary greys do not reach a readable
-    /// contrast on the card's tinted background.
-    private static let quiet = Color.primary.opacity(0.68)
 
     private var titleFont: Font {
         switch fontSize {
@@ -170,7 +167,7 @@ struct FeedItemCardView: View, Equatable {
                 .font(titleFont)
                 .fontWeight(engine.activeFontWeight ?? .semibold)
                 .lineLimit(titleLines)
-                .foregroundStyle(isRead ? .secondary : .primary)
+                .foregroundStyle(isRead ? .quiet : Color.primary)
                 .padding(.horizontal, 12)
                 // Keyed on the reserved frame, never on whether bytes have arrived: with `hasImage` the
                 // title jumped 4 pt the moment an image landed — including in the in-place media heal,
@@ -180,7 +177,7 @@ struct FeedItemCardView: View, Equatable {
             // Excerpt
             Text(item.excerpt)
                 .font(bodyFont)
-                .foregroundStyle(Self.quiet)
+                .foregroundStyle(.quiet)
                 .lineLimit(3)
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
@@ -188,8 +185,8 @@ struct FeedItemCardView: View, Equatable {
             // Meta row — date only
             HStack {
                 Text(item.statedDate.map(formattedDate) ?? "")
-                    .font(.caption2)
-                    .foregroundStyle(Self.quiet)
+                    .font(.caption)
+                    .foregroundStyle(.quiet)
                 Spacer()
             }
             .padding(.horizontal, 12)
@@ -260,19 +257,19 @@ struct FeedItemCardView: View, Equatable {
                     .font(titleFont)
                     .fontWeight(engine.activeFontWeight ?? .semibold)
                     .lineLimit(titleLines)
-                    .foregroundStyle(isRead ? .secondary : .primary)
+                    .foregroundStyle(isRead ? .quiet : Color.primary)
                     .padding(.top, 4)
 
                 Text(item.excerpt)
                     .font(.system(size: CircadianEngine.scaled(11, for: textSize)))
-                    .foregroundStyle(Self.quiet)
+                    .foregroundStyle(.quiet)
                     .lineLimit(2)
                     .padding(.top, 3)
 
                 HStack {
                     Text(item.statedDate.map(formattedDate) ?? "")
-                        .font(.caption2)
-                        .foregroundStyle(Self.quiet)
+                        .font(.caption)
+                        .foregroundStyle(.quiet)
                     Spacer()
                 }
                 .padding(.top, 4)
@@ -338,25 +335,33 @@ struct FeedItemCardView: View, Equatable {
 
     private var sourceRow: some View {
         HStack(spacing: 4) {
-            Text(item.sourceTitle)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
+            // Beside its badge a name in very large text is cut to a few letters: there the badges go under it.
+            let row = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 4))
+            row {
+                Text(item.sourceTitle)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.primary)
+                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
 
-            // Badges are the presentation's decision (PR-13): this only chooses the label, the colour
-            // and the order, which is the same order the runtime stated.
-            ForEach(Array(affordances.badges.enumerated()), id: \.offset) { _, badge in
-                switch badge {
-                case .podcast:
-                    mediaBadge(String(localized: "Podcast"), color: .purple)
-                    if let duration = affordances.durationLabel {
-                        Text(duration).font(.caption2).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    // Badges are the presentation's decision (PR-13): this only chooses the label, the colour
+                    // and the order, which is the same order the runtime stated.
+                    ForEach(Array(affordances.badges.enumerated()), id: \.offset) { _, badge in
+                        switch badge {
+                        case .podcast:
+                            mediaBadge(String(localized: "Podcast"), color: .purple)
+                            if let duration = affordances.durationLabel {
+                                Text(duration).font(.caption).foregroundStyle(.quiet)
+                            }
+                        case .video:
+                            mediaBadge(String(localized: "Video"), color: .red)
+                        case .new:
+                            mediaBadge(String(localized: "New"), color: .blue)
+                        }
                     }
-                case .video:
-                    mediaBadge(String(localized: "Video"), color: .red)
-                case .new:
-                    mediaBadge(String(localized: "New"), color: .blue)
                 }
             }
 
@@ -397,7 +402,7 @@ struct FeedItemCardView: View, Equatable {
                     } label: {
                         Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
                             .font(.caption)
-                            .foregroundStyle(isBookmarked ? .yellow : .secondary)
+                            .foregroundStyle(isBookmarked ? .yellow : Color.quiet)
                             .contentTransition(.symbolEffect(.replace))
                             // A finger's worth of target, without growing the line: a miss here opens the article.
                             .frame(width: 44, height: 44)
@@ -478,7 +483,7 @@ struct FeedItemCardView: View, Equatable {
 
     private func mediaBadge(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.caption2).fontWeight(.heavy)
+            .font(.caption).fontWeight(.heavy)
             .foregroundStyle(color.mix(with: .primary, by: 0.4))
             .padding(.horizontal, 5).padding(.vertical, 1)
             .background(color.opacity(0.1))

@@ -44,7 +44,7 @@ struct MiniPlayerBar: View {
                         RoundedRectangle(cornerRadius: 6)
                             .fill(Color(.systemGray5))
                             .frame(width: 40, height: 40)
-                            .overlay(Image(systemName: "waveform").font(.caption).foregroundStyle(.secondary))
+                            .overlay(Image(systemName: "waveform").font(.caption).foregroundStyle(.quiet))
                     }
 
                     // Title + source
@@ -55,7 +55,7 @@ struct MiniPlayerBar: View {
                             .lineLimit(1)
                         Text(item.sourceTitle)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
 
                     Spacer()
@@ -63,7 +63,7 @@ struct MiniPlayerBar: View {
                     // Time
                     Text(player.currentTimeFormatted)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                         .monospacedDigit()
 
                     // Play/Pause
@@ -85,7 +85,7 @@ struct MiniPlayerBar: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title3)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -151,7 +151,7 @@ struct FullPlayerView: View {
                         .overlay(
                             Image(systemName: "waveform")
                                 .font(.system(size: 60))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                         )
                         .contextMenu { playerContextMenu }
                 }
@@ -164,7 +164,7 @@ struct FullPlayerView: View {
                         .multilineTextAlignment(.center)
                     Text(player.currentItem?.sourceTitle ?? "")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
                 .padding(.horizontal, 32)
 
@@ -181,12 +181,12 @@ struct FullPlayerView: View {
                     HStack {
                         Text(player.currentTimeFormatted)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                             .monospacedDigit()
                         Spacer()
                         Text(player.durationFormatted)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                             .monospacedDigit()
                     }
                 }
@@ -232,7 +232,7 @@ struct FullPlayerView: View {
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.title3)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                             .frame(width: 32, height: 32)
                     }
                 }
@@ -247,7 +247,7 @@ struct FullPlayerView: View {
                         Text("Podcast · \(dur)")
                             .font(.caption2)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                     .padding(.bottom, 16)
                 }
             }

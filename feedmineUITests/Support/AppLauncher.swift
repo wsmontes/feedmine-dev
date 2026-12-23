@@ -79,7 +79,9 @@ enum AppLauncher {
     static func accessibilityArguments(
         locale: String = "en",
         showOnboarding: Bool = false,
-        networkProfile: String? = nil
+        networkProfile: String? = nil,
+        largestText: Bool = false,
+        debugBar: Bool = false
     ) -> [String] {
         var args: [String] = [
             "-ui-testing",
@@ -90,6 +92,11 @@ enum AppLauncher {
         if let net = networkProfile {
             args.append(contentsOf: ["-network-profile", net])
         }
+        // The debug bar outlives a launch, and it is not part of the product being audited.
+        args += ["-showDebugBar", debugBar ? "YES" : "NO"]
+        if largestText {
+            args += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
         return args
     }
 
@@ -98,12 +105,16 @@ enum AppLauncher {
         app: XCUIApplication,
         locale: String = "en",
         showOnboarding: Bool = false,
-        networkProfile: String? = nil
+        networkProfile: String? = nil,
+        largestText: Bool = false,
+        debugBar: Bool = false
     ) {
         app.launchArguments = accessibilityArguments(
             locale: locale,
             showOnboarding: showOnboarding,
-            networkProfile: networkProfile
+            networkProfile: networkProfile,
+            largestText: largestText,
+            debugBar: debugBar
         )
         app.launch()
     }

@@ -44,7 +44,7 @@ private struct TaxonomyLevelView: View {
                 Section {
                     HStack {
                         Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                         TextField("Search topics...", text: $searchText)
                             .autocorrectionDisabled()
                             .textFieldStyle(.plain)
@@ -55,7 +55,7 @@ private struct TaxonomyLevelView: View {
                                 searchResults = []
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                             }
                             .buttonStyle(.plain)
                         }
@@ -91,20 +91,20 @@ private struct TaxonomyLevelView: View {
                             Image(systemName: store.selectedNodeIDs.contains(node.id)
                                   ? "checkmark.circle.fill"
                                   : "circle")
-                                .foregroundStyle(store.selectedNodeIDs.contains(node.id) ? .blue : .secondary)
+                                .foregroundStyle(store.selectedNodeIDs.contains(node.id) ? .blue : Color.quiet)
                             Text("All \(node.name)")
                                 .fontWeight(.medium)
                             Spacer()
                             if let lang = node.language {
                                 Text(lang.uppercased())
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                                     .padding(.horizontal, 4).padding(.vertical, 1)
                                     .background(.quaternary, in: Capsule())
                             }
                             Text("\(node.feedCount) feeds")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                         }
                     }
                     .buttonStyle(.plain)
@@ -144,19 +144,19 @@ private struct TaxonomyLevelView: View {
             Image(systemName: store.selectedNodeIDs.contains(child.id)
                   ? "checkmark.circle.fill"
                   : "circle")
-                .foregroundStyle(store.selectedNodeIDs.contains(child.id) ? .blue : .secondary)
+                .foregroundStyle(store.selectedNodeIDs.contains(child.id) ? .blue : Color.quiet)
             Text(child.name)
             if let lang = child.language {
                 Text(lang.uppercased())
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                     .padding(.horizontal, 4).padding(.vertical, 1)
                     .background(.quaternary, in: Capsule())
             }
             Spacer()
             Text("\(child.feedCount)")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
         }
     }
 
@@ -181,19 +181,19 @@ private struct TaxonomyLevelView: View {
                     if !breadcrumb.isEmpty {
                         Text(breadcrumb)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                             .lineLimit(1)
                     }
                     if let lang = node.language {
                         Text(lang.uppercased())
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.quiet)
                     }
                 }
                 Spacer()
                 Text("\(node.feedCount)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
             }
         }
         .buttonStyle(.plain)

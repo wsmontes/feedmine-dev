@@ -40,7 +40,7 @@ struct BookmarkBoxesView: View {
                             Label(box.name, systemImage: "folder")
                                 .fontWeight(box.id == (loader.preferredBookmarkListID ?? boxes.first(where: { $0.isDefault })?.id) ? .bold : .regular)
                             Spacer()
-                            Text("\(box.itemCount)").font(.caption).foregroundStyle(.secondary)
+                            Text("\(box.itemCount)").font(.caption).foregroundStyle(.quiet)
                             if loader.selectedBookmarkListID == box.id {
                                 Image(systemName: "checkmark").font(.caption).foregroundStyle(.blue)
                             }
@@ -75,7 +75,7 @@ struct BookmarkBoxesView: View {
                     boxes.move(fromOffsets: from, toOffset: to)
                     Task { await persistOrder() }
                 }
-            } header: { Text("Bookmark Boxes") }
+            } header: { Text("Bookmark Boxes").foregroundStyle(.quiet) }
 
             Section {
                 Button {

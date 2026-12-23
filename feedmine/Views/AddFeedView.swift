@@ -50,11 +50,11 @@ struct AddFeedView: View {
                     if !input.isEmpty {
                         HStack {
                             Image(systemName: "link")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                                 .font(.caption)
                             Text("Links detected: \(parsedURLs.count)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                             Spacer()
                             if parsedURLs.contains(where: { $0.kind == .youtube }) {
                                 Label("\(parsedURLs.filter { $0.kind == .youtube }.count)", systemImage: "play.rectangle.fill")
@@ -70,13 +70,15 @@ struct AddFeedView: View {
                     }
                 } header: {
                     Text("Add Feeds")
+                        .foregroundStyle(.quiet)
                 } footer: {
                     Text("Paste any link — websites, YouTube channels, GitHub repos, podcasts, or direct feed URLs. We'll find the feeds automatically.")
+                        .foregroundStyle(.quiet)
                 }
 
                 // Under the field, where the reader is looking: further down the sheet does not show it.
                 if !resolvedFeeds.isEmpty && result == nil {
-                    Section("Preview (\(resolvedFeeds.count) feeds)") {
+                    Section(quiet: "Preview (\(resolvedFeeds.count) feeds)") {
                         ForEach(resolvedFeeds.prefix(20), id: \.feedURL) { feed in
                             HStack(spacing: 8) {
                                 Image(systemName: mediaIcon(feed.mediaKind))
@@ -89,7 +91,7 @@ struct AddFeedView: View {
                                         .lineLimit(1)
                                     Text(feed.feedURL)
                                         .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+                                        .foregroundStyle(.quiet)
                                         .lineLimit(1)
                                 }
                             }
@@ -97,20 +99,20 @@ struct AddFeedView: View {
                         if resolvedFeeds.count > 20 {
                             Text("+\(resolvedFeeds.count - 20) more…")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                         }
                     }
                 }
 
                 if let result {
-                    Section("Result") {
+                    Section(quiet: "Result") {
                         if result.importedCount > 0 {
                             Label("\(result.importedCount) imported", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                         }
                         if result.duplicateCount > 0 {
                             Label("\(result.duplicateCount) already in Sources", systemImage: "arrow.triangle.2.circlepath")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                                 .font(.caption)
                         }
                         if filedSourceCount > 0, let selectedCollectionName {
@@ -150,15 +152,19 @@ struct AddFeedView: View {
                     .accessibilityIdentifier("add-feed-new-collection")
                 } header: {
                     Text("Personal Collection")
+                        .foregroundStyle(.quiet)
                 } footer: {
-                    if isCollectionsLoading {
-                        HStack(spacing: 4) {
-                            ProgressView().scaleEffect(0.7)
-                            Text("Loading collections…").font(.caption)
+                    Group {
+                        if isCollectionsLoading {
+                            HStack(spacing: 4) {
+                                ProgressView().scaleEffect(0.7)
+                                Text("Loading collections…").font(.caption)
+                            }
+                        } else {
+                            Text("Personal collections are the folders shown under Source Collections. Catalog categories are kept separate.")
                         }
-                    } else {
-                        Text("Personal collections are the folders shown under Source Collections. Catalog categories are kept separate.")
                     }
+                    .foregroundStyle(.quiet)
                 }
 
                 // MARK: - Clipboard
@@ -245,7 +251,7 @@ struct AddFeedView: View {
                 Text(errorMessage ?? "Unknown error")
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 

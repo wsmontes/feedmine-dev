@@ -24,12 +24,12 @@ struct CountryDetailScreen: View {
                                 HStack(spacing: 12) {
                                     Image(systemName: "mappin.and.ellipse")
                                         .font(.title3)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.quiet)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(region.name).font(.body)
                                         Text("\(region.feedCount) feeds")
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(.quiet)
                                     }
                                 }
                             }
@@ -59,7 +59,7 @@ struct CountryDetailScreen: View {
                                 Text(source.title).font(.subheadline)
                                 Text(source.url)
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                                     .lineLimit(1)
                             }
                             Spacer()

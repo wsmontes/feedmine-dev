@@ -20,7 +20,7 @@ struct ArticleReaderView: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.title3)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.quiet)
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {

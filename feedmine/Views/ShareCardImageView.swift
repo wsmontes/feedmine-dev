@@ -40,10 +40,10 @@ struct ShareCardImageView: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(categoryColor)
                     Text("·")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                     Text(item.sourceTitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                 }
 
                 Text(item.title)
@@ -53,19 +53,19 @@ struct ShareCardImageView: View {
 
                 Text(item.excerpt)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                     .lineLimit(4)
 
                 HStack {
                     if let date = item.statedDate {
                         Text(date, style: .date)
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.quiet)
                     }
                     Spacer()
                     Text("via Feedmine")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.quiet)
                 }
             }
             .padding(20)

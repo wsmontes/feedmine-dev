@@ -36,7 +36,7 @@ struct CountriesListScreen: View {
                                 Text(country.name).font(.body)
                                 Text("\(country.feedCount) feeds")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.quiet)
                             }
                             Spacer()
                             Toggle("", isOn: Binding(

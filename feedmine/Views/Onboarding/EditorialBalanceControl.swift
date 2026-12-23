@@ -16,7 +16,7 @@ struct EditorialBalanceControl: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(String(localized: "Source balance"))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
                 .padding(.bottom, 10)
 
             ForEach(Array(rows.enumerated()), id: \.element.key) { index, row in
@@ -63,7 +63,7 @@ struct EditorialBalanceControl: View {
                             .foregroundStyle(
                                 current.wrappedValue == level
                                     ? .white
-                                    : .secondary
+                                    : Color.quiet
                             )
                     }
                     .buttonStyle(.plain)

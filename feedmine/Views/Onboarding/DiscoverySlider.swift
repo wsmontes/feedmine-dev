@@ -10,7 +10,7 @@ struct DiscoverySlider: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(localized: "Discovery"))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
 
             Slider(value: $value, in: 0...1) {
                 Text(String(localized: "Discovery level"))
@@ -26,11 +26,11 @@ struct DiscoverySlider: View {
             HStack {
                 Text(String(localized: "Focused"))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
                 Spacer()
                 Text(String(localized: "Exploratory"))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.quiet)
             }
             .accessibilityElement(children: .ignore)  // slider hint conveys the ends
         }

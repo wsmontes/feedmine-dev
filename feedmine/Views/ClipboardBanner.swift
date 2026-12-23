@@ -23,7 +23,7 @@ struct ClipboardBanner: View {
                         .fontWeight(.medium)
                     Text(displayURL(url))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.quiet)
                         .lineLimit(1)
                 }
 
@@ -57,7 +57,7 @@ struct ClipboardBanner: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.quiet)
                 }
                 .accessibilityLabel("Dismiss")
             }
