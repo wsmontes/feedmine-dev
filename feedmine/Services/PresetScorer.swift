@@ -24,7 +24,9 @@ enum PresetScorer {
                 return scoped.filter { CuratedPreferenceEngine.preference(for: $0, profile: profile) >= 0 }
             }
         }
-        let atLeast = 200
+        // The best quarter of what a language has, up to 600: 200 left out most of Portuguese's good sources. The other
+        // presets have a subject, and a longer list would only leave it.
+        let atLeast = preset == .editorial(.highQuality) ? max(200, min(600, scoped.count / 4)) : 200
         guard scoped.count > atLeast else { return scoped }
         let scores = buildMultipliers(preset: preset, sources: candidates, curatedProfile: profile)
         let share = preset == .editorial(.globalMix) ? 0.5 : 0.05

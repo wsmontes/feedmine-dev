@@ -186,6 +186,24 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertTrue(curated(recipe, from: Array(videos.prefix(50))).isEmpty, "even when there is little else")
     }
 
+    /// High Quality in Portuguese was 200 sources of 2,150, with 582 rated 85 or more.
+    func testHighQualityIsTheBestQuarterOfALanguage() {
+        func source(_ index: Int, _ language: String, quality: Int) -> FeedSource {
+            FeedSource(title: "\(index)", url: "https://\(language)\(index).example/feed", category: "News",
+                       region: "global", language: language, qualityScore: quality)
+        }
+        let portuguese = (0..<2_000).map { source($0, "pt", quality: 60 + $0 % 40) }
+        let english = (0..<8_000).map { source($0, "en", quality: 97) }
+        func best(_ sources: [FeedSource], _ preset: FeedPreset) -> [FeedSource] {
+            PresetScorer.preferred(sources, of: portuguese + english, by: .editorial(preset), profile: nil)
+        }
+        let chosen = best(portuguese, .highQuality)
+        XCTAssertEqual(chosen.count, 500)
+        XCTAssertTrue(chosen.allSatisfy { ($0.qualityScore ?? 0) >= 89 })
+        XCTAssertEqual(best(Array(portuguese.prefix(300)), .highQuality).count, 200)
+        XCTAssertEqual(best(portuguese, .evergreen).count, 200)
+    }
+
     private func curated(_ recipe: FeedRecipeDefinition, from sources: [FeedSource]) -> [String] {
         PresetScorer.preferred(
             sources, of: sources, by: .curatedFeed(curatedFeedID: 1, curatedFeedName: "Mine"),
