@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apply_policy_exclusions import apply, unmistakable
+from scripts.apply_policy_exclusions import apply, unmistakable
 
 OPML = """<?xml version='1.0' encoding='utf-8'?>
 <opml version="2.0">

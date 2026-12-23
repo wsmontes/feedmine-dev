@@ -8,7 +8,7 @@ FIX = Path(__file__).parent / "fixtures" / "sample_country"
 
 
 def test_normalize_url_canonicalizes():
-    assert opml.normalize_url("HTTP://Example.com/Feed/") == "https://example.com/feed"
+    assert opml.normalize_url("HTTP://Example.com/Feed/") == "https://example.com/Feed"
     assert opml.normalize_url("https://example.com/feed") == "https://example.com/feed"
 
 

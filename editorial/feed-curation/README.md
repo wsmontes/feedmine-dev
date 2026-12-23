@@ -36,6 +36,16 @@ domains and spam blogs. `scripts/apply_policy_exclusions.py` removed them from t
 about sex work, poker news and sports betting shows were read and kept.
 `scripts/test_apply_policy_exclusions.py` fails if a listed source, or an unmistakable one, comes back.
 
+### Sources filed under the wrong country, 2026-12-22 (catalog revision 7)
+
+`country-misplacements.csv` lists 4,333 sources that were found by the name of a place and had nothing to do with
+the country: French shows about sugar under Bolivia ("Sucre"), Brazilian ones under Uruguay ("Salto"), Minnesota
+and Tennessee sports under Algeria. `scripts/move_misplaced_sources.py` moved each to its own topic and
+subcategory; none was removed. The evidence column says why. A source was listed only with two signs against it
+(its language, its domain, the one other country it is about; or an English podcast that says nothing about a
+country where English is not spoken) and none in favour (the country, its cities, people, region, script or domain).
+A sample of 66 had one or two doubtful cases. Sources with a single sign were left alone, so some misplaced ones remain.
+
 ## Identity and publication contract
 
 `scripts/catalog_identity.py` is the Python identity implementation. The

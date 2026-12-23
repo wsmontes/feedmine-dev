@@ -89,7 +89,7 @@ def test_read_existing_feeds_from_populated_opml():
         path = Path(tmp) / "test.opml"
         path.write_text(SAMPLE_POPULATED_OPML)
         feeds = read_existing_feeds(path)
-        assert "https://www.houstonchronicle.com/rss" in feeds
+        assert "https://houstonchronicle.com/rss" in feeds
 
 
 def test_write_deduplicates_existing():

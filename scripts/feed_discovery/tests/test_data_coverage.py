@@ -15,7 +15,8 @@ COUNTRIES_DIR = (
 def test_every_country_folder_has_metadata():
     countries = registry.load_countries(DATA / "countries.json")
     folders = {p.name for p in COUNTRIES_DIR.iterdir() if p.is_dir()}
-    assert folders <= set(countries), f"missing: {folders - set(countries)}"
+    known = {registry.country_folder(slug) for slug in countries}
+    assert folders == known, f"mismatched: {folders ^ known}"
 
 
 def test_every_country_has_two_letter_cctld_and_lang():

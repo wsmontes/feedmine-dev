@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ..registry import country_folder
+
 # Population data for all 101 countries (2024 estimates, millions -> raw).
 # Used to sort processing order: most-populous first.
 POPULATION: dict[str, int] = {
@@ -97,7 +99,8 @@ def enrich(opml_base: Path, countries_json: Path, output_path: Path) -> dict:
     result: dict[str, dict] = {}
 
     for country_slug, meta in countries.items():
-        country_dir = Path(opml_base) / country_slug
+        folder = country_folder(country_slug)
+        country_dir = Path(opml_base) / folder
         if not country_dir.is_dir():
             continue
 
@@ -105,7 +108,7 @@ def enrich(opml_base: Path, countries_json: Path, output_path: Path) -> dict:
         for opml_file in sorted(country_dir.iterdir()):
             name = opml_file.name
             # Skip the national file (e.g. nigeria.opml), keep sub-regions only
-            if not name.startswith(f"{country_slug}-") or not name.endswith(".opml"):
+            if not name.startswith(f"{folder}-") or not name.endswith(".opml"):
                 continue
             sub_slug = name[:-5]  # strip ".opml"
             sub_name = humanize_slug(sub_slug)

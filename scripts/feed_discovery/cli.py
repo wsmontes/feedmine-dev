@@ -57,7 +57,7 @@ async def _run(args) -> int:
             if country is None:
                 print(f"skip unknown country: {slug}")
                 continue
-            existing = existing_feed_urls(COUNTRIES_DIR / slug)
+            existing = existing_feed_urls(COUNTRIES_DIR / registry.country_folder(slug))
             print(f"[{slug}] searching {len(categories)} categories…")
             cands = await process_country(
                 country, categories, keywords, blocklist, existing, session, cfg

@@ -54,15 +54,16 @@ jobs:
         # P1-11: No || true — catalog rebuild failure must fail CI.
         # If the rebuild fails, the remaining checks cannot run meaningfully.
         run: |
-          python3 scripts/curate_opml_catalog.py --root feedmine/Resources/Feeds --output /tmp/catalog-test.sqlite
-          if [ ! -f /tmp/catalog-test.sqlite ]; then
-            echo "ERROR: catalog rebuild did not produce output"
-            exit 1
-          fi
-          sqlite3 /tmp/catalog-test.sqlite "PRAGMA quick_check;"
-          # Verify source and file counts match expectations
-          sqlite3 /tmp/catalog-test.sqlite "SELECT COUNT(DISTINCT source_id) FROM sources;"
-          sqlite3 /tmp/catalog-test.sqlite "SELECT COUNT(DISTINCT id) FROM opml_files;"
+          python3 scripts/build_catalog.py --output /tmp/catalog-test.sqlite
+          [ "$(sqlite3 /tmp/catalog-test.sqlite 'PRAGMA quick_check;')" = ok ]
+          # The catalogue the app ships must be the one these OPML files build.
+          bundled=feedmine/Resources/FeedEngine/catalog.sqlite
+          for query in "SELECT COUNT(*) FROM catalog_source" "SELECT COUNT(*) FROM catalog_placement" "SELECT COUNT(*) FROM catalog_node"; do
+            built=$(sqlite3 /tmp/catalog-test.sqlite "$query")
+            shipped=$(sqlite3 "$bundled" "$query")
+            echo "$query: built $built, shipped $shipped"
+            [ "$built" = "$shipped" ]
+          done
 
       - name: Validate manifest against Swift schema
         # P1-11: Ensure the bundled manifest can be decoded by the app.

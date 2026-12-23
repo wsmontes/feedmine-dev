@@ -33,6 +33,11 @@ def load_countries(path: Path) -> dict[str, Country]:
     return out
 
 
+def country_folder(slug: str) -> str:
+    """The catalogue folder of a country: its slug, with underscores where the slug has hyphens."""
+    return slug.replace("-", "_")
+
+
 def load_keywords(path: Path) -> dict[str, dict[str, list[str]]]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
