@@ -653,6 +653,8 @@ struct FeedScreen: View {
                         .accessibilityIdentifier("more-menu")
                     }
                 }
+                // A bar of fixed height, like the system's own: larger, its words break and its symbols are cut.
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 // Opaque: a dark photo passing behind a translucent bar made its text unreadable.
@@ -1831,7 +1833,7 @@ struct CompactFeedStatus: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 16, height: 16)
-            Text("Feedmine").font(.caption).fontWeight(.bold)
+            Text("Feedmine").font(.caption).fontWeight(.bold).lineLimit(1).fixedSize()
             if let content = display.content(readyPulse: showReadyPulse) {
                 switch content {
                 case .figures(let counter, let articles, let isComplete, let label):

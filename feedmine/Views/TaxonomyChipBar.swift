@@ -174,7 +174,7 @@ private struct FilterLensChip: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                     .imageScale(.small)
                     .foregroundStyle(tint)
                 Text(title)
@@ -182,7 +182,8 @@ private struct FilterLensChip: View {
                     .fontWeight(.medium)
                     .lineLimit(1)
                 Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.caption2.weight(.bold))
+                    .imageScale(.small)
                     .foregroundStyle(.secondary)
             }
             .foregroundStyle(.primary)

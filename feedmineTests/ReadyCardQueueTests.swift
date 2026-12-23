@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import UIKit
 @testable import feedmine
@@ -117,6 +118,27 @@ final class ZeroAsyncImageInvariantTests: XCTestCase {
             "CRITICAL: no slot -> no image slot, regardless of hasPotentialImage")
     }
 
+    /// A reader with very large text gets the whole headline: two lines hold only a few words of it.
+    func test_veryLargeTextShowsTheWholeTitle() {
+        XCTAssertGreaterThan(
+            cardHeight(titleWords: 40, at: .accessibility3), cardHeight(titleWords: 20, at: .accessibility3) + 40,
+            "at the accessibility sizes the title is not cut"
+        )
+        XCTAssertEqual(
+            cardHeight(titleWords: 40, at: .large), cardHeight(titleWords: 20, at: .large), accuracy: 1,
+            "at the usual sizes every card keeps its two-line title"
+        )
+    }
+
+    private func cardHeight(titleWords: Int, at size: DynamicTypeSize) -> CGFloat {
+        let title = Array(repeating: "headline", count: titleWords).joined(separator: " ")
+        let view = FeedItemCardView(
+            item: makeItem(title: title, id: "tall", imageURL: nil), isRead: false, isBookmarked: false, mediaSlot: .none
+        )
+        .environment(\.dynamicTypeSize, size)
+        return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 390, height: 20_000)).height
+    }
+
     func test_cardWithPlaceholder_noImageSlot() {
         let item = makeItem(id: "ph", imageURL: "https://x.com/img.jpg")
         let view = FeedItemCardView(
@@ -152,10 +174,10 @@ final class ZeroAsyncImageInvariantTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func makeItem(id: String, imageURL: String?) -> FeedItem {
+    private func makeItem(title: String = "T", id: String, imageURL: String?) -> FeedItem {
         FeedItem(
             id: id, sourceTitle: "S", sourceURL: "https://x.com/feed",
-            category: "News", title: "T", excerpt: "E",
+            category: "News", title: title, excerpt: "E",
             url: "https://x.com/article", imageURL: imageURL,
             publishedAt: Date(), audioURL: nil, duration: nil,
             region: "imported", language: "en", updatedAt: nil,

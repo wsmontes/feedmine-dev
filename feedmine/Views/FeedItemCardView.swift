@@ -40,6 +40,8 @@ struct FeedItemCardView: View, Equatable {
     var onImageTap: (() -> Void)? = nil
     var isInBookmarkBox: Bool = false
     @Environment(\.dynamicTypeSize) private var textSize
+    /// At the accessibility sizes two lines hold only a few words, so the headline is shown whole.
+    private var titleLines: Int? { textSize.isAccessibilitySize ? nil : 2 }
     @AppStorage("fontSize") private var fontSize = "medium"
     @State private var engine = CircadianEngine.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -167,7 +169,7 @@ struct FeedItemCardView: View, Equatable {
             Text(item.title)
                 .font(titleFont)
                 .fontWeight(engine.activeFontWeight ?? .semibold)
-                .lineLimit(2)
+                .lineLimit(titleLines)
                 .foregroundStyle(isRead ? .secondary : .primary)
                 .padding(.horizontal, 12)
                 // Keyed on the reserved frame, never on whether bytes have arrived: with `hasImage` the
@@ -257,7 +259,7 @@ struct FeedItemCardView: View, Equatable {
                 Text(item.title)
                     .font(titleFont)
                     .fontWeight(engine.activeFontWeight ?? .semibold)
-                    .lineLimit(2)
+                    .lineLimit(titleLines)
                     .foregroundStyle(isRead ? .secondary : .primary)
                     .padding(.top, 4)
 
@@ -432,7 +434,7 @@ struct FeedItemCardView: View, Equatable {
                 }
             } label: {
                 Image(systemName: "bookmark.fill")
-                    .font(.title3)
+                    .font(.system(size: 20))  // the circle around it does not grow
                     .foregroundStyle(.yellow)
                     .frame(width: 36, height: 36)
                     .background(.ultraThinMaterial, in: Circle())
@@ -450,7 +452,7 @@ struct FeedItemCardView: View, Equatable {
                 onBookmark?()
             } label: {
                 Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
-                    .font(.title3)
+                    .font(.system(size: 20))  // the circle around it does not grow
                     .foregroundStyle(isBookmarked ? .yellow : .white)
                     .frame(width: 36, height: 36)
                     .background(.ultraThinMaterial, in: Circle())
