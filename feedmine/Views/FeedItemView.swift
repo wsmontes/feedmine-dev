@@ -34,6 +34,11 @@ struct FeedItemView: View {
         card.affordances.tap == .openReaderOrPlayAudioFromMedia
     }
 
+    /// The Main Feed's cards say it themselves. The other pages hold posts as they were when the page opened.
+    private var isSaved: Bool {
+        actionSurface == .main ? card.isBookmarked : loader.bookmarkedIDs.contains(item.id)
+    }
+
     private var opensEpisodePage: (() -> Void)? {
         guard mediaSlotPlaysAudio, let onOpen, URL(string: item.url)?.host() != nil else { return nil }
         return {
@@ -53,7 +58,7 @@ struct FeedItemView: View {
                 FeedItemCardView(
                     item: item,
                     isRead: card.isRead,
-                    isBookmarked: card.isBookmarked,
+                    isBookmarked: isSaved,
                     mediaSlot: mediaSlot,
                     affordances: card.affordances,
                     onOpenPage: opensEpisodePage,
@@ -73,7 +78,7 @@ struct FeedItemView: View {
                 FeedItemRowView(
                     item: item,
                     isRead: card.isRead,
-                    isBookmarked: card.isBookmarked,
+                    isBookmarked: isSaved,
                     mediaSlot: mediaSlot,
                     affordances: card.affordances,
                     onImageTap: mediaSlotPlaysAudio ? { Task { await performCardAction(offer) } } : nil

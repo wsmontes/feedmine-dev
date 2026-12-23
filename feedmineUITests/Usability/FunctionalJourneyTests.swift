@@ -251,6 +251,22 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons["Import OPML File"].exists, "Importing needs no scrolling")
     }
 
+    func testAPostIsSavedFromItsSourcesPage() throws {
+        launch()
+        openMenu(of: try findCard(), "View Source")
+        let page = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'source-feed-'")
+        ).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 20))
+        let save = page.buttons.matching(identifier: "card.bookmark").firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 30), "The source's posts must be listed")
+        for _ in 0..<4 where !save.isHittable { app.swipeUp(velocity: 400); sleep(1) }
+        let before = save.value as? String
+        save.tap()
+        XCTAssertTrue(waitUntil(10) { save.value as? String != before }, "The button must show that the post was saved")
+        XCTAssertEqual(before, "not bookmarked")
+    }
+
     func testACollectionIsRenamedAndDeleted() throws {
         launch()
         let name = "Shelf \(Int.random(in: 1000...9999))"
@@ -279,8 +295,10 @@ final class FunctionalJourneyTests: XCTestCase {
         if shape.waitForExistence(timeout: 10) { shape.tap() }
         tap(app.buttons["composer-open-feed"], "Open feed", timeout: 30)
         XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "The curated feed must show cards")
-        let sources = app.staticTexts.matching(NSPredicate(format: "label MATCHES '.*[0-9,]+ sources'")).firstMatch
-        XCTAssertTrue(sources.waitForExistence(timeout: 10))
+        let sources = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label MATCHES '.*[0-9,]+ sources.*'")
+        ).firstMatch
+        XCTAssertTrue(sources.waitForExistence(timeout: 10), "The header must say how many sources there are")
         XCTAssertGreaterThan(Int(sources.label.filter(\.isNumber)) ?? 0, 1_000, "A recipe that prefers nothing has everything")
 
         more("Open Curated Feed hood")
