@@ -324,6 +324,71 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertEqual(titles.first, "Madonna", "\(titles)")
     }
 
+    /// A search fills the feed with the newspapers it asked, and not with the sources about its term.
+    func testTheSourcesAboutTheTermDoNotFillTheFeed() async throws {
+        let transport = RecordingFeedTransport(body: Self.feed(titles: ["One", "Two"]))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        let podcast = "https://podcast.example.com/feed.xml", newspaper = "https://example.com/news.xml"
+        store.registry.sources = [Self.exampleSource(url: podcast), Self.exampleSource(url: newspaper)]
+        let catalogue = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catalogue-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: catalogue) }
+        try Self.writeCatalogue(at: catalogue, title: "NerdCast", feedURL: podcast)
+        store.searchEngine.replaceCatalog(at: catalogue)
+        let (answers, told) = AsyncStream.makeStream(of: FeedAnswer.self)
+        await store.fetcher.reportAnswers { told.yield($0) }
+
+        store.search("nerd cast", includeContents: true, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+
+        told.finish()
+        var given: [String] = []
+        for await answer in answers { given.append(answer.source.url) }
+        XCTAssertEqual(given, [newspaper])
+        XCTAssertEqual(store.searchSourcePosts[OPMLParser.normalizeURL(podcast)], .ready(2), "the search has them")
+    }
+
+    func testASearchMatchesWholeWords() {
+        func finds(_ query: String, in text: String) -> Bool { SearchExpression(legacyQuery: query).matchesWords(text) }
+        XCTAssertFalse(finds("nerd cast", in: "A nerd at the Flow Podcast"))
+        XCTAssertTrue(finds("eleição", in: "A ELEICAO, enfim"))
+        XCTAssertTrue(finds("\"Clint Eastwood\"", in: "Farewell, Clint Eastwood!"))
+        XCTAssertFalse(finds("madonna -concert", in: "Madonna: the concert"))
+        XCTAssertTrue(finds("東京", in: "今日の東京の天気"))
+    }
+
+    /// Followed before anything about it was downloaded, a term asks its sources instead of saying there is nothing.
+    func testAFollowedTermWithNothingYetAsksItsSources() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+        let transport = RecordingFeedTransport(body: Self.feed(titles: ["One", "Two"]))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        store.registry.sources = [FeedSource(
+            title: "NerdCast", url: "https://podcast.example.com/feed.xml", category: "Podcasts", region: "global",
+            mediaKind: .audio, language: "pt"
+        ), FeedSource(
+            title: "Prof. Mick", url: "https://podcast.example.com/micknerd.xml", category: "Podcasts", region: "global",
+            mediaKind: .audio, language: "en"
+        )]
+        let followed = try await store.createSmartFeed(
+            name: "nerd cast", query: "nerd cast", includeSources: true, includeContents: true
+        )
+        XCTAssertEqual(followed.cachedItemCount, 0)
+
+        store.setPreset(.smartFeed(smartFeedID: followed.id, smartFeedName: followed.name))
+        let deadline = Date().addingTimeInterval(20)
+        while store.visibleItems.isEmpty, Date() < deadline {
+            XCTAssertEqual(store.loadingState, .refreshing)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(
+            Set(store.visibleItems.map(\.sourceURL)), ["https://podcast.example.com/feed.xml"],
+            "NerdCast answers to nerd cast, and micknerd does not"
+        )
+        let searched = await store.sourcesEligibleForActiveSearch()
+        XCTAssertEqual(searched.count, 2, "a search from inside the term still asks every source")
+    }
+
     /// The word on everyone's lips is in the newspapers first.
     func testASearchAsksTheReadersNewspapersBeforeTheRest() {
         func source(_ name: String, language: String, nature: String, activity: String) -> FeedSource {

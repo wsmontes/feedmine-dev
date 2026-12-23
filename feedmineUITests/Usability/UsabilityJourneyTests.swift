@@ -75,8 +75,7 @@ final class UsabilityJourneyTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [moving], timeout: 40), .completed, "The episode must actually play")
         XCTAssertTrue(app.buttons["filter-button"].isHittable, "The feed stays usable while it plays")
 
-        app.staticTexts.matching(NSPredicate(format: "label == %@", String(clock.label))).firstMatch
-            .coordinate(withNormalizedOffset: CGVector(dx: -1, dy: 0.5)).tap()
+        clock.coordinate(withNormalizedOffset: CGVector(dx: -1, dy: 0.5)).tap()
         XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 10), "The player opens in full")
     }
 

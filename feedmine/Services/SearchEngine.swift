@@ -78,6 +78,10 @@ struct SearchExpression: Equatable, Hashable, Sendable {
         requiredTerms.count > 1 ? requiredTerms.joined() : nil
     }
 
+    nonisolated func isJoined(in name: String) -> Bool {
+        requiredTerms.count > 1 && Self.normalized(name).contains(Self.normalized(requiredTerms.joined()))
+    }
+
     var terms: [SearchTerm] {
         requiredTerms.compactMap { SearchTerm(text: $0, isExcluded: false) }
             + excludedTerms.compactMap { SearchTerm(text: $0, isExcluded: true) }
@@ -103,6 +107,19 @@ struct SearchExpression: Equatable, Hashable, Sendable {
             searchable.contains(Self.normalized($0))
         } && excludedTerms.allSatisfy {
             !searchable.contains(Self.normalized($0))
+        }
+    }
+
+    /// Whole words, as the search index has them: "nerd cast" is not in "micknerd podcast".
+    nonisolated func matchesWords(_ text: String) -> Bool {
+        guard matches(text) else { return false }
+        let spaced = { (text: String) in
+            " " + Self.normalized(text).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") + " "
+        }
+        let words = spaced(text)
+        // Chinese, Japanese and Thai do not space their words: there the term is enough.
+        return requiredTerms.allSatisfy {
+            $0.contains(/[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]/) || words.contains(spaced($0))
         }
     }
 

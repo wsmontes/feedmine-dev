@@ -734,8 +734,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
 
     private var answersTask: Task<Void, Never>?
 
-    /// Everything a search or a source page downloads also becomes supply for the feed, one document at a time
-    /// and behind the reader's own results.
+    /// What a search or a source page downloads also becomes supply for the feed (`RSSFetcher.sharesAnswers`), one
+    /// document at a time and behind the reader's own results.
     private func keepAnswers(full: V2FullRuntime, loader: FeedLoader) {
         guard answersTask == nil else { return }
         let (answers, arrived) = AsyncStream.makeStream(of: FeedAnswer.self)
@@ -809,6 +809,13 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             }
             await full.waitForDelivery()
             guard !Task.isCancelled else { return }
+            // Every card of the stored page is from a source that is off now: the reader gets another page
+            // instead of being told that there is nothing.
+            if self.presentation.hidesEveryCard {
+                self.coversForRefresh = true
+                await self.refresh()
+                guard !Task.isCancelled else { return }
+            }
             self.openingEnded()
         }
     }

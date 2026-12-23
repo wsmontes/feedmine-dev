@@ -13,7 +13,7 @@ A primeira coisa que uma pessoa nova fez no app foi buscar, e ela não obteve na
 - O foco é a interface: como a busca é mostrada enquanto acontece.
 - Fontes e podcasts são resultados próprios, e suas publicações são baixadas antes do toque.
 - Um termo pode ser seguido.
-- Tudo o que a busca consulta enriquece o banco de onde o feed tira as matérias.
+- Tudo o que a busca consulta fica guardado no aparelho. Os jornais consultados enriquecem também o feed principal.
 
 ## A tela
 
@@ -33,8 +33,11 @@ A primeira coisa que uma pessoa nova fez no app foi buscar, e ela não obteve na
 - O filtro de idioma ordena os resultados da busca, mas não os esconde.
 - As palavras são procuradas separadamente. Entre aspas, como frase exata.
 - A busca e os termos seguidos leem os dois bancos: o do feed e o da busca online.
-- Cada resposta baixada por uma busca ou por uma página de fonte entra nos dois bancos, sem segundo pedido ao site e até
-  as 20 publicações mais recentes por fonte, porque o banco do feed nunca apaga. As fontes desligadas continuam fora do feed.
+- Cada resposta baixada por uma busca fica no banco da busca. As dos jornais, e as de uma página de fonte, entram também
+  no banco do feed, sem segundo pedido ao site e até as 20 publicações mais recentes por fonte, porque ele nunca apaga.
+- As fontes achadas *por causa do termo* não entram no feed principal: no iPhone 14 Plus, depois de uma busca por "music",
+  o feed virou uma lista de fontes de música. Elas ficam na busca, na página da fonte e no termo seguido.
+- As fontes desligadas continuam fora do feed.
 - Um termo seguido também recebe o que só o feed baixou.
 - A consulta começa pelas fontes do assunto e depois pelas de notícia mais ativas, no idioma do leitor primeiro.
 
@@ -55,5 +58,5 @@ A primeira coisa que uma pessoa nova fez no app foi buscar, e ela não obteve na
 - "Madonna", "Clint Eastwood" e "Clint Eastwood morreu" mostram o que está guardado, com o filtro em português.
 - Em nenhum momento a tela diz que não há resultado antes de terminar.
 - Tocar numa das 5 primeiras fontes, depois de pronta, abre a página já com publicações.
-- O que uma busca baixou está no banco do feed.
+- O que os jornais responderam a uma busca está no banco do feed; o que as fontes do termo responderam, no da busca.
 - Nenhuma linha visível muda de posição durante a consulta.

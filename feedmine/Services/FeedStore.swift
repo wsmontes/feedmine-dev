@@ -201,7 +201,6 @@ final class FeedStore {
     /// keep consumed items, so this set replaces the normal consumed-item
     /// exclusion while the preset is open.
     private var activeSmartFeedItemIDs: Set<String> = []
-    private var activeSmartFeedSourceURLs: Set<String> = []
 
     /// Handle for the in-flight rebuildPresetMultipliers task. Cancelled before
     /// starting a new rebuild to prevent stale writes from the previous preset.
@@ -838,7 +837,8 @@ final class FeedStore {
         let deviceLanguage = Self.normalizedLanguageCode(Locale.current.language.languageCode?.identifier)
         let sourceFilter = presetSourceFilter
         let isClickHistory = activePreset.isLastClicked
-        let isSmartFeed = activePreset.isSmartFeed
+        // A search from inside a followed term looks everywhere: what the term holds is already on screen.
+        let isSmartFeed = activePreset.isSmartFeed && !searching
         let clickIDs = clickedItemIDs
         let smartFeedIDs = activeSmartFeedItemIDs
         let consumedIDs = consumedItemIDs
@@ -4153,10 +4153,7 @@ final class FeedStore {
         _ sources: [SourceSearchResult], for expression: SearchExpression
     ) -> [SourceSearchResult] {
         let isNamed = { (source: SourceSearchResult) in
-            expression.matches(source.title)
-                || expression.joinedName.map {
-                    SearchExpression.normalized(source.title).contains(SearchExpression.normalized($0))
-                } == true
+            expression.matches(source.title) || expression.isJoined(in: source.title)
         }
         let name = SearchExpression.normalized(expression.requiredTerms.joined(separator: " "))
         let isExact = { (source: SourceSearchResult) in SearchExpression.normalized(source.title) == name }
@@ -4185,7 +4182,7 @@ final class FeedStore {
     /// Away from the main actor: a group can bring thousands of texts.
     @concurrent
     private nonisolated static func items(_ items: [FeedItem], matching expression: SearchExpression) async -> [FeedItem] {
-        items.filter { expression.matches($0.title + " " + $0.excerpt) }
+        items.filter { expression.matchesWords($0.title + " " + $0.excerpt) }
     }
 
     /// A podcast named after the term brings hundreds, which its own page shows; the list is everyone's.
@@ -4286,6 +4283,7 @@ final class FeedStore {
         for source in first { searchSourcePosts[source.id] = .loading }
 
         var sources = first
+        var aboutTerm = listedIDs
         if includeContents {
             let eligible = await sourcesEligibleForActiveSearch()
             // Asked whether or not the reader wants to see them listed.
@@ -4295,6 +4293,7 @@ final class FeedStore {
                     .map { registry.source(forURL: $0.feedURL) ?? $0.sourceReference.feedSource }
                 : cards
             guard isCurrentSearch(generation) else { return }
+            aboutTerm.formUnion(named.map(\.id))
             sources = Self.searchOrder(
                 listed: first,
                 onSubject: named.filter { !registry.isSourceExplicitlyDisabled($0.url) },
@@ -4310,7 +4309,9 @@ final class FeedStore {
         await Self.sweep(sources, lanes: 24) { [weak self] source in
             guard let self, isCurrentSearch(generation) else { return false }
             let isListed = listedIDs.contains(source.id)
-            let posts = await askForSearch(source, isListed: isListed)
+            let posts = await RSSFetcher.$sharesAnswers.withValue(!aboutTerm.contains(source.id)) {
+                await askForSearch(source, isListed: isListed)
+            }
             guard isCurrentSearch(generation) else { return false }
             if isListed {
                 searchSourcePosts[source.id] = posts.map { .ready($0.count) } ?? .unavailable
@@ -4416,10 +4417,6 @@ final class FeedStore {
                !clickedSourceURLs.contains(normalizedURL) {
                 return false
             }
-            if activePreset.isSmartFeed,
-               !activeSmartFeedSourceURLs.contains(normalizedURL) {
-                return false
-            }
             if let sourceFilter = presetSourceFilter,
                !sourceFilter.contains(normalizedURL) {
                 return false
@@ -4444,9 +4441,6 @@ final class FeedStore {
 
     private func sourceMatchesActiveSearchFilters(_ result: SourceSearchResult) -> Bool {
         let normalizedURL = OPMLParser.normalizeURL(result.feedURL)
-        if activePreset.isSmartFeed, !activeSmartFeedSourceURLs.contains(normalizedURL) {
-            return false
-        }
         if activePreset.isLastClicked, !clickedSourceURLs.contains(normalizedURL) {
             return false
         }
@@ -4790,7 +4784,6 @@ final class FeedStore {
         }
         if !preset.isSmartFeed {
             activeSmartFeedItemIDs = []
-            activeSmartFeedSourceURLs = []
         }
         presetGeneration &+= 1
         let (oldContext, newContext) = display.advanceEpoch(
@@ -4834,7 +4827,7 @@ final class FeedStore {
             self.restartActiveSearchIfNeeded()
 
             if let smartFeedID = preset.smartFeedID {
-                await self.loadSmartFeedFeed(id: smartFeedID)
+                await self.openSmartFeed(id: smartFeedID)
             } else if preset.isLastClicked {
                 await self.loadLastClickedFeed()
             } else if case .collection(let collectionID, _) = preset {
@@ -4985,7 +4978,7 @@ final class FeedStore {
     /// Reads the page of a selection made of stored posts, which no feed runtime composes.
     private func loadStoredSelection() async {
         if let smartFeedID = activePreset.smartFeedID {
-            await loadSmartFeedFeed(id: smartFeedID)
+            await openSmartFeed(id: smartFeedID)
         } else if activePreset.isLastClicked {
             await loadLastClickedFeed()
         } else {
@@ -7594,13 +7587,8 @@ final class FeedStore {
         if let allowedSourceURLs, !allowedSourceURLs.contains(sourceURL) {
             return false
         }
-        let expandsCatalog = !definition.taxonomyNodeIDs.isEmpty
-            || (FeedLoader.ContentType(rawValue: definition.contentType) ?? .all) != .all
-        if definition.sourceCollectionID == nil,
-           !expandsCatalog,
-           !registry.isSourceEnabled(item.sourceURL) {
-            return false
-        }
+        // As in the search: only a source the reader switched off is left out.
+        if definition.sourceCollectionID == nil, registry.isSourceExplicitlyDisabled(item.sourceURL) { return false }
         if let region = definition.region,
            item.region != region,
            !item.region.hasPrefix(region + "/") {
@@ -7627,26 +7615,19 @@ final class FeedStore {
                 .joined(separator: " ")
         )
         let contentMatch = definition.includeContents
-            && positiveExpression.matches(contentText)
+            && positiveExpression.matchesWords(contentText)
 
         let sourceText: String
-        if let source = registry.source(forURL: item.sourceURL) {
-            sourceText = Self.normalizedSmartFeedText([
-                source.title,
-                source.url,
-                source.category,
-                source.sourceDescription ?? "",
-                source.tags.joined(separator: " "),
-                source.nature ?? "",
-                source.activity ?? "",
-            ].joined(separator: " "))
+        let source = registry.source(forURL: item.sourceURL)
+        if let source {
+            sourceText = Self.smartFeedText(of: source)
         } else {
             sourceText = Self.normalizedSmartFeedText(
                 [item.sourceTitle, item.sourceURL, item.category].joined(separator: " ")
             )
         }
         let sourceMatch = definition.includeSources
-            && positiveExpression.matches(sourceText)
+            && (positiveExpression.matchesWords(sourceText) || positiveExpression.isJoined(in: source?.title ?? item.sourceTitle))
         let searchedText = [
             definition.includeContents ? contentText : "",
             definition.includeSources ? sourceText : "",
@@ -7684,7 +7665,7 @@ final class FeedStore {
         }
 
         if definition.includeSources {
-            let matchingSourceURLs = smartFeedMatchingSourceURLs(
+            let matchingSourceURLs = await smartFeedMatchingSourceURLs(
                 definition: definition,
                 allowedSourceURLs: allowedSourceURLs
             )
@@ -7715,45 +7696,54 @@ final class FeedStore {
     private func smartFeedMatchingSourceURLs(
         definition: SmartFeedDefinition,
         allowedSourceURLs: Set<String>?
-    ) -> Set<String> {
+    ) async -> Set<String> {
+        guard definition.searchExpression.canSearch else { return [] }
+        let catalogue = registry.eligibilityInputs()
+        return await Self.sourceURLs(
+            matching: definition, allowed: allowedSourceURLs, sources: catalogue.sources,
+            normalizedURLs: catalogue.normalizedURLs,
+            switchedOff: definition.sourceCollectionID == nil ? registry.lookupSnapshot().explicitlyDisabledURLs : []
+        )
+    }
+
+    /// Away from the main actor: it reads the texts of the whole catalogue.
+    @concurrent
+    private nonisolated static func sourceURLs(
+        matching definition: SmartFeedDefinition,
+        allowed: Set<String>?,
+        sources: [FeedSource],
+        normalizedURLs: [String],
+        switchedOff: Set<String>
+    ) async -> Set<String> {
         let expression = definition.searchExpression
-        guard expression.canSearch else { return [] }
-        return Set(registry.sources.compactMap { source -> String? in
-            let normalizedURL = OPMLParser.normalizeURL(source.url)
-            if let allowedSourceURLs, !allowedSourceURLs.contains(normalizedURL) {
-                return nil
-            }
-            let expandsCatalog = !definition.taxonomyNodeIDs.isEmpty
-                || (FeedLoader.ContentType(rawValue: definition.contentType) ?? .all) != .all
-            if definition.sourceCollectionID == nil,
-               !expandsCatalog,
-               !registry.isSourceEnabled(source.url) {
-                return nil
-            }
-            if let region = definition.region,
-               source.region != region,
-               !source.region.hasPrefix(region + "/") {
-                return nil
-            }
-            let selectedType = FeedLoader.ContentType(rawValue: definition.contentType) ?? .all
-            switch selectedType {
+        let type = FeedLoader.ContentType(rawValue: definition.contentType) ?? .all
+        var matching = Set<String>()
+        for (index, source) in sources.enumerated() {
+            if let region = definition.region, source.region != region, !source.region.hasPrefix(region + "/") { continue }
+            switch type {
             case .all: break
-            case .text: guard source.mediaKind == .text else { return nil }
-            case .video: guard source.mediaKind == .video || source.isYouTube else { return nil }
-            case .audio: guard source.mediaKind == .audio else { return nil }
-            case .forum: guard source.mediaKind == .forum else { return nil }
+            case .text: guard source.mediaKind == .text else { continue }
+            case .video: guard source.mediaKind == .video || source.isYouTube else { continue }
+            case .audio: guard source.mediaKind == .audio else { continue }
+            case .forum: guard source.mediaKind == .forum else { continue }
             }
-            let text = Self.normalizedSmartFeedText([
-                source.title,
-                source.url,
-                source.category,
-                source.sourceDescription ?? "",
-                source.tags.joined(separator: " "),
-                source.nature ?? "",
-                source.activity ?? "",
-            ].joined(separator: " "))
-            return expression.matches(text) ? normalizedURL : nil
-        })
+            guard expression.matchesWords(smartFeedText(of: source)) || expression.isJoined(in: source.title) else { continue }
+            let url = index < normalizedURLs.count ? normalizedURLs[index] : OPMLParser.normalizeURL(source.url)
+            if allowed?.contains(url) != false, !switchedOff.contains(url) { matching.insert(url) }
+        }
+        return matching
+    }
+
+    nonisolated private static func smartFeedText(of source: FeedSource) -> String {
+        normalizedSmartFeedText([
+            source.title,
+            source.url,
+            source.category,
+            source.sourceDescription ?? "",
+            source.tags.joined(separator: " "),
+            source.nature ?? "",
+            source.activity ?? "",
+        ].joined(separator: " "))
     }
 
     nonisolated private static func smartFeedFTSQuery(
@@ -7777,13 +7767,24 @@ final class FeedStore {
             .folding(options: .diacriticInsensitive, locale: nil)
     }
 
-    private func loadSmartFeedFeed(id: Int64) async {
+    /// Its stories are known and their pictures are not ready yet: the page is about to be drawn, not empty.
+    var isPreparingSmartFeedPage: Bool {
+        activePreset.isSmartFeed && visibleItems.isEmpty && !activeSmartFeedItemIDs.isEmpty
+    }
+
+    /// A term followed before anything about it was downloaded asks for it now, and says so meanwhile.
+    private func openSmartFeed(id: Int64) async {
+        let canAsk = searchesOnline && !networkMonitor.isKnownOffline
+        await loadSmartFeedFeed(id: id, asksWhenEmpty: canAsk)
+        if canAsk, activePreset.smartFeedID == id, activeSmartFeedItemIDs.isEmpty { await refreshSmartFeed(id: id) }
+    }
+
+    private func loadSmartFeedFeed(id: Int64, asksWhenEmpty: Bool = false) async {
         do {
             guard let smartFeed = try await smartFeedStore.smartFeed(id: id) else {
                 activePreset = .everything
                 Settings.activePreset = .everything
                 activeSmartFeedItemIDs = []
-                activeSmartFeedSourceURLs = []
                 scheduleSourceEnablementRefresh()
                 return
             }
@@ -7791,9 +7792,6 @@ final class FeedStore {
             guard case .smartFeed(let activeID, _) = activePreset,
                   activeID == id else { return }
             activeSmartFeedItemIDs = Set(items.map(\.id))
-            activeSmartFeedSourceURLs = Set(items.map {
-                OPMLParser.normalizeURL($0.sourceURL)
-            })
             currentMode = .smartFeed(id)
             pendingReservoirItems = []
             reservoirFlushTask?.cancel()
@@ -7801,7 +7799,7 @@ final class FeedStore {
             reservoirCount = 0
             setVisibleItems(items)
             display.setIsPreparingInitialRunway(false)
-            display.setLoadingState(.idle)
+            display.setLoadingState(asksWhenEmpty && items.isEmpty ? .refreshing : .idle)
             Log.feed.info(
                 "Smart Feed '\(smartFeed.name)' loaded \(items.count) cached items"
             )
@@ -7875,14 +7873,21 @@ final class FeedStore {
                 case .forum: return source.mediaKind == .forum
                 }
             }
-            if definition.includeSources && !definition.includeContents {
-                let matchingURLs = smartFeedMatchingSourceURLs(
+            var named: [FeedSource] = []
+            if definition.includeSources {
+                let matchingURLs = await smartFeedMatchingSourceURLs(
                     definition: definition,
                     allowedSourceURLs: allowedURLs
                 )
-                candidates = candidates.filter {
-                    matchingURLs.contains(OPMLParser.normalizeURL($0.url))
+                named = matchingURLs.compactMap { registry.source(forURL: $0) }
+                    .sorted { (scheduler.lastFetchedAt[$0.url] ?? .distantPast) < (scheduler.lastFetchedAt[$1.url] ?? .distantPast) }
+                let expression = definition.searchExpression
+                let isTitled = { (source: FeedSource) in
+                    expression.matchesWords(source.title) || expression.isJoined(in: source.title)
                 }
+                named = named.filter(isTitled) + named.filter { !isTitled($0) }
+                let namedURLs = Set(named.map(\.url))
+                candidates = definition.includeContents ? candidates.filter { !namedURLs.contains($0.url) } : []
             }
             let affinityURLs = try await smartFeedStore.prioritizedSourceURLs(
                 smartFeedID: id
@@ -7906,8 +7911,10 @@ final class FeedStore {
                 }
             // Learned sources lead each refresh, while reserving capacity for
             // discovery so a Smart Feed can adapt when the topic moves.
-            let limit = max(1, sourceLimit)
-            let learnedBudget = max(1, limit * 3 / 4)
+            // The sources about the term itself go first, and are on screen before the rest is asked.
+            let lead = Array(named.prefix(definition.includeContents ? max(1, sourceLimit / 4) : sourceLimit))
+            let limit = max(0, sourceLimit - lead.count)
+            let learnedBudget = limit * 3 / 4
             var batch = Array(learned.prefix(learnedBudget))
             batch.append(contentsOf: unexplored.prefix(max(0, limit - batch.count)))
             if batch.count < limit {
@@ -7915,13 +7922,16 @@ final class FeedStore {
                 batch.append(contentsOf: learned.dropFirst(learnedAlreadyIncluded)
                     .prefix(limit - batch.count))
             }
-            var refreshSucceeded = true
-            if !batch.isEmpty {
-                let result = await LegacyAcquisitionGate.$readerAsked.withValue(true) {
-                    await fetcher.fetchAll(batch, maxConcurrent: min(max(1, maxConcurrent), batch.count))
+            let groups = [Array(lead.prefix(4)), Array(lead.dropFirst(4)), batch].filter { !$0.isEmpty }
+            var refreshSucceeded = groups.isEmpty
+            for batch in groups {
+                let result = await RSSFetcher.$sharesAnswers.withValue(false) {
+                    await LegacyAcquisitionGate.$readerAsked.withValue(true) {
+                        await fetcher.fetchAll(batch, maxConcurrent: min(max(1, maxConcurrent), batch.count))
+                    }
                 }
                 guard !Task.isCancelled else { return false }
-                refreshSucceeded = result.failedSourceCount < batch.count
+                refreshSucceeded = refreshSucceeded || result.failedSourceCount < batch.count
                 for source in batch {
                     scheduler.recordFetch(sourceURL: source.url, outcome: result.sourceOutcomes[source.url] ?? .failed(URLError(.unknown)))
                 }
@@ -7929,6 +7939,10 @@ final class FeedStore {
                 if !actualNew.isEmpty {
                     await matchPersistentSearches(actualNew)
                     await capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL))))
+                }
+                if activePreset.smartFeedID == id, activeSmartFeedItemIDs.isEmpty {
+                    try await rebuildSmartFeedCache(id: id)
+                    await loadSmartFeedFeed(id: id, asksWhenEmpty: shouldPresent)
                 }
             }
             try await rebuildSmartFeedCache(id: id)

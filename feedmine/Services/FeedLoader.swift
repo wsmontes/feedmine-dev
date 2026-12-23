@@ -134,6 +134,7 @@ final class FeedLoader {
     var totalDiscarded: Int { store.totalDiscarded }
     var emptyFeedCount: Int { store.emptyFeedCount }
     var emptyStateFetchedCount: Int { store.emptyStateFetchedCount }
+    var isPreparingSmartFeedPage: Bool { store.isPreparingSmartFeedPage }
     var emptyStateFetchTotal: Int { store.emptyStateFetchTotal }
     var hasPreviouslyLoadedContent: Bool { store.hasPreviouslyLoadedContent }
     var isUrgentFetching: Bool { store.isUrgentFetching }

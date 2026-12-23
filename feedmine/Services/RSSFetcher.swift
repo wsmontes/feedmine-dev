@@ -12,6 +12,10 @@ struct FeedAnswer: Sendable {
 actor RSSFetcher {
     private var onAnswer: (@Sendable (FeedAnswer) -> Void)?
 
+    /// Off for the sources asked because they are about a term: given to the feed, they would fill it with that
+    /// one subject.
+    @TaskLocal static var sharesAnswers = true
+
     /// Hands over every document read from here on, so one request can fill more than one store.
     func reportAnswers(to handler: @escaping @Sendable (FeedAnswer) -> Void) { onAnswer = handler }
 
@@ -184,10 +188,12 @@ actor RSSFetcher {
                         elapsedMs: ms
                     )
                 }
-                onAnswer?(FeedAnswer(
-                    source: source, body: data, etag: updatedValidators.etag,
-                    lastModified: updatedValidators.lastModified
-                ))
+                if Self.sharesAnswers {
+                    onAnswer?(FeedAnswer(
+                        source: source, body: data, etag: updatedValidators.etag,
+                        lastModified: updatedValidators.lastModified
+                    ))
+                }
                 let validated: [FeedItem]
                 if skipProbes {
                     // The starter pass is the first paint, and a cancelled pass has no reader waiting for

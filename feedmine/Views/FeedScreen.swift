@@ -94,7 +94,7 @@ struct FeedScreen: View {
             return .noSourcesEnabled
         }
         if loader.activePreset.isLastClicked, loader.items.isEmpty { return .nothingOpened }
-        if loader.hasActiveFilters && loader.items.isEmpty && (loader.loadingState == .refreshing || loader.isUrgentFetching) {
+        if loader.hasActiveFilters && loader.items.isEmpty && (loader.loadingState == .refreshing || loader.isUrgentFetching || loader.isPreparingSmartFeedPage) {
             return .fetching(
                 topic: activeTopic,
                 fetched: loader.emptyStateFetchedCount,
@@ -248,6 +248,8 @@ struct FeedScreen: View {
             // would blank a feed the user is already reading; the page stays until the new
             // composition lands.
             feedScrollView(legacyPageFallback: !loader.items.isEmpty)
+        case .preparing where loader.activePreset.isSmartFeed:
+            FeedEmptyStateView(mode: emptyMode)
         case .preparing:
             InitialFeedLoadingView()
         case .ready where loader.items.isEmpty:
@@ -1206,6 +1208,9 @@ struct FeedScreen: View {
 
     /// A term already followed is opened, not followed twice.
     private func followSearch() async {
+        // What the field says: on a busy device the search running may still be a few letters behind.
+        let written = SearchExpression.words(of: searchText)
+        if SearchExpression(terms: written).canSearch { searchTerms = written }
         let query = SearchExpression(terms: searchTerms).displayQuery
         if let followed = try? await loader.loadSmartFeeds().first(where: { $0.definition.query == query }) {
             loader.setActivePreset(.smartFeed(smartFeedID: followed.id, smartFeedName: followed.name))

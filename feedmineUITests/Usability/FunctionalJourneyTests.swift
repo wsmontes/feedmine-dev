@@ -226,7 +226,8 @@ final class FunctionalJourneyTests: XCTestCase {
         tap(app.navigationBars.buttons["Close"], "Close", timeout: 20)
         more("Settings")
         let clear = app.buttons["Clear All Bookmarks"]
-        for _ in 0..<6 where !clear.isHittable { app.swipeUp() }
+        // Clear of the home indicator, which takes the touches at the edge of the screen.
+        for _ in 0..<6 where !clear.isHittable || clear.frame.maxY > app.frame.height - 60 { app.swipeUp() }
         XCTAssertFalse(app.staticTexts["0 articles read"].exists, "An opened article was read")
         XCTAssertFalse(app.staticTexts["0 bookmarks"].exists, "A saved card is a bookmark")
         tap(app.buttons["Clear Read History"], "Clear Read History")

@@ -167,6 +167,9 @@ enum FeedEmptyDisplay: Equatable {
             return String(localized: "The posts you open are kept here.", comment: "Empty state description — Last clicked")
         case .fetching(let topic, _, _) where topic.isEmpty:
             return circadian
+        // A followed term has no number of sources to state.
+        case .fetching(_, _, 0):
+            return String(localized: "We are keeping you entertained while the content arrives.")
         case .fetching(let topic, _, let total):
             return String(localized: "We're fetching the latest articles from \(total) sources in \(topic). They'll appear here as they arrive.", comment: "Empty state description — fetching")
         case .noResults:
@@ -193,7 +196,7 @@ enum FeedEmptyDisplay: Equatable {
     /// figure is a count of the legacy engine's fetches, which this launch never performs. The
     /// `.noSourcesEnabled` variant states no count at all.
     var progressText: String? {
-        if case .legacy(let facts) = self, case .fetching(_, let fetched, let total) = facts.mode {
+        if case .legacy(let facts) = self, case .fetching(_, let fetched, let total) = facts.mode, total > 0 {
             return String(localized: "Fetched \(fetched) of \(total) sources...")
         }
         guard case .session(let statement) = self, case .generic = statement.mode else { return nil }
