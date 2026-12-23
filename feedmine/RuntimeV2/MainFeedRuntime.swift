@@ -679,6 +679,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         loader.useCanonicalContentSearch(
             CanonicalContentSearch(database: full.database, registry: loader.sourceRegistry)
         )
+        keepAnswers(full: full, loader: loader)
         presentation.isSaved = { [weak loader] in loader?.bookmarkedIDs.contains($0) ?? false }
         boxes.preferred = { [weak loader] in loader?.preferredBookmarkListID }
         presentation.catalogued = { [weak loader] in loader?.source(forURL: $0) }
@@ -729,6 +730,19 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             )
         }
         followCatalogue(full: full, surface: surface, loader: loader)
+    }
+
+    private var answersTask: Task<Void, Never>?
+
+    /// Everything a search or a source page downloads also becomes supply for the feed, one document at a time
+    /// and behind the reader's own results.
+    private func keepAnswers(full: V2FullRuntime, loader: FeedLoader) {
+        guard answersTask == nil else { return }
+        let (answers, arrived) = AsyncStream.makeStream(of: FeedAnswer.self)
+        loader.reportAnswers { arrived.yield($0) }
+        answersTask = Task(priority: .utility) {
+            for await answer in answers { await full.keep(answer) }
+        }
     }
 
     /// Hands the running session the sources it acquires from, now and again whenever they change.

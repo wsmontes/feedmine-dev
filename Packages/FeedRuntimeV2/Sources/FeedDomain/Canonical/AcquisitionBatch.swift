@@ -410,6 +410,9 @@ public struct AcquisitionBatch: Hashable, Sendable {
     /// `BatchFingerprint` excludes it for the same reason, so the key and the digest agree on what
     /// "the same batch" means. Both adapters call this — `FeedConnectorSource` in the package and
     /// `SyndicationAcquisitionSource` in the app.
+    ///
+    /// The instructions and the checkpoint go in as digests: every evidence row repeats the key, and a
+    /// checkpoint of a long feed is 90 KB, so a few searches left 1.7 GB of keys around 3 MB of evidence.
     public static func ledgerID(
         targetID: AcquisitionTargetID,
         generation: UInt64,
@@ -425,11 +428,15 @@ public struct AcquisitionBatch: Hashable, Sendable {
             String(bindingRevision),
             String(leaseEpoch),
             contentFingerprint,
-            precedenceSignature(of: observations),
+            digest(Data(precedenceSignature(of: observations).utf8)),
             String(nextCheckpoint?.serializationSchema ?? 0),
             nextCheckpoint?.connectorVersion ?? "-",
-            nextCheckpoint?.blob?.base64EncodedString() ?? "-"
+            nextCheckpoint?.blob.map(digest) ?? "-"
         ].joined(separator: "#")
+    }
+
+    private static func digest(_ bytes: Data) -> String {
+        Fingerprint128.of(bytes).map { String(format: "%02x", $0) }.joined()
     }
 
     /// What the batch instructs the runtime to do with each observation, in order.

@@ -31,7 +31,7 @@ let package = Package(
     ],
     dependencies: [
         // Versions must match feedmine.xcodeproj/…/Package.resolved.
-        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.4.0"),
+        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1"),
         .package(url: "https://github.com/nmdias/FeedKit", exact: "9.1.2"),
     ],
     targets: [

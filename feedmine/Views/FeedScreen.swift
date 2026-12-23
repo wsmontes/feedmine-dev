@@ -17,6 +17,8 @@ struct FeedScreen: View {
     /// or the add button turns it into a tag.
     @State private var searchText = ""
     @State private var searchTerms: [SearchTerm] = []
+    /// The terms on screen were also sent to the sources.
+    @State private var searchIsOnline = false
     @State private var isSearching = false
     @State private var selectedSource: SourceReference?
     @State private var sourceToCollect: SourceReference?
@@ -158,7 +160,7 @@ struct FeedScreen: View {
                     description: Text("Feedmine couldn’t open its local database. Your saved data has not been deleted. Close and reopen the app. Changes are disabled until the database opens normally.")
                 )
                 .accessibilityIdentifier("persistent-store-unavailable")
-            } else if isSearching && hasCommittedSearch {
+            } else if isSearching {
                 unifiedSearchPanel
             } else if let session = runtime.sessionSurface {
                 sessionFeedContent(session)
@@ -288,18 +290,16 @@ struct FeedScreen: View {
         .onChange(of: searchTerms) { _, _ in showsEverySource = false }
         .onChange(of: searchIncludesSources) { _, value in
             loader.searchIncludesSources = value
+            guard isSearching else { return }
             if !searchTerms.isEmpty {
-                loader.submitSearchTerms(searchTerms)
+                loader.submitSearchTerms(searchTerms, online: searchIsOnline)
             }
         }
         .onChange(of: searchIncludesContents) { _, value in
             loader.searchIncludesContents = value
-            // The online sweep is a separate demand (PR-14 item 2): it follows the reader's switch
-            // that already meant "walk the live endpoints", and it is never implied by the local FTS
-            // running. `FeedStore.search` takes it as its own parameter.
-            loader.searchDemandsOnlineContent = value
+            guard isSearching else { return }
             if !searchTerms.isEmpty {
-                loader.submitSearchTerms(searchTerms)
+                loader.submitSearchTerms(searchTerms, online: searchIsOnline)
             }
         }
         .onChange(of: loader.submittedSearchTerms) { _, terms in
@@ -692,7 +692,7 @@ struct FeedScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.quiet)
-                TextField("Add a term · use -term to exclude", text: $searchText)
+                TextField("Search sources, podcasts and stories", text: $searchText)
                     .focused($searchFocused)
                     .accessibilityIdentifier("unified-search-field")
                     // Names of sources in any language: the keyboard turned "Astronomia" into "Astronomic".
@@ -701,30 +701,10 @@ struct FeedScreen: View {
                     .textFieldStyle(.plain)
                     .submitLabel(.search)
                     .onSubmit { commitSearchDraft() }
-                if !searchText.isEmpty {
-                    Button {
-                        commitSearchDraft()
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .foregroundStyle(engine.ink)
-                    }
-                    .accessibilityLabel("Add search term")
-                }
                 Button("Cancel") {
                     closeSearch()
                 }
                 .font(.caption).foregroundStyle(engine.ink)
-            }
-
-            if !searchTerms.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(searchTerms) { term in
-                            searchTermChip(term)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("search-term-tags")
             }
 
             HStack(spacing: 18) {
@@ -743,71 +723,15 @@ struct FeedScreen: View {
             .font(.caption.weight(.medium))
 
             if !searchTerms.isEmpty {
-                searchActivityLine
-                    .font(.caption)
+                SearchProgressLine(accent: engine.ink, onFollow: { Task { await followSearch() } })
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 8)
-        .onAppear { searchFocused = true }
+        .onAppear { searchFocused = searchTerms.isEmpty }
+        .task(id: searchText) { await searchWhileTyping() }
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { searchControlsHeight = $0 }
-    }
-
-    private func searchTermChip(_ term: SearchTerm) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: term.isExcluded ? "minus.circle.fill" : "tag.fill")
-                .font(.caption2)
-            Text(term.displayText)
-                .lineLimit(1)
-            Button {
-                removeSearchTerm(term)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.bold))
-            }
-            .accessibilityLabel("Remove \(term.displayText)")
-        }
-        .font(.caption.weight(.medium))
-        .foregroundStyle(term.isExcluded ? Color.red : engine.ink)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(
-            (term.isExcluded ? Color.red : engine.ink).opacity(0.1),
-            in: Capsule()
-        )
-    }
-
-    @ViewBuilder
-    private var searchActivityLine: some View {
-        let expression = SearchExpression(terms: searchTerms)
-        if !expression.canSearch {
-            Label("Add at least one positive term to search", systemImage: "info.circle")
-                .foregroundStyle(.quiet)
-        } else if searchIncludesContents && loader.isSearchScanning {
-            HStack(spacing: 7) {
-                Image(systemName: "network")
-                    .foregroundStyle(engine.ink)
-                Text("\(loader.searchScannedSourceCount) sources checked")
-                if loader.searchDiscoveredItemCount > 0 {
-                    Text("· \(loader.searchDiscoveredItemCount) new cached")
-                }
-            }
-            .foregroundStyle(.quiet)
-        } else if searchIncludesContents && loader.searchScanCompleted {
-            HStack(spacing: 7) {
-                Image(systemName: "checkmark.circle")
-                    .foregroundStyle(.green)
-                Text("\(loader.searchScannedSourceCount) sources checked")
-                if loader.searchDiscoveredItemCount > 0 {
-                    Text("· \(loader.searchDiscoveredItemCount) new cached")
-                }
-            }
-            .foregroundStyle(.quiet)
-        } else if loader.isSearchLoading {
-            Label("Searching…", systemImage: "magnifyingglass")
-                .foregroundStyle(.quiet)
-        }
     }
 
     private func searchScopeButton(
@@ -835,27 +759,24 @@ struct FeedScreen: View {
         let results = loader.unifiedSearchResults
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if loader.isSearchLoading {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Searching the local library…")
-                            .foregroundStyle(.quiet)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 18)
+                if searchTerms.isEmpty {
+                    SearchGuide(accent: engine.ink)
                 }
 
                 if !results.sources.isEmpty {
                     searchSectionHeader("Sources", count: results.sources.count, icon: "antenna.radiowaves.left.and.right")
                     // What was found in the texts comes after the sources: a long list would bury it.
-                    let isFolded = !showsEverySource && results.sources.count > Self.foldedSources
-                        && !(results.savedItems.isEmpty && results.localItems.isEmpty)
+                    let isFolded = !showsEverySource && searchIncludesContents
+                        && results.sources.count > Self.foldedSources
                     ForEach(isFolded ? Array(results.sources.prefix(Self.foldedSources)) : results.sources) { source in
                         Button {
                             searchFocused = false
                             selectedSource = source.sourceReference
                         } label: {
-                            SourceSearchRow(source: source)
+                            SourceSearchRow(
+                                source: source,
+                                posts: loader.searchSourcePosts[OPMLParser.normalizeURL(source.feedURL)]
+                            )
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("source-result-\(source.id)")
@@ -887,24 +808,29 @@ struct FeedScreen: View {
                 }
 
                 if !results.localItems.isEmpty {
-                    searchSectionHeader("History & local content", count: results.localItems.count, icon: "clock.arrow.circlepath")
+                    searchSectionHeader("Stories", count: results.localItems.count, icon: "newspaper")
                     ForEach(results.localItems) { item in
                         searchContentRow(item, saved: false)
+                            .transition(.opacity)
                     }
                 }
 
-                if !loader.isSearchLoading && results.isEmpty {
-                    ContentUnavailableView(
-                        "No matches",
-                        systemImage: "magnifyingglass",
-                        description: Text(loader.isSearchScanning
-                            ? "Results will appear here while sources are checked online."
-                            : "Try another term or adjust the active filters.")
-                    )
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 50)
+                if !searchTerms.isEmpty, searchIncludesContents || results.isEmpty,
+                   results.savedItems.isEmpty, results.localItems.isEmpty {
+                    if loader.isSearchOffline {
+                        ContentUnavailableView("No internet connection", systemImage: "wifi.slash", description: Text(
+                            "Only what is on this device was searched."
+                        ))
+                    } else if loader.searchScanCompleted {
+                        ContentUnavailableView("No stories about this right now", systemImage: "newspaper", description: Text(
+                            "Follow a term and new stories about it will gather in a feed of their own."
+                        ))
+                    } else {
+                        SearchWaitingRows(reduceMotion: reduceMotion)
+                    }
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: results.localItems.count)
             .padding(.horizontal, 14)
             .padding(.bottom, 90)
         }
@@ -1182,6 +1108,7 @@ struct FeedScreen: View {
         runtime.attach(loader: loader)
         applySearchScopeToLoader()
         searchTerms = loader.submittedSearchTerms
+        searchText = SearchExpression(terms: searchTerms).displayQuery
         await loader.start()
         // `FeedLoader.start()` already awaited `refreshBookmarkState()`; the second call here was the
         // duplicate demand P10 in the acquisition map: two full bookmark hydrations on every cold
@@ -1210,6 +1137,7 @@ struct FeedScreen: View {
             && hasCommittedSearch
             && (searchIncludesSources || searchIncludesContents)
     }
+
 
     private var currentContextSources: [SourceReference] {
         var candidates: [SourceReference] = []
@@ -1274,6 +1202,18 @@ struct FeedScreen: View {
         }
         createSmartFeedName = expression.displayQuery
         showCreateSmartFeedPrompt = true
+    }
+
+    /// A term already followed is opened, not followed twice.
+    private func followSearch() async {
+        let query = SearchExpression(terms: searchTerms).displayQuery
+        if let followed = try? await loader.loadSmartFeeds().first(where: { $0.definition.query == query }) {
+            loader.setActivePreset(.smartFeed(smartFeedID: followed.id, smartFeedName: followed.name))
+            closeSearch()
+            return
+        }
+        createSmartFeedName = query
+        await createSmartFeedFromSearch()
     }
 
     private func createSmartFeedFromSearch() async {
@@ -1372,6 +1312,7 @@ struct FeedScreen: View {
     private func closeSearch() {
         searchText = ""
         searchTerms = []
+        searchIsOnline = false
         searchFocused = false
         loader.clearSubmittedSearch()
         withAnimation(.easeInOut(duration: 0.25)) { isSearching = false }
@@ -1382,28 +1323,38 @@ struct FeedScreen: View {
     }
 
     private func commitSearchDraft() {
-        guard let term = SearchTerm(input: searchText) else { return }
-        var updatedTerms = searchTerms
-        let normalized = SearchExpression.normalized(term.text)
-        // Re-entering a term replaces its previous polarity, which makes
-        // correcting "term" to "-term" (or back) a single action.
-        updatedTerms.removeAll {
-            SearchExpression.normalized($0.text) == normalized
-        }
-        updatedTerms.append(term)
-        searchTerms = updatedTerms
-        searchText = ""
-        loader.searchIncludesSources = searchIncludesSources
-        loader.searchIncludesContents = searchIncludesContents
-        loader.submitSearchTerms(updatedTerms)
-        searchFocused = true
+        let terms = SearchExpression.words(of: searchText)
+        guard SearchExpression(terms: terms).canSearch else { return }
+        submitSearch(terms, online: true, isTyping: false)
+        searchFocused = false
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
-    private func removeSearchTerm(_ term: SearchTerm) {
-        searchTerms.removeAll { $0.id == term.id }
-        loader.submitSearchTerms(searchTerms)
-        searchFocused = true
+    /// What is on the device answers as the reader writes; a second of rest sends the search to the sources.
+    private func searchWhileTyping() async {
+        let terms = SearchExpression.words(of: searchText)
+        if terms.isEmpty {
+            if !searchTerms.isEmpty { submitSearch([], online: false, isTyping: true) }
+            return
+        }
+        guard searchText.trimmingCharacters(in: .whitespaces).count > 1 else { return }
+        if terms != searchTerms {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, terms != searchTerms else { return }
+            submitSearch(terms, online: false, isTyping: true)
+        }
+        guard !searchIsOnline else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, !searchIsOnline else { return }
+        submitSearch(terms, online: true, isTyping: true)
+    }
+
+    private func submitSearch(_ terms: [SearchTerm], online: Bool, isTyping: Bool) {
+        searchTerms = terms
+        searchIsOnline = online
+        loader.searchIncludesSources = searchIncludesSources
+        loader.searchIncludesContents = searchIncludesContents
+        loader.submitSearchTerms(terms, online: online, isTyping: isTyping)
     }
 
     /// The viewport observation behind the feed's replenishment (PR-13).
@@ -1558,7 +1509,6 @@ struct FeedScreen: View {
     private func applySearchScopeToLoader() {
         loader.searchIncludesSources = searchIncludesSources
         loader.searchIncludesContents = searchIncludesContents
-        loader.searchDemandsOnlineContent = searchIncludesContents
     }
 
     private func handleWillEnterForeground() {
@@ -1935,8 +1885,133 @@ struct CompactErrorBanner: View {
     }
 }
 
+/// Where the search stands, in one line of constant height: nothing under it moves when it changes.
+private struct SearchProgressLine: View {
+    @Environment(FeedLoader.self) private var loader
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let accent: Color
+    let onFollow: () -> Void
+
+    private var found: Int {
+        loader.unifiedSearchResults.savedItems.count + loader.unifiedSearchResults.localItems.count
+    }
+    private var checked: Int { loader.searchScannedSourceCount }
+    private var total: Int { loader.searchTotalSourceCount }
+    private var answered: Int { checked - loader.searchFailedSourceCount }
+
+    private var status: String {
+        if loader.isSearchScanning, loader.searchIncludesContents, total > 0 {
+            return String(localized: "Checking \(checked) of \(total) sources")
+        }
+        if loader.isSearchOffline { return String(localized: "No internet connection") }
+        if loader.searchScanCompleted {
+            if total > 0, answered == 0 { return String(localized: "No source answered") }
+            if loader.searchIncludesContents { return String(localized: "\(answered) sources checked") }
+            return ""
+        }
+        return String(localized: "Searching…")
+    }
+
+    private var detail: String? {
+        if loader.isSearchScanning, let name = loader.searchLatestSource { return name }
+        guard loader.searchIncludesContents, found > 0 else { return nil }
+        return String(localized: "Stories found: \(found)")
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    if loader.searchScanCompleted, answered > 0 {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    }
+                    Text(status).fontWeight(.medium).monospacedDigit()
+                }
+                ProgressView(value: Double(checked), total: Double(max(total, 1)))
+                    .tint(accent)
+                    .opacity(loader.isSearchScanning ? 1 : 0)
+                    .accessibilityHidden(true)
+                Text(detail ?? " ")
+                    .foregroundStyle(.quiet)
+                    .contentTransition(reduceMotion ? .identity : .opacity)
+            }
+            .lineLimit(1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: checked)
+            Button(action: onFollow) {
+                Label("Follow this term", systemImage: "plus")
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 34)
+                    .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(accent)
+            .fixedSize()
+            .accessibilityIdentifier("search-follow")
+        }
+        .font(.caption)
+        .onChange(of: loader.isSearchScanning) { _, scanning in
+            if scanning { announce(String(localized: "Searching…")) }
+            if loader.searchScanCompleted {
+                announce([status, String(localized: "Stories found: \(found)")].joined(separator: ". "))
+            }
+        }
+        .onChange(of: found > 0) { _, any in
+            if any, loader.isSearchScanning { announce(String(localized: "Stories found: \(found)")) }
+        }
+    }
+
+    private func announce(_ text: String) {
+        AccessibilityNotification.Announcement(text).post()
+    }
+}
+
+/// What a search can do, while nothing is written yet.
+private struct SearchGuide: View {
+    let accent: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            line("antenna.radiowaves.left.and.right", "Find sources and podcasts by name, even ones you have never opened.")
+            line("newspaper", "Find stories already on this device, and ask the sources for new ones.")
+            line("plus.circle", "Follow a term and new stories about it will gather in a feed of their own.")
+            line("quote.opening", "Use quotes for an exact phrase, and -word to leave a word out.")
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 8)
+        .padding(.top, 20)
+    }
+
+    private func line(_ symbol: String, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(accent).frame(width: 26)
+            Text(text).foregroundStyle(.quiet)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The places the first stories will take.
+private struct SearchWaitingRows: View {
+    let reduceMotion: Bool
+    @State private var isDim = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ForEach(0..<3, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.12)).frame(height: 64)
+            }
+        }
+        .opacity(isDim ? 0.45 : 1)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(), value: isDim)
+        .onAppear { isDim = !reduceMotion }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct SourceSearchRow: View {
     let source: SourceSearchResult
+    let posts: SearchSourcePosts?
 
     private var mediaIcon: String {
         switch source.mediaKind {
@@ -1977,12 +2052,22 @@ private struct SourceSearchRow: View {
                     if let host = source.displayHost {
                         Text(host).lineLimit(1)
                     }
-                    ForEach(source.tags.prefix(3), id: \.self) { tag in
-                        Text(tag)
-                            .lineLimit(1)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color.secondary.opacity(0.09), in: Capsule())
+                    // In the tags' place, so the card keeps its height.
+                    switch posts {
+                    case .loading:
+                        ProgressView().controlSize(.mini)
+                        Text("Downloading posts…").lineLimit(1)
+                    case .ready(let count) where count > 0:
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text("Posts ready: \(count)").lineLimit(1)
+                    default:
+                        ForEach(source.tags.prefix(3), id: \.self) { tag in
+                            Text(tag)
+                                .lineLimit(1)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.secondary.opacity(0.09), in: Capsule())
+                        }
                     }
                 }
                 .font(.caption2)

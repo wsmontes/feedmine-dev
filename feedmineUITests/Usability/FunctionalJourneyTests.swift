@@ -87,7 +87,7 @@ final class FunctionalJourneyTests: XCTestCase {
         launch()
         app.buttons["search-button"].firstMatch.tap()
         type("music\n", into: app.textFields["unified-search-field"])
-        XCTAssertTrue(app.staticTexts["History & local content"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["Stories"].waitForExistence(timeout: 45))
         more("Save as Smart Bookmark")
         tap(app.alerts.buttons["Save"], "Save")
         XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "The saved search must open as a feed")
@@ -116,6 +116,8 @@ final class FunctionalJourneyTests: XCTestCase {
 
         app.buttons["search-button"].firstMatch.tap()
         type("GitHub Status\n", into: app.textFields["unified-search-field"])
+        let sources = app.buttons["search-sources-toggle"]
+        if sources.waitForExistence(timeout: 10), sources.value as? String != "selected" { sources.tap() }
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-result-' AND label CONTAINS[c] 'GitHub Status'"))
         tap(row.firstMatch, "the added source", timeout: 30)
         XCTAssertTrue(posts.firstMatch.waitForExistence(timeout: 30), "Its posts must show")

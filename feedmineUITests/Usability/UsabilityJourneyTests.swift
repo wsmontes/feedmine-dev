@@ -93,12 +93,15 @@ final class UsabilityJourneyTests: XCTestCase {
         XCTAssertTrue(contents.waitForExistence(timeout: 10))
         if contents.value as? String != "selected" { contents.tap() }
         let sources = app.buttons["search-sources-toggle"]
-        if sources.value as? String == "selected" { sources.tap() }
+        // The choice is remembered, so it is given back to the journeys that run after this one.
+        let showedSources = sources.value as? String == "selected"
+        if showedSources { sources.tap() }
+        defer { if showedSources { sources.tap() } }
 
         // Until the sources on the subject answer, the only articles are the few already on the phone.
         let start = Date()
-        let header = app.staticTexts["History & local content"]
-        let activity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sources checked'")).firstMatch
+        let header = app.staticTexts["Stories"]
+        let activity = app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Checking .* sources|.* sources checked'")).firstMatch
         let numbers = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+'"))
         var articles = 0
         while articles < 10, Date().timeIntervalSince(start) < 45 {

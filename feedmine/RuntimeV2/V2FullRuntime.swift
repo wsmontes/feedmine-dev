@@ -680,6 +680,9 @@ final class V2FullRuntime {
         await acquisition.reportArrivals(to: handler)
     }
 
+    /// Puts what the reader's own surfaces downloaded where the feed takes its stories from.
+    func keep(_ answer: FeedAnswer) async { await acquisition.keep(answer) }
+
     /// The reader came back to the app, or the network did: a feed that had ended or given up is asked again.
     func readerReturned() async {
         guard let session, sourceFacts.current() != nil else { return }

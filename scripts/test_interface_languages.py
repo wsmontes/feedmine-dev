@@ -40,7 +40,7 @@ def problems(language: str, strings: dict) -> list[str]:
             found.append(f"missing: {key}")
             continue
         wanted, stated = PLACEHOLDER.findall(key), PLACEHOLDER.findall(value)
-        # The second placeholder of the tip is a plural "s": Portuguese uses it twice, most languages must not print it.
+        # The second placeholder of the tip is the English verb, which no other language must print.
         if len(wanted) != len(stated) and not (key.startswith("Tip: ") and stated[0] == "%1$lld"):
             found.append(f"placeholders: {key} -> {value}")
         if language in RIGHT_TO_LEFT and starts_backwards(value):

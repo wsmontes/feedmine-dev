@@ -826,7 +826,9 @@ final class FeedStore {
         return filtered
     }
 
-    func applyFilters(_ items: [FeedItem], includeConsumed: Bool = true) -> [FeedItem] {
+    /// - Parameter searching: the reader asked for this by name. A source that is merely off by default counts,
+    ///   and the language orders the results instead of hiding them.
+    func applyFilters(_ items: [FeedItem], includeConsumed: Bool = true, searching: Bool = false) -> [FeedItem] {
         refreshCachedTaxonomyFeedURLsIfNeeded()
         let region = activeRegion
         let contentType = filterContentType
@@ -848,14 +850,15 @@ final class FeedStore {
         return items.filter { item in
             let normalizedSourceURL = OPMLParser.normalizeURL(item.sourceURL)
             let isEligibleSource = isClickHistory || isSmartFeed
-                || (sourceFilter?.contains(normalizedSourceURL) ?? isItemEnabled(item))
+                || (sourceFilter?.contains(normalizedSourceURL)
+                    ?? (searching ? !registry.isSourceExplicitlyDisabled(item.sourceURL) : isItemEnabled(item)))
             guard isEligibleSource else { return false }
             guard !isClickHistory || clickIDs.contains(item.id) else { return false }
             guard !isSmartFeed || smartFeedIDs.contains(item.id) else { return false }
             guard includeConsumed || isClickHistory || isSmartFeed || !consumedIDs.contains(item.id) else { return false }
             guard region == nil || item.region == region || item.region.hasPrefix(region! + "/") else { return false }
             guard cachedTaxonomyFeedURLs.isEmpty || cachedTaxonomyFeedURLs.contains(normalizedSourceURL) else { return false }
-            guard Self.languageFilterMatchesNormalized(itemLanguage: item.language, selectedLanguages: languages, deviceLanguage: deviceLanguage) else { return false }
+            guard searching || Self.languageFilterMatchesNormalized(itemLanguage: item.language, selectedLanguages: languages, deviceLanguage: deviceLanguage) else { return false }
             guard contentType(item) else { return false }
 
             // Mood check — cached per item ID (deterministic for a given mood)
@@ -943,10 +946,14 @@ final class FeedStore {
     private(set) var isSearchScanning = false
     private(set) var searchScannedSourceCount = 0
     private(set) var searchTotalSourceCount = 0
-    private(set) var searchDiscoveredItemCount = 0
-    /// What the search on screen found online. The sweep's items are stored where the old engine reads, never in
-    /// the canonical index, so the search that asked for them is who has to show them.
-    private var searchFindings: [FeedItem] = []
+    /// The last source that answered, held long enough to be read.
+    private(set) var searchLatestSource: String?
+    @ObservationIgnored private var searchLatestSourceAt = Date.distantPast
+    /// What the search knows of the posts of the sources it lists, by normalized address.
+    private(set) var searchSourcePosts: [String: SearchSourcePosts] = [:]
+    /// The online half was wanted and there was no network for it.
+    private(set) var isSearchOffline = false
+    @ObservationIgnored private var searchHealth: [(url: String, itemCount: Int?)] = []
     private(set) var searchFailedSourceCount = 0
     private(set) var searchScanCompleted = false
     private(set) var unifiedSearchResults = UnifiedSearchResults.empty
@@ -955,6 +962,7 @@ final class FeedStore {
     private var activeSearchExpression = SearchExpression.empty
     private var activeSearchIncludesSources = true
     private var activeSearchIncludesContents = false
+    private var activeSearchIsTyping = false
     /// Whether the active search's *online* content demand was requested. Separate from
     /// `activeSearchIncludesContents` so the local FTS query and the network sweep are two
     /// decisions: the sweep is explicit and never an implicit effect of the local search.
@@ -4021,6 +4029,10 @@ final class FeedStore {
         searchEngine.canonicalContentSearch = source
     }
 
+    func reportAnswers(to handler: @escaping @Sendable (FeedAnswer) -> Void) {
+        Task { await fetcher.reportAnswers(to: handler) }
+    }
+
     func search(
         _ query: String,
         includeSources: Bool = true,
@@ -4039,24 +4051,20 @@ final class FeedStore {
         _ expression: SearchExpression,
         includeSources: Bool = true,
         includeContents: Bool = true,
-        demandOnlineContent: Bool
+        demandOnlineContent: Bool,
+        isTyping: Bool = false
     ) {
         searchTask?.cancel()
         isSearching = true
         isSearchLoading = true
-        isSearchScanning = false
-        searchScannedSourceCount = 0
-        searchTotalSourceCount = 0
-        searchDiscoveredItemCount = 0
-        searchFindings = []
-        searchFailedSourceCount = 0
-        searchScanCompleted = false
+        resetSearchScan()
         searchGeneration &+= 1
         let generation = searchGeneration
         activeSearchExpression = expression
         activeSearchIncludesSources = includeSources
         activeSearchIncludesContents = includeContents
         activeSearchDemandsOnlineContent = demandOnlineContent
+        activeSearchIsTyping = isTyping
         guard expression.canSearch else {
             unifiedSearchResults = .empty
             isSearchLoading = false
@@ -4076,17 +4084,34 @@ final class FeedStore {
             guard !Task.isCancelled,
                   self.isSearching,
                   generation == self.searchGeneration else { return }
-            // Source-only search is satisfied by the complete catalog index.
-            // The local content search is the canonical FTS; the online sweep is a
-            // separate, explicit demand and never an implicit effect of it.
-            guard demandOnlineContent, includeContents, self.searchesOnline else { return }
+            // The online half is an explicit demand, never an implicit effect of the local one.
+            guard demandOnlineContent, self.searchesOnline else { return }
+            guard !self.networkMonitor.isKnownOffline else {
+                self.isSearchOffline = true
+                return
+            }
             await self.runRemoteSearchSweep(
                 expression: expression,
-                includeSources: includeSources,
                 includeContents: includeContents,
                 generation: generation
             )
         }
+    }
+
+    private func resetSearchScan() {
+        isSearchScanning = false
+        searchScannedSourceCount = 0
+        searchTotalSourceCount = 0
+        searchFailedSourceCount = 0
+        searchLatestSource = nil
+        searchLatestSourceAt = .distantPast
+        searchSourcePosts = [:]
+        isSearchOffline = false
+        searchScanCompleted = false
+    }
+
+    private func isCurrentSearch(_ generation: UInt64) -> Bool {
+        !Task.isCancelled && isSearching && generation == searchGeneration
     }
 
     private func refreshUnifiedSearchResults(
@@ -4098,24 +4123,47 @@ final class FeedStore {
         let rawResults = await searchEngine.unifiedSearch(
             expression,
             includeSources: includeSources,
-            includeContents: includeContents
+            includeContents: includeContents,
+            isTyping: activeSearchIsTyping
         )
-        guard !Task.isCancelled,
-              isSearching,
-              generation == searchGeneration else { return }
+        guard isCurrentSearch(generation) else { return }
         // The search reads the catalogue, which does not know the sources the reader added.
         let added = includeSources ? addedSources(matching: expression) : []
         let addedURLs = Set(added.map { OPMLParser.normalizeURL($0.feedURL) })
         let listed = rawResults.sources.filter { !addedURLs.contains(OPMLParser.normalizeURL($0.feedURL)) }
         unifiedSearchResults = UnifiedSearchResults(
-            sources: (added + listed).filter(sourceMatchesActiveSearchFilters),
-            savedItems: applyFilters(rawResults.savedItems, includeConsumed: true),
-            localItems: applyFilters(
-                Self.merging(searchFindings, into: rawResults.localItems, besides: rawResults.savedItems),
-                includeConsumed: true
-            )
+            sources: bestSourcesFirst((added + listed).filter(sourceMatchesActiveSearchFilters), for: expression),
+            savedItems: readersLanguageFirst(applyFilters(rawResults.savedItems, searching: true), \.language),
+            localItems: readersLanguageFirst(applyFilters(rawResults.localItems, searching: true), \.language)
         )
         isSearchLoading = false
+    }
+
+    /// Those known to be in another language go last; the order is otherwise kept.
+    private func readersLanguageFirst<Result>(_ results: [Result], _ language: (Result) -> String?) -> [Result] {
+        let isForeign = results.map { result in
+            guard !activeLanguages.isEmpty, let code = Self.normalizedLanguageCode(language(result)) else { return false }
+            return !activeLanguages.contains(code)
+        }
+        return zip(results, isForeign).filter { !$0.1 }.map(\.0) + zip(results, isForeign).filter(\.1).map(\.0)
+    }
+
+    /// The one called exactly that, then the ones that carry the words in their name, then the ones that only mention them.
+    private func bestSourcesFirst(
+        _ sources: [SourceSearchResult], for expression: SearchExpression
+    ) -> [SourceSearchResult] {
+        let isNamed = { (source: SourceSearchResult) in
+            expression.matches(source.title)
+                || expression.joinedName.map {
+                    SearchExpression.normalized(source.title).contains(SearchExpression.normalized($0))
+                } == true
+        }
+        let name = SearchExpression.normalized(expression.requiredTerms.joined(separator: " "))
+        let isExact = { (source: SourceSearchResult) in SearchExpression.normalized(source.title) == name }
+        let others = sources.filter { !isExact($0) }
+        return sources.filter(isExact)
+            + readersLanguageFirst(others.filter(isNamed), \.language)
+            + readersLanguageFirst(others.filter { !isNamed($0) }, \.language)
     }
 
     private func addedSources(matching expression: SearchExpression) -> [SourceSearchResult] {
@@ -4140,25 +4188,24 @@ final class FeedStore {
         items.filter { expression.matches($0.title + " " + $0.excerpt) }
     }
 
-    /// The stored results and the ones just found, newest first, each article once.
-    private static func merging(
-        _ findings: [FeedItem], into stored: [FeedItem], besides saved: [FeedItem]
-    ) -> [FeedItem] {
-        guard !findings.isEmpty else { return stored }
-        var ids = Set((stored + saved).map(\.id))
-        var links = Set((stored + saved).map(\.url).filter { !$0.isEmpty })
-        let new = findings.filter {
-            ids.insert($0.id).inserted && ($0.url.isEmpty || links.insert($0.url).inserted)
-        }
-        return Array(
-            (stored + new).sorted { $0.publishedAt > $1.publishedAt }.prefix(SearchEngine.localContentResultCount)
-        )
-    }
+    /// A podcast named after the term brings hundreds, which its own page shows; the list is everyone's.
+    private static let searchStoriesPerSource = 10
 
-    private static func groups(of size: Int, in sources: ArraySlice<FeedSource>) -> [[FeedSource]] {
-        stride(from: sources.startIndex, to: sources.endIndex, by: size).map {
-            Array(sources[$0..<min($0 + size, sources.endIndex)])
-        }
+    /// Adds what a source just brought below what is already listed: a row on screen never moves.
+    private func listFindings(_ found: [FeedItem]) {
+        let listed = unifiedSearchResults.savedItems + unifiedSearchResults.localItems
+        var ids = Set(listed.map(\.id))
+        var links = Set(listed.map(\.url).filter { !$0.isEmpty })
+        let new = applyFilters(found, searching: true)
+            .sorted { $0.publishedAt > $1.publishedAt }
+            .filter { ids.insert($0.id).inserted && ($0.url.isEmpty || links.insert($0.url).inserted) }
+            .prefix(Self.searchStoriesPerSource)
+        guard !new.isEmpty else { return }
+        unifiedSearchResults = UnifiedSearchResults(
+            sources: unifiedSearchResults.sources,
+            savedItems: unifiedSearchResults.savedItems,
+            localItems: unifiedSearchResults.localItems + new
+        )
     }
 
     /// Runs `work` over the groups in order, `lanes` at a time. A group that answers `false` closes its lane.
@@ -4187,9 +4234,41 @@ final class FeedStore {
         min(eligible, min(max(onSubject, 200), 500))
     }
 
+    /// How many sources named after the term are asked before the newspapers.
+    nonisolated private static let searchSubjectLead = 60
+    /// The source cards whose posts are made ready before anything else.
+    nonisolated static let searchReadySources = 5
+
+    /// Who one search asks, in order: the first sources listed, the ones on the subject, the ones that already
+    /// gave a result, the most active newspapers in the reader's language, and then whoever has waited longest.
+    nonisolated static func searchOrder(
+        listed: [FeedSource],
+        onSubject: [FeedSource],
+        gaveResults: Set<String>,
+        eligible: [FeedSource],
+        languages: Set<String>,
+        lastFetched: [String: Date]
+    ) -> [FeedSource] {
+        func tier(_ source: FeedSource) -> Int {
+            if gaveResults.contains(source.id) { return 0 }
+            guard source.nature == "current-sensitive", source.mediaKind == .text else { return 4 }
+            let speaksReadersLanguage = languages.isEmpty
+                || normalizedLanguageCode(source.language).map(languages.contains) == true
+            return (speaksReadersLanguage ? 1 : 2) + (source.activity == "prolific" ? 0 : 1)
+        }
+        let rest = eligible
+            .map { ($0, tier($0), lastFetched[$0.url] ?? .distantPast) }
+            .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
+            .map(\.0)
+        var seen = Set<String>()
+        let ordered = listed + onSubject.prefix(searchSubjectLead) + rest.prefix(500)
+            + onSubject.dropFirst(searchSubjectLead)
+        return Array(ordered.filter { seen.insert($0.id).inserted }
+            .prefix(searchReach(of: seen.count, onSubject: onSubject.count)))
+    }
+
     private func runRemoteSearchSweep(
         expression: SearchExpression,
-        includeSources: Bool,
         includeContents: Bool,
         generation: UInt64
     ) async {
@@ -4197,127 +4276,104 @@ final class FeedStore {
         defer {
             if generation == searchGeneration {
                 isSearchScanning = false
-                searchScanCompleted = searchTotalSourceCount > 0
-                    && searchScannedSourceCount >= searchTotalSourceCount
+                searchScanCompleted = searchScannedSourceCount >= searchTotalSourceCount
             }
         }
 
-        var sources = await sourcesEligibleForActiveSearch()
-        guard !Task.isCancelled,
-              isSearching,
-              generation == searchGeneration else { return }
+        let cards = unifiedSearchResults.sources.map { registry.source(forURL: $0.feedURL) ?? $0.sourceReference.feedSource }
+        let listedIDs = Set(cards.map(\.id))
+        let first = Array(cards.prefix(Self.searchReadySources))
+        for source in first { searchSourcePosts[source.id] = .loading }
 
-        // The sources on the subject first, best match first, whether or not the reader asked to see them
-        // listed; then the ones that already gave a result; then whoever has waited longest.
-        let onSubject = await searchEngine.unifiedSearch(expression, includeSources: true, includeContents: false)
-        guard !Task.isCancelled,
-              isSearching,
-              generation == searchGeneration else { return }
-        let promising = onSubject.sources.map(\.feedURL)
-            + (unifiedSearchResults.savedItems + unifiedSearchResults.localItems).map(\.sourceURL)
-        let rank = Dictionary(
-            promising.enumerated().map { (OPMLParser.normalizeURL($0.element), $0.offset) },
-            uniquingKeysWith: min
-        )
-        sources = sources
-            .map { ($0, rank[OPMLParser.normalizeURL($0.url)] ?? .max, scheduler.lastFetchedAt[$0.url] ?? .distantPast) }
-            .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
-            .map(\.0)
-        let onSubjectCount = sources.prefix { rank[OPMLParser.normalizeURL($0.url)] != nil }.count
-        sources = Array(sources.prefix(Self.searchReach(of: sources.count, onSubject: onSubjectCount)))
+        var sources = first
+        if includeContents {
+            let eligible = await sourcesEligibleForActiveSearch()
+            // Asked whether or not the reader wants to see them listed.
+            let named = cards.isEmpty
+                ? await searchEngine.unifiedSearch(expression, includeSources: true, includeContents: false).sources
+                    .filter(sourceMatchesActiveSearchFilters)
+                    .map { registry.source(forURL: $0.feedURL) ?? $0.sourceReference.feedSource }
+                : cards
+            guard isCurrentSearch(generation) else { return }
+            sources = Self.searchOrder(
+                listed: first,
+                onSubject: named.filter { !registry.isSourceExplicitlyDisabled($0.url) },
+                gaveResults: Set((unifiedSearchResults.savedItems + unifiedSearchResults.localItems)
+                    .map { OPMLParser.normalizeURL($0.sourceURL) }),
+                eligible: eligible,
+                languages: activeLanguages,
+                lastFetched: scheduler.lastFetchedAt
+            )
+        }
         searchTotalSourceCount = sources.count
-        guard !sources.isEmpty else {
-            searchScanCompleted = true
-            return
-        }
 
-        // Small groups in parallel: a source that never answers holds its own group, not the search. A group
-        // shows what it found when its slowest source is done, so the promising ones go four at a time.
-        let promisingCount = min(onSubjectCount, sources.count)
-        let chunks = Self.groups(of: 4, in: sources.prefix(promisingCount))
-            + Self.groups(of: 16, in: sources.dropFirst(promisingCount))
-        await Self.sweep(chunks, lanes: 4) { [weak self] chunk in
-            guard let self else { return false }
-            guard !Task.isCancelled,
-                  isSearching,
-                  generation == searchGeneration else { return false }
-            // P3/P8: the sweep leads only what no other producer is already refilling; a chunk with nothing
-            // left to lead still advances the scan cursor so the progress denominator cannot stall.
-            let grant = claimSourceDemand(chunk.map(\.url), purpose: .searchSweep)
-            let grantedURLs = Set(grant.led)
-            let grantedChunk = chunk.filter {
-                grantedURLs.contains(OPMLParser.normalizeURL($0.url))
+        await Self.sweep(sources, lanes: 24) { [weak self] source in
+            guard let self, isCurrentSearch(generation) else { return false }
+            let isListed = listedIDs.contains(source.id)
+            let posts = await askForSearch(source, isListed: isListed)
+            guard isCurrentSearch(generation) else { return false }
+            if isListed {
+                searchSourcePosts[source.id] = posts.map { .ready($0.count) } ?? .unavailable
             }
-            guard !grantedChunk.isEmpty else {
-                searchScannedSourceCount = min(
-                    searchTotalSourceCount,
-                    searchScannedSourceCount + chunk.count
-                )
-                return true
+            if let posts {
+                if includeContents {
+                    let found = await Self.items(posts, matching: expression)
+                    guard isCurrentSearch(generation) else { return false }
+                    listFindings(found)
+                }
+                if Date().timeIntervalSince(searchLatestSourceAt) > 0.5 {
+                    searchLatestSource = source.title
+                    searchLatestSourceAt = Date()
+                }
+            } else {
+                searchFailedSourceCount += 1
             }
-            let result = await LegacyAcquisitionGate.$readerAsked.withValue(true) {
-                await fetcher.fetchAll(grantedChunk, maxConcurrent: 6)
-            }
-            finishSourceDemand(grant, outcomes: result.sourceOutcomes)
-            guard !Task.isCancelled,
-                  isSearching,
-                  generation == searchGeneration else { return false }
-
-            let itemCounts = Dictionary(
-                grouping: result.items,
-                by: { OPMLParser.normalizeURL($0.sourceURL) }
-            ).mapValues(\.count)
-            var healthEntries: [(url: String, itemCount: Int?)] = []
-            for source in grantedChunk {
-                let status = result.sourceOutcomes[source.url] ?? .failed(URLError(.unknown))
-                scheduler.recordFetch(
-                    sourceURL: source.url,
-                    outcome: status
-                )
-                healthEntries.append((
-                    source.url,
-                    itemCounts[OPMLParser.normalizeURL(source.url)]
-                ))
-            }
-            saveSourceHealthBatch(healthEntries)
-
-            totalFetched += result.items.count
-            fetchErrorCount += result.failedSourceCount
-            emptyFeedCount += result.emptySourceCount
-            searchFailedSourceCount += result.failedSourceCount
-
-            let found = await Self.items(result.items, matching: expression)
-            guard !Task.isCancelled,
-                  isSearching,
-                  generation == searchGeneration else { return false }
-            if !found.isEmpty {
-                searchFindings = Array(
-                    (searchFindings + found).sorted { $0.publishedAt > $1.publishedAt }
-                        .prefix(SearchEngine.localContentLimit)
-                )
-            }
-
-            let actualNew = await persistFetchedItems(result.items)
-            guard !Task.isCancelled,
-                  isSearching,
-                  generation == searchGeneration else { return false }
-            if !actualNew.isEmpty {
-                searchDiscoveredItemCount += actualNew.count
-                await matchPersistentSearches(actualNew)
-                await capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL))))
-            }
-            searchScannedSourceCount = min(
-                searchTotalSourceCount,
-                searchScannedSourceCount + chunk.count
-            )
-
-            await refreshUnifiedSearchResults(
-                expression: expression,
-                includeSources: includeSources,
-                includeContents: includeContents,
-                generation: generation
-            )
+            searchScannedSourceCount += 1
             return true
+        }
+        // Once, not two hundred times: it is written on the main thread.
+        saveSourceHealthBatch(searchHealth)
+        searchHealth = []
+    }
+
+    /// Asks one source for its posts and stores them all, matching or not. `nil` when it did not answer.
+    private func askForSearch(_ source: FeedSource, isListed: Bool) async -> [FeedItem]? {
+        // P3/P8: the search leads only what no other producer is already refilling.
+        let grant = claimSourceDemand([source.url], purpose: .searchSweep)
+        guard !grant.led.isEmpty else {
+            await waitForRefill(of: source.url)
+            return await cachedSourceItems(sourceURLs: [source.url], limit: nil)
+        }
+        let result = await LegacyAcquisitionGate.$readerAsked.withValue(true) { await fetcher.fetch(source) }
+        guard !Task.isCancelled else {
+            finishSourceDemand(grant, outcomes: [:])
+            return nil
+        }
+        scheduler.recordFetch(sourceURL: source.url, outcome: result.outcome)
+        searchHealth.append((source.url, result.items.isEmpty ? nil : result.items.count))
+        totalFetched += result.items.count
+        let actualNew = await persistFetchedItems(result.items)
+        // Stored before it counts as fresh: a source page opened meanwhile must find the posts.
+        finishSourceDemand(grant, outcomes: [source.url: result.outcome])
+        if !actualNew.isEmpty {
+            await matchPersistentSearches(actualNew)
+            // A listed source says how many posts are ready, and its page must then have them all.
+            if !isListed { await capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL)))) }
+        }
+        if result.outcome.isFailed {
+            fetchErrorCount += 1
+            return nil
+        }
+        if result.items.isEmpty { emptyFeedCount += 1 }
+        return result.items
+    }
+
+    /// Someone else is already asking this source: its answer is worth the wait.
+    private func waitForRefill(of url: String) async {
+        let endpoint = OPMLParser.normalizeURL(url)
+        let deadline = Date().addingTimeInterval(20)
+        while sourceDemandLedger.isInFlight(endpoint), Date() < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
@@ -4408,10 +4464,6 @@ final class FeedStore {
             refreshCachedTaxonomyFeedURLsIfNeeded()
             guard cachedTaxonomyFeedURLs.contains(normalizedURL) else { return false }
         }
-        if !activeLanguages.isEmpty {
-            let language = Self.normalizedLanguageCode(result.language ?? registered?.language)
-            guard language.map({ activeLanguages.contains($0) }) == true else { return false }
-        }
         let mediaKind = registered?.mediaKind ?? result.mediaKind
         switch activeContentType {
         case .all: break
@@ -4428,13 +4480,7 @@ final class FeedStore {
         searchTask = nil
         isSearching = false
         isSearchLoading = false
-        isSearchScanning = false
-        searchScannedSourceCount = 0
-        searchTotalSourceCount = 0
-        searchDiscoveredItemCount = 0
-        searchFindings = []
-        searchFailedSourceCount = 0
-        searchScanCompleted = false
+        resetSearchScan()
         activeSearchExpression = .empty
         activeSearchDemandsOnlineContent = false
         searchGeneration &+= 1
@@ -4465,7 +4511,8 @@ final class FeedStore {
             activeSearchExpression,
             includeSources: activeSearchIncludesSources,
             includeContents: activeSearchIncludesContents,
-            demandOnlineContent: activeSearchDemandsOnlineContent
+            demandOnlineContent: activeSearchDemandsOnlineContent,
+            isTyping: activeSearchIsTyping
         )
     }
 
@@ -4726,6 +4773,12 @@ final class FeedStore {
     /// "Open Collection Feed") and seeds the main feed with results.
     func setPreset(_ preset: PresetSelector) {
         guard preset != activePreset else { return }
+        // Its stories take a moment to be read, and until then the screen must not say there are none.
+        if preset.isSmartFeed {
+            display.setLoadingState(.refreshing)
+        } else if activePreset.isSmartFeed {
+            display.setLoadingState(.idle)
+        }
         activePreset = preset
         Settings.activePreset = preset
         // Update presentation mode for the new preset
@@ -7446,6 +7499,9 @@ final class FeedStore {
     private func rebuildSmartFeedCache(id: Int64) async throws {
         guard let smartFeed = try await smartFeedStore.smartFeed(id: id) else { return }
         let allowedURLs = try await smartFeedAllowedSourceURLs(smartFeed.definition)
+        if smartFeed.definition.includeContents {
+            await copyFeedStories(matching: smartFeed.definition.searchExpression)
+        }
         let records = try await smartFeedCandidateRecords(
             definition: smartFeed.definition,
             allowedSourceURLs: allowedURLs
@@ -7459,6 +7515,21 @@ final class FeedStore {
             ) ? item.id : nil
         }
         try await smartFeedStore.cache(itemIDs: matches, for: id)
+    }
+
+    /// A followed term is filled from this store, and the feed keeps its stories in its own: the matching ones
+    /// are brought over.
+    private func copyFeedStories(matching expression: SearchExpression) async {
+        guard expression.canSearch else { return }
+        let stories = await searchEngine.feedStories(matching: expression)
+        let links = stories.map(\.url).filter { !$0.isEmpty }
+        guard !links.isEmpty else { return }
+        let known = (try? await db.read { db in
+            try Set(String.fetchAll(db, sql: """
+                SELECT url FROM feed_item WHERE url IN (\(links.map { _ in "?" }.joined(separator: ",")))
+                """, arguments: StatementArguments(links)))
+        }) ?? []
+        await persistFetchedItems(stories.filter { !known.contains($0.url) })
     }
 
     private func matchSmartFeeds(_ items: [FeedItem]) async {
@@ -7534,12 +7605,6 @@ final class FeedStore {
            item.region != region,
            !item.region.hasPrefix(region + "/") {
             return false
-        }
-        if !definition.languages.isEmpty {
-            let language = Self.normalizedLanguageCode(item.language)
-            guard language.map({ definition.languages.contains($0) }) == true else {
-                return false
-            }
         }
         let contentType = FeedLoader.ContentType(rawValue: definition.contentType) ?? .all
         guard contentType.matches(item) else { return false }
@@ -7653,7 +7718,6 @@ final class FeedStore {
     ) -> Set<String> {
         let expression = definition.searchExpression
         guard expression.canSearch else { return [] }
-        let selectedLanguages = Set(definition.languages)
         return Set(registry.sources.compactMap { source -> String? in
             let normalizedURL = OPMLParser.normalizeURL(source.url)
             if let allowedSourceURLs, !allowedSourceURLs.contains(normalizedURL) {
@@ -7670,12 +7734,6 @@ final class FeedStore {
                source.region != region,
                !source.region.hasPrefix(region + "/") {
                 return nil
-            }
-            if !selectedLanguages.isEmpty {
-                let language = Self.normalizedLanguageCode(source.language)
-                guard language.map({ selectedLanguages.contains($0) }) == true else {
-                    return nil
-                }
             }
             let selectedType = FeedLoader.ContentType(rawValue: definition.contentType) ?? .all
             switch selectedType {
@@ -7943,6 +8001,7 @@ final class FeedStore {
         let resolved = registry.source(forURL: source.feedURL) ?? source.feedSource
         // P6: an endpoint the Main Feed refilled inside this surface's window is answered from local
         // retention instead of being fetched a second time.
+        await waitForRefill(of: resolved.url)
         let grant = claimSourceDemand(
             [resolved.url],
             purpose: .sourceDetail,

@@ -3149,7 +3149,7 @@ final class FeedStoreTests: XCTestCase {
             region: "global",
             language: "en"
         )
-        let wrongLanguage = FeedItem(
+        let otherLanguage = FeedItem(
             id: "smart-madonna-portuguese",
             sourceTitle: source.title,
             sourceURL: source.url,
@@ -3162,7 +3162,7 @@ final class FeedStoreTests: XCTestCase {
             region: "global",
             language: "pt"
         )
-        _ = await store.persistFetchedItems([newer, older, wrongLanguage])
+        _ = await store.persistFetchedItems([newer, older, otherLanguage])
 
         let smartFeed = try await store.createSmartFeed(
             name: "Madonna",
@@ -3170,21 +3170,22 @@ final class FeedStoreTests: XCTestCase {
             includeSources: false,
             includeContents: true
         )
-        XCTAssertEqual(smartFeed.cachedItemCount, 2)
+        XCTAssertEqual(smartFeed.cachedItemCount, 3, "a followed term holds what its search shows, in every language")
 
         store.setPreset(.smartFeed(
             smartFeedID: smartFeed.id,
             smartFeedName: smartFeed.name
         ))
+        XCTAssertEqual(store.loadingState, .refreshing, "a followed term must not say it is empty before it was read")
         let loadDeadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
-        while store.visibleItems.count < 2 && Date() < loadDeadline {
+        while store.visibleItems.count < 3 && Date() < loadDeadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         recordWait("\(self.name) page publication (count)", since: waitStart)
         XCTAssertEqual(
             store.visibleItems.map(\.id),
-            [newer.id, older.id],
+            [newer.id, older.id, otherLanguage.id],
             "Fresh Smart Feed items should start in publication order"
         )
 
@@ -3193,7 +3194,7 @@ final class FeedStoreTests: XCTestCase {
         // visibility tracking rather than about how fast the cache write happens to be.
         XCTAssertEqual(
             store.visibleItems.map(\.id),
-            [newer.id, older.id],
+            [newer.id, older.id, otherLanguage.id],
             "Visibility tracking must not move the card under the user's scroll position"
         )
 
@@ -3210,7 +3211,7 @@ final class FeedStoreTests: XCTestCase {
         )
         XCTAssertEqual(
             reloadedQueue.map(\.id),
-            [older.id, newer.id],
+            [older.id, otherLanguage.id, newer.id],
             "Seen Smart Feed content should move behind every unseen item on reload"
         )
     }

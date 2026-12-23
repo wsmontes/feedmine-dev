@@ -111,17 +111,9 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertFalse(store.activeSearchDemandsOnlineContent)
     }
 
-    /// A launch whose runtime owns acquisition reads the canonical index, and only it.
-    ///
-    /// The store is given the read path the `v2Full` composition installs
-    /// (`MainFeedRuntime.startSession` → `FeedStore.useCanonicalContentSearch`) over a runtime database
-    /// holding one admitted record, while the legacy content database holds a row matching the same
-    /// term. Exactly one result comes back and it is the canonical one: the index is a decision of the
-    /// mode, never "whichever index happens to have rows" and never a union of the two authorities.
-    /// The row's shape is the one `AdmissionEngine.refreshSupply` writes — the real write path behind it
-    /// is exercised end to end by
-    /// `OwnerSwapAcquisitionTests.testTheLocalContentSearchReturnsTheAdmittedCanonicalContent`.
-    func testLocalContentSearchReadsTheCanonicalIndexWhenTheRuntimeOwnsAcquisition() async throws {
+    /// The feed keeps its stories in one database, and the reader's own searches, sources and collections keep
+    /// theirs in the other. A search shows what is on the device, so it reads both.
+    func testASearchFindsWhatEitherDatabaseHolds() async throws {
         let store = try FeedStore(inMemory: true)
         let sourceURL = "https://example.com/canonical.xml"
         store.registry.sources = [Self.exampleSource(url: sourceURL)]
@@ -129,13 +121,13 @@ final class SurfacePlanMigrationTests: XCTestCase {
             into: store,
             id: "legacy-row",
             sourceURL: sourceURL,
-            title: "A legacy row about telescopes the canonical launch must not return"
+            title: "An earlier search brought this about telescopes"
         )
 
         let (database, directory) = try Self.canonicalRuntimeDatabase(
             headline: "Canonical headline about telescopes",
             summary: "The admitted summary",
-            link: "https://example.com/article",
+            link: "https://example.com/feed-article",
             sourceKey: sourceURL,
             sourceTitle: "Canonical Source"
         )
@@ -148,19 +140,16 @@ final class SurfacePlanMigrationTests: XCTestCase {
         await waitUntilSearchSettles(store)
 
         let items = store.unifiedSearchResults.localItems
-        XCTAssertEqual(items.count, 1)
-        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(items.count, 2)
+        XCTAssertTrue(items.contains { $0.id == "legacy-row" })
+        let item = try XCTUnwrap(items.first { $0.id != "legacy-row" })
         XCTAssertEqual(item.title, "Canonical headline about telescopes")
         XCTAssertEqual(item.excerpt, "The admitted summary")
-        XCTAssertEqual(item.url, "https://example.com/article")
+        XCTAssertEqual(item.url, "https://example.com/feed-article")
         XCTAssertEqual(item.id, CanonicalContentSearch.canonicalItemIDPrefix + "1")
         XCTAssertEqual(item.sourceURL, sourceURL)
         XCTAssertEqual(item.sourceTitle, "Example Source")
         XCTAssertEqual(item.language, "en")
-        XCTAssertFalse(
-            items.contains { $0.id == "legacy-row" },
-            "the legacy index is not a second authority behind the same search"
-        )
         XCTAssertFalse(store.activeSearchDemandsOnlineContent)
         XCTAssertEqual(store.sourceDemandCounters.demands, 0)
         XCTAssertEqual(store.sourcesInFlight, 0)
@@ -227,47 +216,6 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertEqual(store.sourceDemandCounters.demands, 0, "the overlay is a local read")
     }
 
-    /// The mode decides the index, not its contents: a launch whose runtime owns acquisition reads the
-    /// canonical index even while that index is empty — admission has not landed yet, or failed — and
-    /// does not quietly answer from the legacy content database instead.
-    ///
-    /// This is the deliberate half of the table. A fallback would put two authorities behind one search,
-    /// and in this mode the legacy database is not being refreshed at all (the acquisition gate is
-    /// closed). The cost is real and named in the report: a `v2Full` reader whose runtime has admitted
-    /// nothing gets no local content results, which is the same answer the screen has for its cards.
-    func testCanonicalModeDoesNotFallBackToTheLegacyIndex() async throws {
-        let store = try FeedStore(inMemory: true)
-        let sourceURL = "https://example.com/empty.xml"
-        store.registry.sources = [Self.exampleSource(url: sourceURL)]
-        try await Self.insertLegacyItem(
-            into: store,
-            id: "legacy-row",
-            sourceURL: sourceURL,
-            title: "A legacy row about telescopes"
-        )
-
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("canonical-search-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let database = try RuntimeDatabase(location: RuntimeDatabaseLocation(directory: directory))
-        store.useCanonicalContentSearch(
-            CanonicalContentSearch(database: database, registry: store.registry)
-        )
-
-        store.search("telescopes", includeSources: false, includeContents: true, demandOnlineContent: false)
-        await waitUntilSearchSettles(store)
-
-        XCTAssertTrue(
-            store.unifiedSearchResults.localItems.isEmpty,
-            "an empty canonical index is the honest answer, not a silent fallback"
-        )
-        XCTAssertFalse(store.activeSearchDemandsOnlineContent)
-        XCTAssertEqual(store.sourceDemandCounters.demands, 0)
-    }
-
-    /// What a search finds online is shown by that search. The sweep stores what it fetches where the old
-    /// engine reads, and the search reads the canonical index: 9,556 items came in for "climate", eleven of
-    /// them about it, and the screen said "No matches".
     func testASearchShowsWhatItFindsOnline() async throws {
         let transport = RecordingFeedTransport(body: Self.feed(titles: ["Climate report", "Football results"]))
         let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
@@ -285,6 +233,120 @@ final class SurfacePlanMigrationTests: XCTestCase {
         store.search("tennis", includeSources: false, includeContents: true, demandOnlineContent: false)
         await waitUntilSearchSettles(store)
         XCTAssertTrue(store.unifiedSearchResults.localItems.isEmpty, "a finding belongs to the search that made it")
+    }
+
+    /// "Madonna" found fifteen videos on the phone and showed none: their channel states no language.
+    func testTheLanguageOrdersTheResultsAndHidesNone() async throws {
+        let store = try FeedStore(inMemory: true)
+        store.activeLanguages = ["pt"]
+        let now = Date()
+        _ = await store.persistFetchedItems([("en", 0.0), (nil, 60.0), ("pt", 120.0)].enumerated().map { index, story in
+            FeedItem(
+                id: "story-\(index)", sourceTitle: "Channel", sourceURL: "https://example.com/\(index).xml", category: "",
+                title: "Madonna", excerpt: "", url: "https://example.com/story-\(index)", imageURL: nil,
+                publishedAt: now.addingTimeInterval(-story.1), language: story.0
+            )
+        })
+        store.search("madonna", demandOnlineContent: false)
+        await waitUntilSearchSettles(store)
+        let found = store.unifiedSearchResults.localItems.map(\.id)
+        XCTAssertEqual(Set(found), ["story-0", "story-1", "story-2"])
+        XCTAssertEqual(found.last, "story-0", "the one known to be in another language goes last")
+    }
+
+    /// Whatever the sources bring goes below what is listed: a row under the reader's finger never moves.
+    func testWhatArrivesOnlineGoesBelowWhatIsListed() async throws {
+        let transport = RecordingFeedTransport(body: Self.feed(titles: ["Climate now", "Climate today"]))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        store.registry.sources = [Self.exampleSource(url: "https://example.com/online.xml")]
+        try await store.db.write { db in
+            try db.execute(sql: """
+                INSERT INTO feed_item (id, source_url, source_title, region, category, title, excerpt, url,
+                    published_at, fetched_at, is_read, language)
+                VALUES ('old', 'https://example.com/online.xml', 'Example', 'global', 'News', 'Climate last year', '',
+                    'https://example.com/old', 1000000000, ?, 0, 'en')
+                """, arguments: [Int(Date().timeIntervalSince1970)])
+        }
+        store.search("climate", includeSources: false, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+        XCTAssertEqual(store.unifiedSearchResults.localItems.map(\.title).first, "Climate last year")
+        XCTAssertEqual(store.unifiedSearchResults.localItems.count, 3)
+    }
+
+    /// The first sources listed have their posts downloaded while the reader looks at the list.
+    func testTheSourcesListedGetTheirPostsReady() async throws {
+        let transport = RecordingFeedTransport(body: Self.feed(titles: ["One", "Two"]))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        let podcast = "https://podcast.example.com/feed.xml"
+        store.registry.sources = [Self.exampleSource(url: podcast)]
+        let catalogue = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catalogue-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: catalogue) }
+        try Self.writeCatalogue(at: catalogue, title: "NerdCast", feedURL: podcast)
+        store.searchEngine.replaceCatalog(at: catalogue)
+
+        store.search("nerd cast", includeContents: false, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+
+        XCTAssertEqual(store.unifiedSearchResults.sources.map(\.title), ["NerdCast"], "a name written as two words")
+        XCTAssertEqual(store.searchSourcePosts[OPMLParser.normalizeURL(podcast)], .ready(2))
+        let stored = try await store.db.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM feed_item") }
+        XCTAssertEqual(stored, 2)
+    }
+
+    /// A followed term also gathers what only the feed has downloaded.
+    func testAFollowedTermGathersTheFeedsStories() async throws {
+        let store = try FeedStore(inMemory: true)
+        let sourceURL = "https://example.com/canonical.xml"
+        store.registry.sources = [Self.exampleSource(url: sourceURL)]
+        let (database, directory) = try Self.canonicalRuntimeDatabase(
+            headline: "Clint Eastwood dies", summary: "The director", link: "https://example.com/clint",
+            sourceKey: sourceURL, sourceTitle: "Canonical Source"
+        )
+        defer { try? FileManager.default.removeItem(at: directory) }
+        store.useCanonicalContentSearch(CanonicalContentSearch(database: database, registry: store.registry))
+
+        let followed = try await store.createSmartFeed(
+            name: "Clint", query: "clint eastwood", includeSources: true, includeContents: true
+        )
+        let items = try await store.smartFeedStore.cachedItems(smartFeedID: followed.id)
+        XCTAssertEqual(items.map(\.title), ["Clint Eastwood dies"])
+        XCTAssertFalse(items[0].id.hasPrefix(CanonicalContentSearch.canonicalItemIDPrefix))
+    }
+
+    /// The source called exactly what was typed leads, whatever the catalogue's own ranking says.
+    func testTheSourceCalledExactlyThatComesFirst() async throws {
+        let store = try FeedStore(inMemory: true)
+        store.search("Madonna", includeContents: false, demandOnlineContent: false)
+        await waitUntilSearchSettles(store)
+        let titles = store.unifiedSearchResults.sources.map(\.title)
+        XCTAssertGreaterThan(titles.count, 1)
+        XCTAssertEqual(titles.first, "Madonna", "\(titles)")
+    }
+
+    /// The word on everyone's lips is in the newspapers first.
+    func testASearchAsksTheReadersNewspapersBeforeTheRest() {
+        func source(_ name: String, language: String, nature: String, activity: String) -> FeedSource {
+            FeedSource(title: name, url: "https://\(name).example.com/feed", category: "", region: "global",
+                       mediaKind: .text, language: language, nature: nature, activity: activity)
+        }
+        let blog = source("blog", language: "pt", nature: "evergreen", activity: "prolific")
+        let foreign = source("times", language: "en", nature: "current-sensitive", activity: "prolific")
+        let paper = source("folha", language: "pt", nature: "current-sensitive", activity: "prolific")
+        let known = source("known", language: "pt", nature: "evergreen", activity: "active")
+        let subject = source("subject", language: "en", nature: "evergreen", activity: "active")
+        let order = FeedStore.searchOrder(
+            listed: [], onSubject: [subject], gaveResults: [known.id], eligible: [blog, foreign, paper, known],
+            languages: ["pt"], lastFetched: [:]
+        )
+        XCTAssertEqual(order.map(\.title), ["subject", "known", "folha", "times", "blog"])
+    }
+
+    func testWordsAreSeparateAndQuotesKeepAPhrase() {
+        let expression = SearchExpression(terms: SearchExpression.words(of: "“Clint Eastwood” morreu -filme"))
+        XCTAssertEqual(expression.requiredTerms, ["Clint Eastwood", "morreu"])
+        XCTAssertEqual(expression.excludedTerms, ["filme"])
+        XCTAssertEqual(SearchExpression(legacyQuery: expression.displayQuery), expression)
     }
 
     /// With thousands of sources to ask, the ones about the subject go first, whether or not the reader

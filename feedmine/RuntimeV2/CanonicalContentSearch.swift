@@ -84,6 +84,15 @@ final class CanonicalContentSearch {
         )
     }
 
+    /// The same story under its durable id.
+    static func durable(_ item: FeedItem) -> FeedItem {
+        FeedItem(
+            id: userStateSubjectID(for: item), sourceTitle: item.sourceTitle, sourceURL: item.sourceURL,
+            category: item.category, title: item.title, excerpt: item.excerpt, url: item.url, imageURL: item.imageURL,
+            publishedAt: item.publishedAt, audioURL: item.audioURL, region: item.region, language: item.language
+        )
+    }
+
     /// One canonical hit in the shape the search list renders.
     private func item(for hit: CanonicalSearchHit) -> FeedItem {
         let source = catalogueSource(for: hit)

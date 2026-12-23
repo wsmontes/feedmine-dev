@@ -74,6 +74,25 @@ private final class ConnectorRegistry: Sendable {
     }
 }
 
+/// Answers once with a document that is already here. Asked again, it has nothing more to say.
+private actor AnsweredTransport: HTTPTransport {
+    private var answer: FeedAnswer?
+
+    init(_ answer: FeedAnswer) { self.answer = answer }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard let answer, let url = request.url else { throw URLError(.resourceUnavailable) }
+        self.answer = nil
+        var headers: [String: String] = [:]
+        headers["ETag"] = answer.etag
+        headers["Last-Modified"] = answer.lastModified
+        guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers) else {
+            throw URLError(.badServerResponse)
+        }
+        return (answer.body, response)
+    }
+}
+
 /// The process's acquisition owner for a launch whose mode owns acquisition (plan §13, §14).
 ///
 /// It is thin on purpose. `AcquisitionCoordinator` owns the coordination — leases, one refill in
@@ -320,7 +339,8 @@ actor V2Acquisition: FeedCompositionAcquiring {
     }
 
     private func compose(
-        _ descriptor: V2AcquisitionSourceDescriptor
+        _ descriptor: V2AcquisitionSourceDescriptor,
+        over answered: (any HTTPTransport)? = nil
     ) throws -> (target: AcquisitionTarget, source: any AcquisitionSource) {
         let identity = LegacySourceMapper.catalogIdentity(
             key: descriptor.catalogKey,
@@ -393,7 +413,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
         )
         let ingredient = SyndicationAcquisitionIngredient(
             target: syndicationTarget,
-            transport: transport,
+            transport: answered ?? transport,
             enrollment: enrollment,
             limits: limits,
             backoff: SyndicationBackoffPolicy(),
@@ -403,6 +423,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
             ingredient: ingredient,
             hostGate: SyndicationHostGateStore(),
             onArrival: { [onArrival, watchGeneration] fingerprint, items in
+                guard answered == nil else { return }
                 onArrival?(FeedArrival(
                     watch: watchGeneration, source: descriptor.title, fingerprint: fingerprint, items: items
                 ))
@@ -418,6 +439,52 @@ actor V2Acquisition: FeedCompositionAcquiring {
             source
         )
     }
+
+    // MARK: - What the reader's own surfaces fetched
+
+    /// Stores a document a search or a source page has already downloaded, by the same admission the feed's own
+    /// go through and without a second request. Returns how many stories it brought.
+    @discardableResult
+    func keep(_ answer: FeedAnswer) async -> Int {
+        guard let descriptor = V2AcquisitionSourceDescriptor.descriptors(for: [answer.source]).first else { return 0 }
+        // The report says what the feed watches, and this is not part of it.
+        let watched = report
+        let source: (target: AcquisitionTarget, source: any AcquisitionSource)
+        do {
+            source = try compose(descriptor, over: AnsweredTransport(answer))
+        } catch {
+            report = watched
+            Log.feed.error("runtime-v2 answer-not-kept error=\(String(describing: error))")
+            return 0
+        }
+        report = watched
+        let everything = PurposeBudget(
+            targets: 1, requests: 8, bytes: 64 * 1024 * 1024, hosts: 1, connections: 1, timeLimit: 30, cancellationOrder: 5
+        )
+        let budgets = AcquisitionBudgetTable([.userInitiated: everything])
+        let served = source.source
+        let summary = await AcquisitionCoordinator(
+            resolver: AcquisitionSourceResolver { _ in served },
+            budgets: budgets,
+            planner: AcquisitionPlanner(budgets: budgets, itemCeiling: Self.answerItems, byteCeiling: everything.bytes),
+            targetStore: targetStore,
+            clock: clock
+        ).run(
+            AcquisitionDemand(
+                purpose: .userInitiated,
+                holderID: "answered",
+                deficit: SupplyDeficit(items: Self.answerItems),
+                deadline: clock.now.addingTimeInterval(everything.timeLimit)
+            ),
+            catalogue: [source.target],
+            in: database
+        )
+        return summary.admittedObservations
+    }
+
+    /// The most recent ones. The feed's database never deletes a story and keeps its whole text, and a search asks
+    /// 200 sources: fifty of each were 100 MB.
+    private static let answerItems = 20
 
     // MARK: - Acquisition
 

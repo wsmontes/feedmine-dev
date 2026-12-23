@@ -1,7 +1,20 @@
 import Foundation
 import FeedKit
 
+/// A feed document as its publisher sent it.
+struct FeedAnswer: Sendable {
+    let source: FeedSource
+    let body: Data
+    let etag: String?
+    let lastModified: String?
+}
+
 actor RSSFetcher {
+    private var onAnswer: (@Sendable (FeedAnswer) -> Void)?
+
+    /// Hands over every document read from here on, so one request can fill more than one store.
+    func reportAnswers(to handler: @escaping @Sendable (FeedAnswer) -> Void) { onAnswer = handler }
+
     /// Collected per-source response times (ms) from the most recent batch.
     /// Callers read + clear via `drainResponseTimes()` after each batch.
     private var pendingResponseTimes: [String: Double] = [:]
@@ -171,6 +184,10 @@ actor RSSFetcher {
                         elapsedMs: ms
                     )
                 }
+                onAnswer?(FeedAnswer(
+                    source: source, body: data, etag: updatedValidators.etag,
+                    lastModified: updatedValidators.lastModified
+                ))
                 let validated: [FeedItem]
                 if skipProbes {
                     // The starter pass is the first paint, and a cancelled pass has no reader waiting for

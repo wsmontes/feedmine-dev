@@ -901,6 +901,28 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(arrivals.latest.map(\.title), ["Legacy"])
     }
 
+    /// What a search or a source page downloads is stored for the feed too: its latest twenty stories, without a
+    /// second request and without joining what the feed watches.
+    func testWhatASearchDownloadsIsStoredForTheFeed() async throws {
+        StubURLProtocol.answer(status: 500, headers: [:], body: Data())
+        let clock = SystemEditorialClock()
+        let acquisition = V2Acquisition(
+            database: database, transport: PolicyEnforcingHTTPTransport(session: stubSession), clock: clock
+        )
+        let answer = FeedAnswer(
+            source: Self.source(url: "https://feeds.example.test/searched.xml"),
+            body: Data(Self.rss(items: 150).utf8), etag: "\"v1\"", lastModified: nil
+        )
+        let kept = await acquisition.keep(answer)
+        XCTAssertEqual(kept, 20)
+        XCTAssertEqual(try count("origin_record"), 20)
+        XCTAssertEqual(try count("origin_search"), 20)
+        let longestKey = try database.read { db in
+            try Int.fetchOne(db, sql: "SELECT MAX(LENGTH(batch_id)) FROM connector_evidence")
+        }
+        XCTAssertLessThan(try XCTUnwrap(longestKey), 300, "every evidence row repeats the key of its batch")
+    }
+
     func testASlowFeedStillPublishesItsPicture() async throws {
         let clock = AdvancingClock()
         let shown = try await publishedPicture(["https://images.example.test/a.png"], clock: clock) { request in

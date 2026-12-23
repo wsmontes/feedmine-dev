@@ -64,7 +64,7 @@ enum FeedEmptyDisplay: Equatable {
                     fetchErrorCount: loader.fetchErrorCount,
                     totalFetched: loader.totalFetched,
                     hasAnySource: !loader.sources.isEmpty,
-                    disabledSourceCount: loader.disabledSourceIDs.count
+                    disabledSourceCount: loader.disabledSourceCount
                 )
             )
         }

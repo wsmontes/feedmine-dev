@@ -23,6 +23,19 @@ actor FeedHTTPSync {
     /// child does. The lane that built the session states its own budget here.
     private let requestTimeout: TimeInterval
 
+    /// Read away from the actor: on it, every byte of every feed took its turn in one queue, and two dozen
+    /// downloads at once went at the pace of one.
+    @concurrent
+    private nonisolated static func body(of bytes: URLSession.AsyncBytes, ceiling: Int) async throws -> Data {
+        var body: [UInt8] = []
+        body.reserveCapacity(262_144)
+        for try await byte in bytes {
+            guard body.count < ceiling else { throw URLError(.dataLengthExceedsMaximum) }
+            body.append(byte)
+        }
+        return Data(body)
+    }
+
     /// Shared headers for all feed requests.
     private static let requestHeaders: [String: String] = [
         "User-Agent": "FeedMine/1.0 (https://wawasoft.net/feedmine/)",
@@ -141,31 +154,7 @@ actor FeedHTTPSync {
                 // misconfigured endpoint from exhausting memory. 20 MB covers
                 // even the chattiest daily RSS feeds while rejecting accidental
                 // non-feed responses (HTML dumps, binaries).
-                // Buffered chunking: accumulate bytes into a 16 KB staging
-                // buffer before appending to the main accumulator, to reduce
-                // per-byte allocation overhead vs. the old element-per-await loop.
-                let maxFeedBytes = 20_971_520 // 20 MB
-                var accumulator = Data()
-                accumulator.reserveCapacity(1_048_576) // 1 MB initial
-                let chunkSize = 16_384 // 16 KB
-                var buffer = Data(capacity: chunkSize)
-                for try await byte in asyncBytes {
-                    buffer.append(byte)
-                    if buffer.count >= chunkSize {
-                        guard accumulator.count + buffer.count <= maxFeedBytes else {
-                            throw URLError(.dataLengthExceedsMaximum)
-                        }
-                        accumulator.append(buffer)
-                        buffer.removeAll(keepingCapacity: true)
-                    }
-                }
-                // Flush any remaining bytes in the buffer.
-                if !buffer.isEmpty {
-                    guard accumulator.count + buffer.count <= maxFeedBytes else {
-                        throw URLError(.dataLengthExceedsMaximum)
-                    }
-                    accumulator.append(buffer)
-                }
+                let accumulator = try await Self.body(of: asyncBytes, ceiling: 20_971_520)
 
                 updated = extractValidators(from: httpResponse, into: updated)
 

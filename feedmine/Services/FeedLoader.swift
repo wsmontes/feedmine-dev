@@ -328,13 +328,17 @@ final class FeedLoader {
     var searchIncludesContents = true
     /// The reader's explicit online-content demand. The local FTS query and the network sweep are
     /// separate decisions: this is what asks `FeedStore` for the sweep, at the reader's request.
-    var searchDemandsOnlineContent = false
+    private(set) var searchDemandsOnlineContent = false
+    /// The last word may be unfinished.
+    @ObservationIgnored private var searchIsTyping = false
     var isSearching: Bool { store.isSearching }
     var isSearchLoading: Bool { store.isSearchLoading }
     var isSearchScanning: Bool { store.isSearchScanning }
     var searchScannedSourceCount: Int { store.searchScannedSourceCount }
     var searchTotalSourceCount: Int { store.searchTotalSourceCount }
-    var searchDiscoveredItemCount: Int { store.searchDiscoveredItemCount }
+    var searchLatestSource: String? { store.searchLatestSource }
+    var searchSourcePosts: [String: SearchSourcePosts] { store.searchSourcePosts }
+    var isSearchOffline: Bool { store.isSearchOffline }
     var searchFailedSourceCount: Int { store.searchFailedSourceCount }
     var searchScanCompleted: Bool { store.searchScanCompleted }
     var unifiedSearchResults: UnifiedSearchResults { store.unifiedSearchResults }
@@ -346,6 +350,10 @@ final class FeedLoader {
     /// through the loader it already holds.
     func useCanonicalContentSearch(_ source: CanonicalContentSearch?) {
         store.useCanonicalContentSearch(source)
+    }
+
+    func reportAnswers(to handler: @escaping @Sendable (FeedAnswer) -> Void) {
+        store.reportAnswers(to: handler)
     }
 
     // MARK: - Filtered Items (reads from FeedStore as single source)
@@ -547,9 +555,9 @@ final class FeedLoader {
     /// The registry the launch's search reads source metadata from for canonical hits — language,
     /// region, title and category — which is where the legacy reader takes the same fields from.
     var sourceRegistry: SourceRegistry { store.registry }
-    var disabledSourceIDs: Set<String> {
-        Set(store.registry.sources.filter { !store.registry.isSourceEnabled($0.url) }.map(\.url))
-    }
+    /// Read by a view's body, so it comes from the registry's cache: asking each of the catalogue's 77,000 sources
+    /// froze the empty screen.
+    var disabledSourceCount: Int { store.registry.sourceCount - store.registry.enabledSources.count }
 
     // MARK: - OPML debug counters
 
@@ -913,10 +921,11 @@ final class FeedLoader {
         store.resetAllSourceToggles()
     }
 
-    /// Commits the visible tag set. Typing in the draft field never calls this;
-    /// Return or the explicit add button is the only search trigger.
-    func submitSearchTerms(_ terms: [SearchTerm]) {
+    /// Searches as the reader writes: what is on the device at once, and the sources when `online`.
+    func submitSearchTerms(_ terms: [SearchTerm], online: Bool = true, isTyping: Bool = false) {
         submittedSearchTerms = terms
+        searchDemandsOnlineContent = online
+        searchIsTyping = isTyping
         searchQuery = SearchExpression(terms: terms).displayQuery
         refreshSubmittedSearch()
     }
@@ -928,7 +937,8 @@ final class FeedLoader {
                 expression,
                 includeSources: searchIncludesSources,
                 includeContents: searchIncludesContents,
-                demandOnlineContent: searchDemandsOnlineContent
+                demandOnlineContent: searchDemandsOnlineContent,
+                isTyping: searchIsTyping
             )
         } else {
             store.clearSearch()

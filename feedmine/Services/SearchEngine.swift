@@ -35,7 +35,8 @@ struct SearchTerm: Identifiable, Equatable, Hashable, Sendable {
     }
 
     var displayText: String {
-        isExcluded ? "-\(text)" : text
+        let word = text.contains(where: \.isWhitespace) ? "\"\(text)\"" : text
+        return isExcluded ? "-\(word)" : word
     }
 }
 
@@ -61,10 +62,20 @@ struct SearchExpression: Equatable, Hashable, Sendable {
     /// saved Smart Feeds. Each whitespace-delimited word keeps the old AND
     /// semantics; only a hyphen at the beginning of a word makes it negative.
     init(legacyQuery: String) {
-        let terms = legacyQuery
-            .split(whereSeparator: \.isWhitespace)
-            .compactMap { SearchTerm(input: String($0)) }
-        self.init(terms: terms)
+        self.init(terms: Self.words(of: legacyQuery))
+    }
+
+    /// Each word is a term of its own, and the words between quotes are one: `"Clint Eastwood" -Trump`.
+    static func words(of query: String) -> [SearchTerm] {
+        let straight = query.replacing(/[“”„«»]/, with: "\"")
+        return straight.matches(of: /-?"[^"]*"?|\S+/).compactMap { match in
+            SearchTerm(input: String(match.output).replacing("\"", with: ""))
+        }
+    }
+
+    /// The words run together: "nerd cast" also names NerdCast.
+    var joinedName: String? {
+        requiredTerms.count > 1 ? requiredTerms.joined() : nil
     }
 
     var terms: [SearchTerm] {
@@ -108,6 +119,13 @@ struct SearchExpression: Equatable, Hashable, Sendable {
             return seen.insert(normalized(term)).inserted ? term : nil
         }
     }
+}
+
+/// Where the posts of a source the search lists stand.
+enum SearchSourcePosts: Equatable, Sendable {
+    case loading
+    case ready(Int)
+    case unavailable
 }
 
 struct SourceSearchResult: Equatable, Identifiable, Sendable {
@@ -158,7 +176,7 @@ final class SearchEngine {
     private let userDB: DatabaseQueue?
     private var catalogDB: DatabaseQueue?
 
-    /// The runtime's content index. `nil` when its database could not open; the old store's index answers then.
+    /// The feed's own content index. `nil` when its database could not open.
     var canonicalContentSearch: CanonicalContentSearch?
 
     /// The result bound of the canonical read, matching the legacy read's own bound so switching
@@ -195,9 +213,8 @@ final class SearchEngine {
     /// Search is intentionally tiered by user value:
     /// 1. content-analyzed sources and their tags;
     /// 2. items explicitly saved by the user;
-    /// 3. everything still present in the local content index — the canonical `origin_search` in a
-    ///    launch whose runtime owns acquisition, the legacy `feed_item_fts` in every other mode —
-    ///    including previously opened items, without the old 30-day search cutoff.
+    /// 3. everything else stored on the device: what the feed downloaded and what the reader's own searches,
+    ///    sources and collections did.
     func unifiedSearch(
         _ query: String,
         includeSources: Bool = true,
@@ -210,22 +227,24 @@ final class SearchEngine {
         )
     }
 
+    /// - Parameter isTyping: the last word may be unfinished, so what starts with it counts too.
     func unifiedSearch(
         _ expression: SearchExpression,
         includeSources: Bool = true,
-        includeContents: Bool = true
+        includeContents: Bool = true,
+        isTyping: Bool = false
     ) async -> UnifiedSearchResults {
         guard expression.canSearch, includeSources || includeContents else {
             return .empty
         }
 
-        let sourceResults = includeSources ? await searchSources(expression) : []
+        let sourceResults = includeSources ? await searchSources(expression, isTyping: isTyping) : []
         let savedIDs = includeContents ? await loadBookmarkedIDs() : []
         let savedRecords = includeContents
-            ? await searchSavedRecords(expression, itemIDs: savedIDs)
+            ? await searchSavedRecords(expression, itemIDs: savedIDs, isTyping: isTyping)
             : []
         let localItems = includeContents
-            ? await localContentItems(expression, excluding: savedIDs)
+            ? await localContentItems(expression, excluding: savedIDs, isTyping: isTyping)
             : []
         return UnifiedSearchResults(
             sources: sourceResults,
@@ -239,39 +258,43 @@ final class SearchEngine {
         )
     }
 
-    /// The local half of a search: the runtime's index, or the old store's when the runtime could not open.
-    /// There is no fallback between them: only one of the two is being filled.
+    /// What the feed downloaded about a term, under the ids the rest of the app keeps its stories by.
+    func feedStories(matching expression: SearchExpression) async -> [FeedItem] {
+        await canonicalContentSearch?.items(
+            matching: Self.canonicalContentFTSQuery(for: expression),
+            limit: Self.localContentLimit
+        ).map(CanonicalContentSearch.durable) ?? []
+    }
+
+    /// The local half of a search: what the feed stored and what the reader's own surfaces did, each story once.
     private func localContentItems(
         _ expression: SearchExpression,
-        excluding savedIDs: Set<String>
+        excluding savedIDs: Set<String>,
+        isTyping: Bool
     ) async -> [FeedItem] {
-        if let canonicalContentSearch {
-            let items = await canonicalContentSearch.items(
-                matching: Self.canonicalContentFTSQuery(for: expression),
-                limit: Self.localContentLimit
-            )
-            return Array(items.filter { !savedIDs.contains($0.id) }.prefix(Self.localContentResultCount))
+        let own = await searchLocalRecords(expression, isTyping: isTyping).map {
+            $0.toFeedItem().stamped(readItemIDs: $0.isRead ? [$0.id] : [], bookmarkItemIDs: [])
         }
-        let records = await searchLocalRecords(expression)
-        return Array(
-            records
-                .filter { !savedIDs.contains($0.id) }
-                .prefix(Self.localContentResultCount)
-                .map {
-                    $0.toFeedItem().stamped(
-                        readItemIDs: $0.isRead ? [$0.id] : [],
-                        bookmarkItemIDs: []
-                    )
-                }
-        )
+        let feed = await canonicalContentSearch?.items(
+            matching: Self.canonicalContentFTSQuery(for: expression, isTyping: isTyping),
+            limit: Self.localContentLimit
+        ) ?? []
+        var ids = savedIDs
+        var links = Set<String>()
+        let all = (own + feed).filter {
+            ids.insert($0.id).inserted && ($0.url.isEmpty || links.insert($0.url).inserted)
+        }
+        guard !feed.isEmpty else { return Array(all.prefix(Self.localContentResultCount)) }
+        return Array(all.sorted { $0.publishedAt > $1.publishedAt }.prefix(Self.localContentResultCount))
     }
 
     private func searchSavedRecords(
         _ expression: SearchExpression,
-        itemIDs: Set<String>
+        itemIDs: Set<String>,
+        isTyping: Bool
     ) async -> [FeedItemRecord] {
         guard !itemIDs.isEmpty else { return [] }
-        let match = Self.contentFTSQuery(for: expression)
+        let match = Self.contentFTSQuery(for: expression, isTyping: isTyping)
         let allIDs = Array(itemIDs)
         let records: [FeedItemRecord] = (try? await db.read { db in
             var matches: [FeedItemRecord] = []
@@ -302,8 +325,8 @@ final class SearchEngine {
         }) ?? []
     }
 
-    private func searchLocalRecords(_ expression: SearchExpression) async -> [FeedItemRecord] {
-        let match = Self.contentFTSQuery(for: expression)
+    private func searchLocalRecords(_ expression: SearchExpression, isTyping: Bool) async -> [FeedItemRecord] {
+        let match = Self.contentFTSQuery(for: expression, isTyping: isTyping)
         let records: [FeedItemRecord] = (try? await db.read { db in
             try FeedItemRecord.fetchAll(db, sql: """
                 SELECT fi.*
@@ -324,12 +347,15 @@ final class SearchEngine {
         }
     }
 
-    private func searchSources(_ expression: SearchExpression) async -> [SourceSearchResult] {
+    private func searchSources(_ expression: SearchExpression, isTyping: Bool) async -> [SourceSearchResult] {
         guard let catalogDB else { return [] }
         let match = Self.ftsQuery(
             requiredTerms: expression.requiredTerms,
-            excludedTerms: expression.excludedTerms
+            excludedTerms: expression.excludedTerms,
+            joinedName: expression.joinedName,
+            isTyping: isTyping
         )
+        let joinedName = expression.joinedName.map(SearchExpression.normalized)
         let results: [SourceSearchResult] = (try? await catalogDB.read { db in
             let rows = try Row.fetchAll(db, sql: """
                 SELECT
@@ -368,7 +394,8 @@ final class SearchEngine {
             }
         }) ?? []
         return results.filter { result in
-            expression.matches([
+            if let joinedName, SearchExpression.normalized(result.title).contains(joinedName) { return true }
+            return expression.matches([
                 result.title,
                 result.feedURL,
                 result.siteURL ?? "",
@@ -383,12 +410,16 @@ final class SearchEngine {
 
     private static func ftsQuery(
         requiredTerms: [String],
-        excludedTerms: [String]
+        excludedTerms: [String],
+        joinedName: String? = nil,
+        isTyping: Bool = false
     ) -> String {
-        let escapedTerms = requiredTerms
-            .map { term in
-                "\"\(term.replacingOccurrences(of: "\"", with: "\"\""))\""
-            }
+        func quoted(_ term: String) -> String { "\"\(term.replacingOccurrences(of: "\"", with: "\"\""))\"" }
+        var escapedTerms = requiredTerms.map(quoted)
+        if isTyping, let last = escapedTerms.popLast() { escapedTerms.append(last + "*") }
+        if let joinedName {
+            escapedTerms = ["((\(escapedTerms.joined(separator: " AND "))) OR \(quoted(joinedName))\(isTyping ? "*" : ""))"]
+        }
         let exclusions = excludedTerms.map { term in
             "NOT \"\(term.replacingOccurrences(of: "\"", with: "\"\""))\""
         }
@@ -400,10 +431,11 @@ final class SearchEngine {
     /// The content scope is deliberately limited to article title + excerpt.
     /// Source title/category live in the same physical FTS table for legacy
     /// reasons, but belong exclusively to the Sources search scope.
-    private static func contentFTSQuery(for expression: SearchExpression) -> String {
+    private static func contentFTSQuery(for expression: SearchExpression, isTyping: Bool) -> String {
         let query = ftsQuery(
             requiredTerms: expression.requiredTerms,
-            excludedTerms: expression.excludedTerms
+            excludedTerms: expression.excludedTerms,
+            isTyping: isTyping
         )
         return "{title excerpt} : (\(query))"
     }
@@ -414,8 +446,8 @@ final class SearchEngine {
     /// Admission builds from the headline, the summary and the body — so the query needs no scope
     /// prefix. That is the whole difference from `contentFTSQuery`: one physical table carrying several
     /// scopes needs the filter, one column holding one scope must not have it.
-    static func canonicalContentFTSQuery(for expression: SearchExpression) -> String {
-        ftsQuery(requiredTerms: expression.requiredTerms, excludedTerms: expression.excludedTerms)
+    static func canonicalContentFTSQuery(for expression: SearchExpression, isTyping: Bool = false) -> String {
+        ftsQuery(requiredTerms: expression.requiredTerms, excludedTerms: expression.excludedTerms, isTyping: isTyping)
     }
 
     // Legacy entry points remain for persistent-search callers and tests.
