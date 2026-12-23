@@ -1368,7 +1368,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ feeds · %2$@ arquivos"
+            "value": "%1$@ feeds · %2$@ ficheiros"
           }
         },
         "ro": {
@@ -4332,13 +4332,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "À Propos"
+            "value": "À propos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "À Propos"
+            "value": "À propos"
           }
         },
         "he": {
@@ -4552,13 +4552,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paleta Adaptativa"
+            "value": "Paleta adaptativa"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paleta Adaptativa"
+            "value": "Paleta adaptativa"
           }
         },
         "fi": {
@@ -4570,13 +4570,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Palette Adaptative"
+            "value": "Palette adaptative"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Palette Adaptative"
+            "value": "Palette adaptative"
           }
         },
         "he": {
@@ -4606,7 +4606,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tavolozza Adattiva"
+            "value": "Tavolozza adattiva"
           }
         },
         "ja": {
@@ -4642,13 +4642,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paleta Adaptativa"
+            "value": "Paleta adaptativa"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paleta Adaptativa"
+            "value": "Paleta adaptativa"
           }
         },
         "ro": {
@@ -4790,13 +4790,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipografía Adaptativa"
+            "value": "Tipografía adaptativa"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipografía Adaptativa"
+            "value": "Tipografía adaptativa"
           }
         },
         "fi": {
@@ -4808,13 +4808,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Typographie Adaptative"
+            "value": "Typographie adaptative"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Typographie Adaptative"
+            "value": "Typographie adaptative"
           }
         },
         "he": {
@@ -4844,7 +4844,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipografia Adattiva"
+            "value": "Tipografia adattiva"
           }
         },
         "ja": {
@@ -4880,13 +4880,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipografia Adaptativa"
+            "value": "Tipografia adaptativa"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipografia Adaptativa"
+            "value": "Tipografia adaptativa"
           }
         },
         "ro": {
@@ -5613,7 +5613,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todas as %@ fontes falharam. Verifique sua internet e puxe para atualizar."
+            "value": "Todas as %@ fontes falharam. Verifique a sua ligação à internet e puxe para atualizar."
           }
         },
         "ro": {
@@ -5713,43 +5713,43 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todas las Categorías"
+            "value": "Todas las categorías"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todas las Categorías"
+            "value": "Todas las categorías"
           }
         },
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toutes les Catégories"
+            "value": "Toutes les catégories"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toutes les Catégories"
+            "value": "Toutes les catégories"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tutte le Categorie"
+            "value": "Tutte le categorie"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todas as Categorias"
+            "value": "Todas as categorias"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todas as Categorias"
+            "value": "Todas as categorias"
           }
         }
       }
@@ -6533,13 +6533,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todos los Países"
+            "value": "Todos los países"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todos los Países"
+            "value": "Todos los países"
           }
         },
         "fi": {
@@ -6551,13 +6551,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tous les Pays"
+            "value": "Tous les pays"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tous les Pays"
+            "value": "Tous les pays"
           }
         },
         "he": {
@@ -6593,7 +6593,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tutti i Paesi"
+            "value": "Tutti i paesi"
           }
         },
         "ja": {
@@ -6635,13 +6635,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todos os Países"
+            "value": "Todos os países"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todos os Países"
+            "value": "Todos os países"
           }
         },
         "ro": {
@@ -7718,7 +7718,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Di Nuovo Online"
+            "value": "Di nuovo online"
           }
         },
         "pt-BR": {
@@ -9251,7 +9251,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mudar o idioma requer reiniciar o app."
+            "value": "Mudar o idioma requer reiniciar a app."
           }
         },
         "ro": {
@@ -9381,13 +9381,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diseño Circadiano"
+            "value": "Diseño circadiano"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diseño Circadiano"
+            "value": "Diseño circadiano"
           }
         },
         "fi": {
@@ -9399,13 +9399,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Design Circadien"
+            "value": "Design circadien"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Design Circadien"
+            "value": "Design circadien"
           }
         },
         "he": {
@@ -9435,7 +9435,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Design Circadiano"
+            "value": "Design circadiano"
           }
         },
         "ja": {
@@ -9471,13 +9471,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Design Circadiano"
+            "value": "Design circadiano"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Design Circadiano"
+            "value": "Design circadiano"
           }
         },
         "ro": {
@@ -9589,7 +9589,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alles Löschen"
+            "value": "Alles löschen"
           }
         },
         "el": {
@@ -9619,13 +9619,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar Todo"
+            "value": "Limpiar todo"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar Todo"
+            "value": "Limpiar todo"
           }
         },
         "fi": {
@@ -9637,13 +9637,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tout Effacer"
+            "value": "Tout effacer"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tout Effacer"
+            "value": "Tout effacer"
           }
         },
         "he": {
@@ -9679,7 +9679,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancella Tutto"
+            "value": "Cancella tutto"
           }
         },
         "ja": {
@@ -9721,13 +9721,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar Tudo"
+            "value": "Limpar tudo"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar Tudo"
+            "value": "Limpar tudo"
           }
         },
         "ro": {
@@ -9827,7 +9827,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle Lesezeichen Löschen"
+            "value": "Alle Lesezeichen löschen"
           }
         },
         "el": {
@@ -9857,13 +9857,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar Marcadores"
+            "value": "Limpiar marcadores"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar Marcadores"
+            "value": "Limpiar marcadores"
           }
         },
         "fi": {
@@ -9875,13 +9875,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer les Favoris"
+            "value": "Effacer les favoris"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer les Favoris"
+            "value": "Effacer les favoris"
           }
         },
         "he": {
@@ -9917,7 +9917,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancella Segnalibri"
+            "value": "Cancella segnalibri"
           }
         },
         "ja": {
@@ -9959,13 +9959,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar Favoritos"
+            "value": "Limpar favoritos"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar Favoritos"
+            "value": "Limpar favoritos"
           }
         },
         "ro": {
@@ -10065,7 +10065,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle Filter Löschen"
+            "value": "Alle Filter löschen"
           }
         },
         "el": {
@@ -10095,13 +10095,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar Todos los Filtros"
+            "value": "Limpiar todos los filtros"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar Todos los Filtros"
+            "value": "Limpiar todos los filtros"
           }
         },
         "fi": {
@@ -10113,13 +10113,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer Tous les Filtres"
+            "value": "Effacer tous les filtres"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer Tous les Filtres"
+            "value": "Effacer tous les filtres"
           }
         },
         "he": {
@@ -10155,7 +10155,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancella Tutti i Filtri"
+            "value": "Cancella tutti i filtri"
           }
         },
         "ja": {
@@ -10197,13 +10197,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar Todos os Filtros"
+            "value": "Limpar todos os filtros"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar Todos os Filtros"
+            "value": "Limpar todos os filtros"
           }
         },
         "ro": {
@@ -10541,7 +10541,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Leseverlauf Löschen"
+            "value": "Leseverlauf löschen"
           }
         },
         "el": {
@@ -10571,13 +10571,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar Historial"
+            "value": "Limpiar historial"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar Historial"
+            "value": "Limpiar historial"
           }
         },
         "fi": {
@@ -10631,7 +10631,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancella Cronologia"
+            "value": "Cancella cronologia"
           }
         },
         "ja": {
@@ -10673,13 +10673,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar Histórico"
+            "value": "Limpar histórico"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar Histórico"
+            "value": "Limpar histórico"
           }
         },
         "ro": {
@@ -10815,7 +10815,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cores e tipografia mudam sutilmente com a hora do dia."
+            "value": "Cores e tipografia mudam subtilmente com a hora do dia."
           }
         }
       }
@@ -10885,13 +10885,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipo de Contenido"
+            "value": "Tipo de contenido"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipo de Contenido"
+            "value": "Tipo de contenido"
           }
         },
         "fi": {
@@ -10903,13 +10903,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Type de Contenu"
+            "value": "Type de contenu"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Type de Contenu"
+            "value": "Type de contenu"
           }
         },
         "he": {
@@ -10945,7 +10945,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipo di Contenuto"
+            "value": "Tipo di contenuto"
           }
         },
         "ja": {
@@ -10987,13 +10987,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipo de Conteúdo"
+            "value": "Tipo de conteúdo"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipo de Conteúdo"
+            "value": "Tipo de conteúdo"
           }
         },
         "ro": {
@@ -11123,13 +11123,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cielo Frío"
+            "value": "Cielo frío"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cielo Frío"
+            "value": "Cielo frío"
           }
         },
         "fi": {
@@ -11141,13 +11141,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ciel Froid"
+            "value": "Ciel froid"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ciel Froid"
+            "value": "Ciel froid"
           }
         },
         "he": {
@@ -11183,7 +11183,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cielo Fresco"
+            "value": "Cielo fresco"
           }
         },
         "ja": {
@@ -11225,13 +11225,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Céu Frio"
+            "value": "Céu frio"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Céu Frio"
+            "value": "Céu frio"
           }
         },
         "ro": {
@@ -11332,7 +11332,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Link Kopieren"
+            "value": "Link kopieren"
           }
         },
         "el": {
@@ -11362,13 +11362,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copiar Enlace"
+            "value": "Copiar enlace"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copiar Enlace"
+            "value": "Copiar enlace"
           }
         },
         "fi": {
@@ -11380,13 +11380,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copier le Lien"
+            "value": "Copier le lien"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copier le Lien"
+            "value": "Copier le lien"
           }
         },
         "he": {
@@ -11422,7 +11422,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copia Link"
+            "value": "Copia link"
           }
         },
         "ja": {
@@ -11464,13 +11464,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copiar Link"
+            "value": "Copiar link"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copiar Link"
+            "value": "Copiar link"
           }
         },
         "ro": {
@@ -11660,7 +11660,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile Caricare i Feed"
+            "value": "Impossibile caricare i feed"
           }
         },
         "ja": {
@@ -13366,7 +13366,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Als OPML Exportieren"
+            "value": "Als OPML exportieren"
           }
         },
         "en-AU": {
@@ -13442,7 +13442,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meine Daten Exportieren"
+            "value": "Meine Daten exportieren"
           }
         },
         "en-AU": {
@@ -13466,43 +13466,43 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exportar Mis Datos"
+            "value": "Exportar mis datos"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exportar Mis Datos"
+            "value": "Exportar mis datos"
           }
         },
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exporter Mes Données"
+            "value": "Exporter mes données"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exporter Mes Données"
+            "value": "Exporter mes données"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esporta Dati"
+            "value": "Esporta dati"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exportar Meus Dados"
+            "value": "Exportar meus dados"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exportar Meus Dados"
+            "value": "Exportar os meus dados"
           }
         }
       }
@@ -14708,7 +14708,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscando artigos de %@ fontes."
+            "value": "A obter artigos de %@ fontes."
           }
         },
         "ro": {
@@ -15628,13 +15628,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tamaño de Fuente"
+            "value": "Tamaño de fuente"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tamaño de Fuente"
+            "value": "Tamaño de fuente"
           }
         },
         "fi": {
@@ -15646,13 +15646,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Taille de Police"
+            "value": "Taille de police"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Taille de Police"
+            "value": "Taille de police"
           }
         },
         "he": {
@@ -15688,7 +15688,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dimensione Font"
+            "value": "Dimensione font"
           }
         },
         "ja": {
@@ -15730,13 +15730,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tamanho da Fonte"
+            "value": "Tamanho da fonte"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tamanho da Fonte"
+            "value": "Tamanho da letra"
           }
         },
         "ro": {
@@ -15866,13 +15866,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estilo de Fuente"
+            "value": "Estilo de fuente"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estilo de Fuente"
+            "value": "Estilo de fuente"
           }
         },
         "fi": {
@@ -15884,13 +15884,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Style de Police"
+            "value": "Style de police"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Style de Police"
+            "value": "Style de police"
           }
         },
         "he": {
@@ -15926,7 +15926,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stile Font"
+            "value": "Stile font"
           }
         },
         "ja": {
@@ -15968,13 +15968,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estilo da Fonte"
+            "value": "Estilo da fonte"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estilo da Fonte"
+            "value": "Estilo da letra"
           }
         },
         "ro": {
@@ -18010,13 +18010,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar y Exportar"
+            "value": "Importar y exportar"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar y Exportar"
+            "value": "Importar y exportar"
           }
         },
         "fi": {
@@ -18028,13 +18028,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importer et Exporter"
+            "value": "Importer et exporter"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importer et Exporter"
+            "value": "Importer et exporter"
           }
         },
         "he": {
@@ -18070,7 +18070,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importa ed Esporta"
+            "value": "Importa ed esporta"
           }
         },
         "ja": {
@@ -18112,13 +18112,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar e Exportar"
+            "value": "Importar e exportar"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar e Exportar"
+            "value": "Importar e exportar"
           }
         },
         "ro": {
@@ -18254,7 +18254,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importe um arquivo OPML para adicionar novas fontes, ou exporte suas fontes atuais para compartilhar ou fazer backup."
+            "value": "Importe um arquivo OPML para adicionar novas fontes, ou exporte suas fontes atuais para partilhar ou fazer backup."
           }
         }
       }
@@ -18294,7 +18294,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "OPML-Datei Importieren"
+            "value": "OPML-Datei importieren"
           }
         },
         "el": {
@@ -18324,13 +18324,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar Archivo OPML"
+            "value": "Importar archivo OPML"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar Archivo OPML"
+            "value": "Importar archivo OPML"
           }
         },
         "fi": {
@@ -18342,13 +18342,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importer un Fichier OPML"
+            "value": "Importer un fichier OPML"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importer un Fichier OPML"
+            "value": "Importer un fichier OPML"
           }
         },
         "he": {
@@ -18384,7 +18384,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importa File OPML"
+            "value": "Importa file OPML"
           }
         },
         "ja": {
@@ -18426,13 +18426,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar Arquivo OPML"
+            "value": "Importar arquivo OPML"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importar Arquivo OPML"
+            "value": "Importar ficheiro OPML"
           }
         },
         "ro": {
@@ -19611,7 +19611,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Último salvamento"
+            "value": "Última gravação"
           }
         },
         "ro": {
@@ -19753,13 +19753,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hora Lavanda"
+            "value": "Hora lavanda"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hora Lavanda"
+            "value": "Hora lavanda"
           }
         },
         "fi": {
@@ -19771,13 +19771,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Heure Lavande"
+            "value": "Heure lavande"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Heure Lavande"
+            "value": "Heure lavande"
           }
         },
         "he": {
@@ -19813,7 +19813,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ora Lavanda"
+            "value": "Ora lavanda"
           }
         },
         "ja": {
@@ -19855,13 +19855,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hora Lavanda"
+            "value": "Hora lavanda"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hora Lavanda"
+            "value": "Hora lavanda"
           }
         },
         "ro": {
@@ -20605,7 +20605,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caricamento Articoli"
+            "value": "Caricamento articoli"
           }
         },
         "ja": {
@@ -20653,7 +20653,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Carregando artigos"
+            "value": "A carregar artigos"
           }
         },
         "ro": {
@@ -20843,7 +20843,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caricamento Feed…"
+            "value": "Caricamento feed…"
           }
         },
         "ja": {
@@ -20891,7 +20891,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Carregando seu feed..."
+            "value": "A carregar o seu feed…"
           }
         },
         "ro": {
@@ -21498,13 +21498,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estado de Ánimo"
+            "value": "Estado de ánimo"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estado de Ánimo"
+            "value": "Estado de ánimo"
           }
         },
         "fi": {
@@ -22214,13 +22214,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mis Estadísticas"
+            "value": "Mis estadísticas"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mis Estadísticas"
+            "value": "Mis estadísticas"
           }
         },
         "fi": {
@@ -22232,13 +22232,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mes Statistiques"
+            "value": "Mes statistiques"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mes Statistiques"
+            "value": "Mes statistiques"
           }
         },
         "he": {
@@ -22274,7 +22274,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mie Statistiche"
+            "value": "Mie statistiche"
           }
         },
         "ja": {
@@ -22316,13 +22316,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Minhas Estatísticas"
+            "value": "Minhas estatísticas"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Minhas Estatísticas"
+            "value": "As minhas estatísticas"
           }
         },
         "ro": {
@@ -23482,13 +23482,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo Nocturno"
+            "value": "Modo nocturno"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo Nocturno"
+            "value": "Modo nocturno"
           }
         },
         "fi": {
@@ -23500,13 +23500,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mode Nuit"
+            "value": "Mode nuit"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mode Nuit"
+            "value": "Mode nuit"
           }
         },
         "he": {
@@ -23542,7 +23542,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modalità Notte"
+            "value": "Modalità notte"
           }
         },
         "ja": {
@@ -23584,13 +23584,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo Noturno"
+            "value": "Modo noturno"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo Noturno"
+            "value": "Modo noturno"
           }
         },
         "ro": {
@@ -24018,7 +24018,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessuna Descrizione"
+            "value": "Nessuna descrizione"
           }
         },
         "ja": {
@@ -24190,7 +24190,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessuna Connessione Internet"
+            "value": "Nessuna connessione internet"
           }
         },
         "pt-BR": {
@@ -24332,7 +24332,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessuna Fonte Trovata"
+            "value": "Nessuna fonte trovata"
           }
         },
         "ja": {
@@ -25196,7 +25196,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Safari Öffnen"
+            "value": "In Safari öffnen"
           }
         },
         "el": {
@@ -25940,13 +25940,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Familia de Paleta"
+            "value": "Familia de paleta"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Familia de Paleta"
+            "value": "Familia de paleta"
           }
         },
         "fi": {
@@ -25958,13 +25958,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Famille de Palette"
+            "value": "Famille de palette"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Famille de Palette"
+            "value": "Famille de palette"
           }
         },
         "he": {
@@ -25994,7 +25994,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Famiglia di Tavolozze"
+            "value": "Famiglia di tavolozze"
           }
         },
         "ja": {
@@ -26030,13 +26030,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Família de Paleta"
+            "value": "Família de paleta"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Família de Paleta"
+            "value": "Família de paleta"
           }
         },
         "ro": {
@@ -27100,43 +27100,43 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estadísticas de Lectura"
+            "value": "Estadísticas de lectura"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estadísticas de Lectura"
+            "value": "Estadísticas de lectura"
           }
         },
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Statistiques de Lecture"
+            "value": "Statistiques de lecture"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Statistiques de Lecture"
+            "value": "Statistiques de lecture"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Statistiche di Lettura"
+            "value": "Statistiche di lettura"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estatísticas de Leitura"
+            "value": "Estatísticas de leitura"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estatísticas de Leitura"
+            "value": "Estatísticas de leitura"
           }
         }
       }
@@ -27252,7 +27252,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jetzt Aktualisieren"
+            "value": "Jetzt aktualisieren"
           }
         },
         "el": {
@@ -27282,13 +27282,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualizar Ahora"
+            "value": "Actualizar ahora"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualizar Ahora"
+            "value": "Actualizar ahora"
           }
         },
         "fi": {
@@ -27300,13 +27300,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualiser Maintenant"
+            "value": "Actualiser maintenant"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualiser Maintenant"
+            "value": "Actualiser maintenant"
           }
         },
         "he": {
@@ -27342,7 +27342,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiorna Ora"
+            "value": "Aggiorna ora"
           }
         },
         "ja": {
@@ -27384,13 +27384,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualizar Agora"
+            "value": "Atualizar agora"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualizar Agora"
+            "value": "Atualizar agora"
           }
         },
         "ro": {
@@ -27966,7 +27966,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle Daten Zurücksetzen"
+            "value": "Alle Daten zurücksetzen"
           }
         },
         "el": {
@@ -27996,13 +27996,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restablecer Datos"
+            "value": "Restablecer datos"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restablecer Datos"
+            "value": "Restablecer datos"
           }
         },
         "fi": {
@@ -28014,13 +28014,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réinitialiser les Données"
+            "value": "Réinitialiser les données"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réinitialiser les Données"
+            "value": "Réinitialiser les données"
           }
         },
         "he": {
@@ -28056,7 +28056,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reimposta Dati"
+            "value": "Reimposta dati"
           }
         },
         "ja": {
@@ -28098,13 +28098,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redefinir Dados"
+            "value": "Redefinir dados"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redefinir Dados"
+            "value": "Repor dados"
           }
         },
         "ro": {
@@ -28204,7 +28204,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alles Zurücksetzen"
+            "value": "Alles zurücksetzen"
           }
         },
         "el": {
@@ -28234,13 +28234,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restablecer Todo"
+            "value": "Restablecer todo"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restablecer Todo"
+            "value": "Restablecer todo"
           }
         },
         "fi": {
@@ -28252,13 +28252,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tout Réinitialiser"
+            "value": "Tout réinitialiser"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tout Réinitialiser"
+            "value": "Tout réinitialiser"
           }
         },
         "he": {
@@ -28294,7 +28294,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reimposta Tutto"
+            "value": "Reimposta tutto"
           }
         },
         "ja": {
@@ -28336,13 +28336,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redefinir Tudo"
+            "value": "Redefinir tudo"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redefinir Tudo"
+            "value": "Repor tudo"
           }
         },
         "ro": {
@@ -28472,13 +28472,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reinicio Requerido"
+            "value": "Reinicio requerido"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reinicio Requerido"
+            "value": "Reinicio requerido"
           }
         },
         "fi": {
@@ -28490,13 +28490,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redémarrage Nécessaire"
+            "value": "Redémarrage nécessaire"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redémarrage Nécessaire"
+            "value": "Redémarrage nécessaire"
           }
         },
         "he": {
@@ -28532,7 +28532,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Riavvio Necessario"
+            "value": "Riavvio necessario"
           }
         },
         "ja": {
@@ -28574,13 +28574,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reinicialização Necessária"
+            "value": "Reinicialização necessária"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reinicialização Necessária"
+            "value": "Reinício necessário"
           }
         },
         "ro": {
@@ -29057,7 +29057,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salvos"
+            "value": "Guardados"
           }
         },
         "ro": {
@@ -29169,19 +29169,19 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retour en Haut"
+            "value": "Retour en haut"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retour en Haut"
+            "value": "Retour en haut"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Torna in Alto"
+            "value": "Torna in alto"
           }
         },
         "pt-BR": {
@@ -29339,13 +29339,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fuentes Seleccionadas"
+            "value": "Fuentes seleccionadas"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fuentes Seleccionadas"
+            "value": "Fuentes seleccionadas"
           }
         },
         "fi": {
@@ -29357,13 +29357,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flux Sélectionnés"
+            "value": "Flux sélectionnés"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flux Sélectionnés"
+            "value": "Flux sélectionnés"
           }
         },
         "he": {
@@ -29399,7 +29399,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feed Selezionati"
+            "value": "Feed selezionati"
           }
         },
         "ja": {
@@ -29441,13 +29441,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feeds Selecionados"
+            "value": "Feeds selecionados"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feeds Selecionados"
+            "value": "Feeds selecionados"
           }
         },
         "ro": {
@@ -29547,7 +29547,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feedback Senden"
+            "value": "Feedback senden"
           }
         },
         "el": {
@@ -29577,13 +29577,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enviar Comentarios"
+            "value": "Enviar comentarios"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enviar Comentarios"
+            "value": "Enviar comentarios"
           }
         },
         "fi": {
@@ -29595,13 +29595,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Envoyer un Commentaire"
+            "value": "Envoyer un commentaire"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Envoyer un Commentaire"
+            "value": "Envoyer un commentaire"
           }
         },
         "he": {
@@ -29637,7 +29637,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Invia Feedback"
+            "value": "Invia feedback"
           }
         },
         "ja": {
@@ -29679,13 +29679,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enviar Feedback"
+            "value": "Enviar feedback"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enviar Feedback"
+            "value": "Enviar comentários"
           }
         },
         "ro": {
@@ -30876,7 +30876,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar"
+            "value": "Partilhar"
           }
         },
         "ro": {
@@ -30976,7 +30976,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Als Bild Teilen"
+            "value": "Als Bild teilen"
           }
         },
         "el": {
@@ -31006,13 +31006,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartir como Imagen"
+            "value": "Compartir como imagen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartir como Imagen"
+            "value": "Compartir como imagen"
           }
         },
         "fi": {
@@ -31024,13 +31024,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partager comme Image"
+            "value": "Partager comme image"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partager comme Image"
+            "value": "Partager comme image"
           }
         },
         "he": {
@@ -31066,7 +31066,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Condividi come Immagine"
+            "value": "Condividi come immagine"
           }
         },
         "ja": {
@@ -31108,13 +31108,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar como Imagem"
+            "value": "Compartilhar como imagem"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar como Imagem"
+            "value": "Partilhar como imagem"
           }
         },
         "ro": {
@@ -31214,7 +31214,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Link Teilen"
+            "value": "Link teilen"
           }
         },
         "el": {
@@ -31244,13 +31244,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartir Enlace"
+            "value": "Compartir enlace"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartir Enlace"
+            "value": "Compartir enlace"
           }
         },
         "fi": {
@@ -31262,13 +31262,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partager le Lien"
+            "value": "Partager le lien"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partager le Lien"
+            "value": "Partager le lien"
           }
         },
         "he": {
@@ -31304,7 +31304,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Condividi Link"
+            "value": "Condividi link"
           }
         },
         "ja": {
@@ -31346,13 +31346,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar Link"
+            "value": "Compartilhar link"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar Link"
+            "value": "Partilhar link"
           }
         },
         "ro": {
@@ -31452,7 +31452,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meine Statistiken Teilen"
+            "value": "Meine Statistiken teilen"
           }
         },
         "el": {
@@ -31482,13 +31482,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartir Estadísticas"
+            "value": "Compartir estadísticas"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartir Estadísticas"
+            "value": "Compartir estadísticas"
           }
         },
         "fi": {
@@ -31500,13 +31500,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partager Mes Statistiques"
+            "value": "Partager mes statistiques"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partager Mes Statistiques"
+            "value": "Partager mes statistiques"
           }
         },
         "he": {
@@ -31542,7 +31542,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Condividi Statistiche"
+            "value": "Condividi statistiche"
           }
         },
         "ja": {
@@ -31584,13 +31584,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar Estatísticas"
+            "value": "Compartilhar estatísticas"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar Estatísticas"
+            "value": "Partilhar estatísticas"
           }
         },
         "ro": {
@@ -31666,7 +31666,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Debug-Statusleiste Anzeigen"
+            "value": "Debug-Statusleiste anzeigen"
           }
         },
         "en-AU": {
@@ -31690,43 +31690,43 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar Barra de Estado"
+            "value": "Mostrar barra de estado"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar Barra de Estado"
+            "value": "Mostrar barra de estado"
           }
         },
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afficher la Barre de Statut"
+            "value": "Afficher la barre de statut"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afficher la Barre de Statut"
+            "value": "Afficher la barre de statut"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show Debug Status Bar"
+            "value": "Show debug status bar"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar Barra de Status"
+            "value": "Mostrar barra de status"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar Barra de Status"
+            "value": "Mostrar barra de estado"
           }
         }
       }
@@ -33047,7 +33047,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca per Riprovare"
+            "value": "Tocca per riprovare"
           }
         },
         "pt-BR": {
@@ -33951,7 +33951,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta categoria tem artigos no feed, mas podem ter sido cortados do buffer visível. Tente rolar por Tudo primeiro."
+            "value": "Esta categoria tem artigos no feed, mas podem estar fora da parte visível. Experimente percorrer primeiro Tudo."
           }
         },
         "ro": {
@@ -34189,7 +34189,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Isso excluirá todos os favoritos, histórico de leitura e configuração de fontes. Não pode ser desfeito."
+            "value": "Isto elimina todos os favoritos, o histórico de leitura e a configuração das fontes. Não pode ser desfeito."
           }
         },
         "ro": {
@@ -34319,13 +34319,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Categoría Principal"
+            "value": "Categoría principal"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Categoría Principal"
+            "value": "Categoría principal"
           }
         },
         "fi": {
@@ -34337,13 +34337,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Catégorie Principale"
+            "value": "Catégorie principale"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Catégorie Principale"
+            "value": "Catégorie principale"
           }
         },
         "he": {
@@ -34373,7 +34373,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Categoria Principale"
+            "value": "Categoria principale"
           }
         },
         "ja": {
@@ -34409,13 +34409,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Categoria Principal"
+            "value": "Categoria principal"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Categoria Principal"
+            "value": "Categoria principal"
           }
         },
         "ro": {
@@ -34527,43 +34527,43 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Historias Principales"
+            "value": "Historias principales"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Historias Principales"
+            "value": "Historias principales"
           }
         },
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "À la Une"
+            "value": "À la une"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "À la Une"
+            "value": "À la une"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Prima Pagina"
+            "value": "In prima pagina"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Principais Notícias"
+            "value": "Principais notícias"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Principais Notícias"
+            "value": "Principais notícias"
           }
         }
       }
@@ -35661,13 +35661,13 @@
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tierra Cálida"
+            "value": "Tierra cálida"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tierra Cálida"
+            "value": "Tierra cálida"
           }
         },
         "fi": {
@@ -35679,13 +35679,13 @@
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terre Chaude"
+            "value": "Terre chaude"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terre Chaude"
+            "value": "Terre chaude"
           }
         },
         "he": {
@@ -35721,7 +35721,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terra Calda"
+            "value": "Terra calda"
           }
         },
         "ja": {
@@ -35763,13 +35763,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terra Quente"
+            "value": "Terra quente"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terra Quente"
+            "value": "Terra quente"
           }
         },
         "ro": {
@@ -39757,7 +39757,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todas as %lld fontes falharam. Verifique sua internet e puxe para atualizar."
+            "value": "Todas as %lld fontes falharam. Verifique a sua ligação à internet e puxe para atualizar."
           }
         },
         "ro": {
@@ -39995,7 +39995,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscando artigos de %lld fontes."
+            "value": "A obter artigos de %lld fontes."
           }
         },
         "ro": {
@@ -56946,7 +56946,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cole URLs, links ou endereços de sites…"
+            "value": "Cole uRLs, links ou endereços de sites…"
           }
         },
         "pt-PT": {
@@ -66634,7 +66634,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ao abrir, estas fontes são atualizadas e suas publicações se juntam num só feed."
+            "value": "Ao abrir, estas fontes são atualizadas e as suas publicações juntam-se num só feed."
           }
         },
         "es": {
@@ -67490,7 +67490,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "As fontes e suas classificações continuam como estão."
+            "value": "As fontes e as suas classificações continuam como estão."
           }
         },
         "es": {
@@ -70914,7 +70914,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redefinir"
+            "value": "Repor"
           }
         },
         "es": {
@@ -87872,7 +87872,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Feedmine não conseguiu abrir a base de dados do dispositivo. Os seus dados não foram apagados. Feche e abra o app de novo. As alterações ficam desativadas até a base abrir normalmente."
+            "value": "O Feedmine não conseguiu abrir a base de dados do dispositivo. Os seus dados não foram apagados. Feche e abra a app de novo. As alterações ficam desativadas até a base abrir normalmente."
           }
         },
         "es": {
@@ -91724,7 +91724,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Isso remove o perfil de preferências. Fontes e artigos continuam no Feedmine."
+            "value": "Isto remove o perfil de preferências. Fontes e artigos continuam no Feedmine."
           }
         },
         "es": {
@@ -91938,7 +91938,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Isso remove a pesquisa guardada e o cache dela. Não apaga fontes nem artigos do Feedmine."
+            "value": "Isto remove a pesquisa guardada e o cache dela. Não apaga fontes nem artigos do Feedmine."
           }
         },
         "es": {
@@ -96432,7 +96432,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os filtros de categoria, tom e tipo de conteúdo são limpos após 4 horas fora do app, para nunca encontrar um feed vazio."
+            "value": "Os filtros de categoria, tom e tipo de conteúdo são limpos após 4 horas fora da app, para nunca encontrar um feed vazio."
           }
         },
         "es": {
@@ -96646,7 +96646,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "As cores e a tipografia mudam sutilmente ao longo do dia. "
+            "value": "As cores e a tipografia mudam subtilmente ao longo do dia. "
           }
         },
         "es": {
@@ -96860,7 +96860,7 @@
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem algoritmos, anúncios ou contas: só histórias do mundo todo, do seu jeito."
+            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem algoritmos, anúncios ou contas: só histórias de todo o mundo, à sua maneira."
           }
         },
         "es": {
