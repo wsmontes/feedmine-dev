@@ -515,6 +515,30 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         await fixture.full.teardown()
     }
 
+    /// A refresh is over when its page is on screen: ended before, the old page came back for an instant.
+    func testARefreshEndsWithItsPageOnScreen() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        await fixture.full.waitForDelivery()
+        var early = 0
+        for round in 0..<25 {
+            StubURLProtocol.answer { request in
+                let english = request.url?.lastPathComponent == "en.xml"
+                return (200, [:], Data(RunningFixture.rss(
+                    title: (english ? "A later post in English, number " : "Otra noticia nueva, la número ") + "\(round)"
+                ).utf8))
+            }
+            await fixture.full.refresh()
+            let shown = fixture.delivered.last?.snapshot.sequence
+            let held = await fixture.full.currentSnapshot()?.sequence
+            XCTAssertNotNil(held)
+            if shown != held { early += 1 }
+        }
+        XCTAssertEqual(early, 0, "refreshes that ended before their page was shown")
+        await fixture.full.teardown()
+    }
+
     /// Pulled down, the feed is about to be replaced: a wait worth noticing covers the page instead of letting the
     /// reader into cards that are then taken away.
     func testARefreshThatTakesAWhileCoversThePageItReplaces() async {

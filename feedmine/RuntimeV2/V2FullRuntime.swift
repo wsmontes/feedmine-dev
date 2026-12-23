@@ -883,6 +883,7 @@ final class V2FullRuntime {
         guard let session else { return }
         await session.send(.refresh)
         await session.drainPendingWork()
+        await waitForDelivery()
     }
 
     /// Forgets what the reader saw and opened, at their request. The page on screen stays as it is.

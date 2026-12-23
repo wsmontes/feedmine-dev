@@ -18,10 +18,17 @@ import FeedUIBridge
 final class MainFeedRuntimeV2Tests: XCTestCase {
     /// A launch opens under the saved filters, and these tests state their own.
     override func setUp() async throws {
-        let keys = ["filterRegion", "filterTaxonomyNodes", "filterContentType", "filterLanguages", "filterMood"]
+        let keys = [
+            "filterRegion", "filterTaxonomyNodes", "filterContentType", "filterLanguages", "filterMood", "activePreset",
+        ]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
-        keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
         addTeardownBlock { zip(keys, saved).forEach { UserDefaults.standard.set($1, forKey: $0) } }
+        Settings.filterRegion = nil
+        Settings.filterTaxonomyNodes = []
+        Settings.filterContentType = "All"
+        Settings.filterLanguages = []
+        Settings.filterMood = "All"
+        Settings.activePreset = .everything
     }
 
     // MARK: - Mode wiring
@@ -1393,6 +1400,10 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         // denominator included, which is the chip's own fold (`max(startupTotalSourceCount, sourceCount)`):
         // this store never called `start()`, which is what stamps `startupTotalSourceCount` from the
         // bundle's catalogue manifest, so the fold answers the four sources the registry has.
+        XCTAssertEqual(
+            "\(loader.selectedLanguages) \(loader.selectedRegion ?? "-") \(loader.selectedContentType) \(loader.selectedNodeIDs)",
+            "[] - all []", "no filter narrows the count"
+        )
         let legacy = CompactFeedDisplay.forSurface(session: nil, loader: loader)
         XCTAssertEqual(
             legacy,
