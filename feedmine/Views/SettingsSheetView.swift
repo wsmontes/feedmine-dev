@@ -426,21 +426,6 @@ struct SettingsSheetView: View {
 // MARK: - Public helpers for font size
 
 extension SettingsSheetView.FontSize {
-    var titleSize: Font {
-        switch self {
-        case .small: return .subheadline
-        case .medium: return .headline
-        case .large: return .title3
-        }
-    }
-
-    var bodySize: Font {
-        switch self {
-        case .small: return .caption
-        case .medium: return .subheadline
-        case .large: return .body
-        }
-    }
 }
 
 /// The privacy policy, readable without a connection. `docs/release/privacy-policy.md` is the same text for the

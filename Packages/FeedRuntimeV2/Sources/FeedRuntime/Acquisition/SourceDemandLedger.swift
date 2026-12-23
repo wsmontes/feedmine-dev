@@ -5,7 +5,7 @@ import Foundation
 /// `AcquisitionCoordinator` already keeps exactly one refill in flight per target and lets a second
 /// demand share it (PR-10, `AcquisitionCoordinator.refill`). The legacy acquisition path the app
 /// still runs has no such rule: its producers — the cold-start bootstrap, the progressive fetch, the
-/// background drip, the remote search sweep, the What's New booster, the onboarding showcase, the
+/// background drip, the remote search sweep, the onboarding showcase, the
 /// source detail and the collection detail — each call `RSSFetcher` directly, so two of them can be
 /// fetching the same endpoint at the same time, and a secondary surface can re-fetch what the Main
 /// Feed fetched minutes ago. The reconciliation is in `docs/runtime-v2/rollout.md` §4 (single owner
@@ -33,7 +33,6 @@ public struct SourceDemandLedger: Sendable {
         case progressiveFetch
         case backgroundDrip
         case searchSweep
-        case whatsNewBooster
         case onboardingShowcase
         case sourceDetail
         case collectionDetail

@@ -97,19 +97,6 @@ final class ContentFilterStore {
         persist()
     }
 
-    /// Refresh template keywords (e.g. after locale change or app update).
-    func refreshTemplateKeywords() {
-        let templates = Self.loadBundledTemplates()
-        let templateMap = Dictionary(uniqueKeysWithValues: templates.map { ($0.key, $0) })
-        for i in filters.indices where filters[i].isTemplate {
-            guard let key = filters[i].templateKey,
-                  let template = templateMap[key] else { continue }
-            filters[i].keywords = template.resolvedKeywords()
-            filters[i].name = template.resolvedName()
-        }
-        persist()
-    }
-
     // MARK: - CRUD
 
     func toggle(_ id: UUID) {
@@ -130,13 +117,6 @@ final class ContentFilterStore {
 
     func removeCustom(_ id: UUID) {
         filters.removeAll { $0.id == id && !$0.isTemplate }
-        persist()
-    }
-
-    func updateKeywords(_ id: UUID, keywords: [String]) {
-        guard let idx = filters.firstIndex(where: { $0.id == id }) else { return }
-        filters[idx].keywords = keywords.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            .filter { !$0.isEmpty }
         persist()
     }
 

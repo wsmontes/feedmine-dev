@@ -23,7 +23,6 @@ public enum FeedSurface: String, Hashable, Sendable, CaseIterable {
     case smartFeed
     case persistentSearch
     case lastClicked
-    case whatsNew
     case onboarding
     /// Source search and catalogue browsing (`CatalogExploreView`): a local read-only query over the
     /// managed catalogue file, with no editorial plan and no card history of its own.
@@ -46,8 +45,6 @@ public enum FeedSurfaceFamily: String, Hashable, Sendable, CaseIterable {
     case preset
     /// A finite showcase for the onboarding composer.
     case curatedPreview
-    /// Content first observed after this surface's own baseline.
-    case newContent
     /// A catalogue query: no cards are composed, so there is no plan and no history scope.
     case catalogueQuery
 }
@@ -177,8 +174,6 @@ public struct FeedSurfacePlan: Hashable, Sendable {
             return .persistentSearch(key: scopeKey)
         case .lastClicked:
             return .lastClicked
-        case .whatsNew:
-            return .whatsNew
         case .onboarding:
             return .onboarding
         case .catalogueBrowse:
@@ -301,15 +296,6 @@ public enum FeedSurfaceCatalog {
             owner: "FeedStore",
             entryPoint: "FeedStore.loadLastClickedFeed",
             refillFreshnessWindowMs: 300_000
-        ),
-        FeedSurfacePlan(
-            surface: .whatsNew,
-            family: .newContent,
-            contextSurface: .whatsNew,
-            acquisitions: [.sharedFeedEngine],
-            owner: "FeedStore",
-            entryPoint: "FeedStore.refreshWhatsNew",
-            refillFreshnessWindowMs: 900_000
         ),
         FeedSurfacePlan(
             surface: .onboarding,

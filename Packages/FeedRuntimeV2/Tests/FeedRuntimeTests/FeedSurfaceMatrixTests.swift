@@ -77,7 +77,6 @@ final class FeedSurfaceMatrixTests: XCTestCase {
             (.bookmarks, nil),
             (.search, nil),
             (.persistentSearch, nil),
-            (.whatsNew, nil),
             (.onboarding, nil),
             (.lastClicked, nil),
             (.sourceCollection, nil),
@@ -100,7 +99,7 @@ final class FeedSurfaceMatrixTests: XCTestCase {
         // The overlay half: a surface that must not exclude still shows the state. The preset
         // surfaces do apply `seen` — within their own scope — so Main's fact is not theirs to show,
         // and they are excluded from this assertion.
-        for surface in [FeedSurface.bookmarks, .search, .persistentSearch, .whatsNew, .onboarding, .lastClicked, .source] {
+        for surface in [FeedSurface.bookmarks, .search, .persistentSearch, .onboarding, .lastClicked, .source] {
             let resolved = try FeedSurfaceCatalog.resolvedPlan(
                 surface,
                 inputs: inputs(surface),

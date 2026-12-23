@@ -193,40 +193,25 @@ struct FeedEmptyStatement: Equatable {
 
 /// The Main Feed's runtime for one launch (plan §13, §14 PR-13).
 ///
-/// It owns three things and delegates the rest:
-///
-/// * **the mode decision** — resolved once, at launch, through `RuntimeModeLaunch`, with the reason for
-///   any fallback logged. Nothing here re-resolves it: a request written after launch takes effect on
-///   the next launch, because a live transfer between modes does not exist yet;
-/// * **the composition it authorizes** — the shadow is installed only when the resolved mode says so,
-///   so a legacy launch (which the test host also performs) leaves `ShadowMirrorRegistry` empty;
-/// * **the screen's observations and intents** — the viewport, a card's visibility, an opening, a
-///   bookmark and a refresh travel as small values. In a V2 mode they go through `FeedScreenStore`;
-///   effects are still legacy, which is what "acquisition stays legacy" means in this slice.
-///
-/// It also states which page the screen draws: the session's surface for the selection its plan was
-/// built for (`sessionSurface`), the legacy page for every other selection and every other mode.
+/// It opens the runtime, or records why it could not, and carries the screen's observations and intents. When
+/// the runtime's database cannot be opened there is no `full`: the legacy store draws and fetches for that
+/// launch, and the next one tries again.
 @MainActor
 @Observable
 final class MainFeedRuntime: RuntimeBackgroundRefreshing {
-    let decision: RuntimeLaunchDecision
-    /// Nil when composing the launch's mode failed; the reason is in `compositionFailure`.
-    let composition: RuntimeCompositionRoot?
+    /// The runtime that acquires and draws the feed. Nil only when it could not be opened.
+    let full: V2FullRuntime?
     let presentation: MainFeedPresentation
     /// The per-surface plans and the materialization identities every surface is given.
     ///
     /// The runtime owns it so the screen, the presentation and a card's action all read the same
     /// context: a card presented under one surface's identity cannot execute against another's.
     let surfaceContexts: SurfaceContextAdapters
-    /// Why the composition is absent, when it is.
-    let compositionFailure: String?
+    /// Why `full` is absent, when it is.
+    let openingFailure: String?
 
-    /// True when this launch renders the feed from V2 snapshots instead of the legacy page.
-    var presentsFromV2: Bool { decision.mode.usesV2Presentation }
-    /// True when the shadow is installed in this process.
-    var runsShadow: Bool { composition != nil && decision.mode.runsShadow }
-    /// True when this launch's runtime owns acquisition, so no legacy producer may issue a request.
-    var ownsAcquisition: Bool { composition?.full != nil }
+    /// True when the runtime owns acquisition, so no legacy producer may issue a request.
+    var ownsAcquisition: Bool { full != nil }
     /// What the session did when this launch started it, when this launch has one.
     private(set) var sessionState: MainFeedSessionState = .notStarted
     /// The acquisition owner's own watch report, as this runtime took it when the session started.
@@ -248,8 +233,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     ///
     /// Nil everywhere else — every mode that composes no acquiring runtime, and every selection this
     /// launch's session was not built for — and then the loading chrome reads the startup runway exactly
-    /// as it did before this entry point existed. `v2Presentation` included: a store in the path is not a
-    /// session that owns a surface.
+    /// as it did before this entry point existed.
     var sessionLoadingStatement: MainFeedLoadingStatement? {
         guard sessionSurface == .preparing else { return nil }
         return MainFeedLoadingStatement.forSession(state: sessionState, report: acquisitionReport)
@@ -346,22 +330,16 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     private var sessionReadIntents = 0
 
     private init(
-        decision: RuntimeLaunchDecision,
-        composition: RuntimeCompositionRoot?,
-        compositionFailure: String?,
+        full: V2FullRuntime?,
+        openingFailure: String?,
         router: MainFeedIntentRouter,
         presentation: MainFeedPresentation? = nil,
         surfaceContexts: SurfaceContextAdapters = SurfaceContextAdapters()
     ) {
-        self.decision = decision
-        self.composition = composition
-        self.compositionFailure = compositionFailure
+        self.full = full
+        self.openingFailure = openingFailure
         self.surfaceContexts = surfaceContexts
-        // The store exists exactly when the mode puts V2 presentation in front of the user. In legacy
-        // there is no store, no snapshot and no intent path: the legacy page stays the only owner.
-        let store = decision.mode.usesV2Presentation
-            ? FeedScreenStore(intentHandler: { intent in router.send(intent) })
-            : nil
+        let store = full == nil ? nil : FeedScreenStore(intentHandler: { intent in router.send(intent) })
         self.presentation = presentation ?? MainFeedPresentation(store: store, contexts: surfaceContexts)
         router.connect { [weak self] intent in self?.handle(intent) }
     }
@@ -378,9 +356,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         replenisher: @escaping @MainActor (Int, Int) async -> Void
     ) -> MainFeedRuntime {
         let runtime = MainFeedRuntime(
-            decision: RuntimeModeLaunch.current(in: UserDefaults(suiteName: "com.feedmine.tests.none") ?? .standard),
-            composition: nil,
-            compositionFailure: nil,
+            full: nil,
+            openingFailure: nil,
             router: router,
             presentation: presentation
         )
@@ -388,78 +365,26 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         return runtime
     }
 
-    /// Decides the mode, composes what it authorizes and logs what it decided.
     static func launch(
-        applicationSupportDirectory: URL = MainFeedRuntime.defaultApplicationSupportDirectory,
-        defaults: UserDefaults = .standard,
-        arguments: [String] = ProcessInfo.processInfo.arguments,
-        allowDeveloperOverrides: Bool = true
+        applicationSupportDirectory: URL = MainFeedRuntime.defaultApplicationSupportDirectory
     ) -> MainFeedRuntime {
-        let decision = RuntimeModeLaunch.decide(
-            in: defaults,
-            arguments: arguments,
-            allowDeveloperOverrides: allowDeveloperOverrides
-        )
-        let router = MainFeedIntentRouter()
-
-        var composition: RuntimeCompositionRoot?
+        var full: V2FullRuntime?
         var failure: String?
         do {
-            composition = try RuntimeCompositionRoot.compose(
-                decision: decision,
-                applicationSupportDirectory: applicationSupportDirectory
-            )
+            full = try V2FullRuntime.open(applicationSupportDirectory: applicationSupportDirectory)
         } catch {
-            failure = "runtime-v2 composition failed: \(error.localizedDescription)"
+            failure = error.localizedDescription
         }
-
-        // Composition is part of the launch decision's ability to run. A requested `v2Full` whose
-        // database cannot open must not keep V2 presentation in front of the reader *and* close the
-        // legacy acquisition gate — that combination is an ownerless blank app. Fall back atomically:
-        // presentation and acquisition both remain legacy for this process, while the stored request
-        // remains V2 so the next launch retries after a transient failure.
-        let effectiveDecision: RuntimeLaunchDecision
-        if composition == nil, let failure {
-            effectiveDecision = RuntimeLaunchDecision(
-                mode: .legacy,
-                requested: decision.requested,
-                rejection: failure,
-                source: decision.source,
-                decidedAt: decision.decidedAt
-            )
-        } else {
-            effectiveDecision = decision
-        }
-
-        let runtime = MainFeedRuntime(
-            decision: effectiveDecision,
-            composition: composition,
-            compositionFailure: failure,
-            router: router
-        )
-        if effectiveDecision.mode.runsShadow, let composition {
-            composition.installMirrorSink()
-            composition.startDraining()
-        }
-        // The one place the mode takes effect on the legacy producers (plan §13). Close the gate only
-        // after the acquiring runtime exists; a failed composition has deliberately fallen back above.
-        if effectiveDecision.mode.ownsAcquisition, composition?.full != nil {
-            LegacyAcquisitionGate.close()
-        }
+        let runtime = MainFeedRuntime(full: full, openingFailure: failure, router: MainFeedIntentRouter())
+        // Closed only once the runtime exists: without it the legacy store is the only one that can fetch.
+        if full != nil { LegacyAcquisitionGate.close() }
         Log.feed.info("\(runtime.diagnostics)")
         return runtime
     }
 
     var diagnostics: String {
-        let source = presentation.store == nil ? "legacy" : "v2-snapshots"
-        var line = "\(decision.diagnostic) presentation=\(source)"
-        if let compositionFailure { line += " composition-failed=\(compositionFailure)" }
-        if let composition, case .legacyOnly(let reason) = composition.outcome {
-            line += " composed=legacy-only(\(reason))"
-        }
-        if let composition, case .fullComposed(let directory) = composition.outcome {
-            line += " composed=full(directory=\(directory.lastPathComponent))"
-        }
+        var line = "runtime-v2 " + (openingFailure.map { "not-opened=\($0)" } ?? "opened")
+        line += " presentation=\(presentation.store == nil ? "legacy" : "v2-snapshots")"
         line += " center-crossings=\(centerCrossingCount) visibility-samples=\(cardVisibilityCount)"
         line += " read-intents=\(sessionReadIntents)"
         line += " rejected-snapshots=\(presentation.rejectedSnapshotCount)"
@@ -489,7 +414,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 publishedOrdinalCount: publishedOrdinalCount
             )
         }
-        guard let full = composition?.full else {
+        guard let full else {
             presentation.attach(loader)
             return
         }
@@ -595,7 +520,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         launchDescriptors = nil
         guard ownsAcquisition,
               presentation.selectionContextKey == claimedSelection,
-              let full = composition?.full,
+              let full,
               let loader
         else { return }
         catalogueRestartCount += 1
@@ -638,7 +563,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// for the context it already serves.
     private func editorialInputsDidChange() {
         guard ownsAcquisition,
-              let full = composition?.full,
+              let full,
               let loader,
               let claimedSelection
         else { return }
@@ -722,7 +647,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// The presentation reports every move off the session's selection and this decides: a preset gets a
     /// session of its own, and what is only stored (`composes`) keeps the page read from there.
     private func adoptSelectionIfNeeded(_ contextKey: String) {
-        guard ownsAcquisition, let full = composition?.full, let loader else { return }
+        guard let full, let loader else { return }
         guard contextKey != claimedSelection else { return }
         guard Self.composes(loader) else { return }
         let surface = surfaceContexts.mainFeed(loader: loader)
@@ -915,13 +840,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// Observable proof for tests/diagnostics that one selection has one session.
     private(set) var sessionStartCount = 0
 
-    /// Releases the mode's process-wide state: the mirror sink and the drain loop.
-    ///
-    /// Production has no caller yet — the process is the lifetime — and tests use it to leave the
-    /// registry as they found it.
+    /// Production has no caller: the process is the lifetime. Tests stop what they launched.
     func stop() {
-        composition?.removeMirrorSink()
-        composition?.stopDraining()
         sessionTask?.cancel()
         catalogueTask?.cancel()
         editorialTask?.cancel()
@@ -1073,7 +993,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// than routed to an engine this launch does not own, which is the difference between "background did
     /// nothing" and "background woke a second acquisition tree".
     func runBackgroundMaintenance(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport {
-        guard let full = composition?.full else { return BackgroundRefreshDemandReport() }
+        guard let full else { return BackgroundRefreshDemandReport() }
         return await full.runBackgroundMaintenance(demand)
     }
 
@@ -1093,11 +1013,11 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             await loader?.refreshIfStale()
             return
         }
-        await composition?.full?.readerReturned()
+        await full?.readerReturned()
     }
 
     func sceneChanged(isActive: Bool) {
-        guard ownsAcquisition, let full = composition?.full else { return }
+        guard let full else { return }
         Task {
             // Leaving writes down what was seen and releases old images: iOS is asked for the time to finish.
             var hold = UIBackgroundTaskIdentifier.invalid
@@ -1129,7 +1049,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 return
             }
             Task { [weak self] in
-                await self?.composition?.full?.viewportChanged(
+                await self?.full?.viewportChanged(
                     firstVisibleOrdinal: firstVisibleOrdinal,
                     lastVisibleOrdinal: lastVisibleOrdinal,
                     anchor: anchor
@@ -1144,7 +1064,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             // this does — the rows there are not the session's cards.
             guard ownsAcquisition, presentation.pageSource == .sessionSnapshot else { return }
             Task { [weak self] in
-                await self?.composition?.full?.centerCrossed(cardID: cardID, direction: direction)
+                await self?.full?.centerCrossed(cardID: cardID, direction: direction)
             }
         case .cardVisibility(let observation):
             cardVisibilityCount += 1
@@ -1155,7 +1075,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             // never written by a second owner.
             guard ownsAcquisition else { return }
             Task { [weak self] in
-                await self?.composition?.full?.trackExposure(observation)
+                await self?.full?.trackExposure(observation)
             }
         case .opened(let cardID, let operationID):
             // The page decides, exactly as it does for a card's visibility: on the surface the session
@@ -1174,7 +1094,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             guard ownsAcquisition else { return }
             sessionReadIntents += 1
             Task { [weak self] in
-                await self?.composition?.full?.markRead(cardID: cardID, operationID: operationID)
+                await self?.full?.markRead(cardID: cardID, operationID: operationID)
             }
         case .toggleBookmark(let cardID, let wanted, let operationID):
             // A mode whose runtime owns acquisition owns the durable bookmark too. The legacy store keys a
@@ -1185,7 +1105,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             // keys it to a legacy item id and projects the content row legacy reads.
             if ownsAcquisition {
                 Task { [weak self] in
-                    await self?.composition?.full?.setBookmarked(
+                    await self?.full?.setBookmarked(
                         cardID: cardID,
                         wanted: wanted,
                         operationID: operationID
@@ -1203,7 +1123,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             refreshTask = Task { [weak self] in
                 guard let self else { return }
                 if self.ownsAcquisition {
-                    await self.composition?.full?.refresh()
+                    await self.full?.refresh()
                 } else {
                     await self.loader?.pullToRefresh()
                 }

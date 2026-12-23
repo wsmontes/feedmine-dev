@@ -30,14 +30,6 @@ actor RSSFetcher {
     private let transport: any FeedHTTPTransport
     private let starterTransport: any FeedHTTPTransport
 
-    /// PR-12: the shadow observes what this fetcher already fetched. It is resolved per call rather
-    /// than captured at init, because a fetcher built before the shadow is installed must still
-    /// observe — a silent no-op would look exactly like perfect agreement.
-    private let injectedMirrorSink: (any ShadowMirrorSink)?
-    private var mirrorSink: (any ShadowMirrorSink)? {
-        injectedMirrorSink ?? ShadowMirrorRegistry.current
-    }
-
     /// Cache of audio-URL → playable? so repeat fetches never re-probe the same
     /// enclosure (podcast episode URLs are stable).
     private var audioPlayability: [String: Bool] = [:]
@@ -53,11 +45,9 @@ actor RSSFetcher {
     )
 
     init(
-        shadow: (any ShadowMirrorSink)? = nil,
         transport: (any FeedHTTPTransport)? = nil,
         starterTransport: (any FeedHTTPTransport)? = nil
     ) {
-        self.injectedMirrorSink = shadow
         // Restore persisted playability cache (#34) so probes survive restart
         if let saved = UserDefaults.standard.dictionary(forKey: Self.playabilityCacheKey) as? [String: Bool] {
             audioPlayability = saved
@@ -101,33 +91,10 @@ actor RSSFetcher {
     ///   - source: The feed source to fetch.
     ///   - validators: Previously-stored HTTP validators for conditional GET.
     ///   - transport: HTTP transport to use (defaults to this fetcher's regular transport).
-    ///
-    /// PR-12 hook (level 1): this is the convergence point where the items, the source and the
-    /// outcome exist together, so the shadow is told what the legacy path produced — including a 304,
-    /// an empty response and a failure, which mirroring only "new items" would lose. The shadow
-    /// observes and never fetches: nothing below it can start network work.
     func fetch(_ source: FeedSource,
                validators: HTTPValidators = HTTPValidators(),
                transport: (any FeedHTTPTransport)? = nil,
                skipAudioValidation: Bool = false) async -> FeedFetchResult {
-        let result = await performFetch(source, validators: validators, transport: transport, skipAudioValidation: skipAudioValidation)
-        // A fetch the mode's gate refused is not legacy behaviour to mirror: nothing was fetched, so
-        // there is nothing to observe, and `ShadowOutcomeKind` maps it to no kind at all.
-        if let kind = ShadowOutcomeKind(result.outcome) {
-            mirrorSink?.mirrorFetch(ShadowFetchMirror(
-                sourceURL: source.url,
-                sourceTitle: source.title,
-                outcome: kind,
-                items: result.items
-            ))
-        }
-        return result
-    }
-
-    private func performFetch(_ source: FeedSource,
-                              validators: HTTPValidators,
-                              transport: (any FeedHTTPTransport)?,
-                              skipAudioValidation: Bool = false) async -> FeedFetchResult {
         // The one place the mode closes the legacy producers (plan §13). It is checked before the
         // attempt is counted, so `fetchAttemptCount()` stays 0 in a launch whose runtime owns
         // acquisition: a request that was never meant to happen is not an attempt, and the
@@ -1121,22 +1088,6 @@ actor RSSFetcher {
             content: rawContent
         )
 
-        // PR-12 hook (level 2): the parsed entry still holds the GUID/Atom id here, and the
-        // `FeedItem` built below keeps only a hash of it (`Models/FeedItem.swift:394-402`). The
-        // shadow gets the wire identity verbatim, plus the legacy alias, so the two mirror levels
-        // refer to one item without either re-deriving an identity.
-        mirrorSink?.mirrorParsedEntry(ShadowParsedEntry(
-            legacyItemID: id,
-            sourceURL: source.url,
-            guid: guid,
-            link: resolvedLink,
-            title: truncatedTitle,
-            publishedAt: itemPubDate,
-            updatedAt: metadata.updatedAt,
-            excerpt: excerpt,
-            audioURL: audioURL
-        ))
-
         // Resolve relative image URLs against the article URL
         let resolvedImageURL = resolveImageURL(imageURL, baseURL: link ?? source.url)
 
@@ -1264,7 +1215,7 @@ actor RSSFetcher {
             .replacingOccurrences(of: "&#038;", with: "&")
             .replacingOccurrences(of: "&#38;", with: "&")
         // Reject tracking pixels and spacer GIFs at the source so they never
-        // enter the database or pollute the What's New carousel.
+        // enter the database.
         let lower = raw.lowercased()
         if lower.contains("tracking") && lower.contains("pixel") { return nil }
         if lower.contains("/tracker/") || lower.contains("count.gif") || lower.contains("track-rss-story") { return nil }

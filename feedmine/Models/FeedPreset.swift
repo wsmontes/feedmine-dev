@@ -37,17 +37,6 @@ enum FeedPreset: String, Codable, Sendable, CaseIterable, Identifiable {
         case .globalMix:      return "globe.americas.fill"
         }
     }
-
-    var shortDescription: String {
-        switch self {
-        case .everything:     return "All sources equally"
-        case .highQuality:    return "Top-rated sources first"
-        case .techAndScience: return "Technology & science focus"
-        case .currentEvents:  return "Breaking news & live coverage"
-        case .evergreen:      return "Timeless, lasting content"
-        case .globalMix:      return "Broad, diverse coverage"
-        }
-    }
 }
 
 // MARK: - Persisted Selector

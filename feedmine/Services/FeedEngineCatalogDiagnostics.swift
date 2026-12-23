@@ -74,10 +74,6 @@ struct FeedEngineCatalogDiagnosticsStatus: Equatable, Sendable {
 }
 
 actor FeedEngineCatalogDiagnostics {
-    static func bundledDatabaseURL() -> URL? {
-        Bundle.main.url(forResource: "catalog", withExtension: "sqlite", subdirectory: "FeedEngine")
-    }
-
     static func activeDatabaseURL() -> URL? {
         CatalogRuntime.activeCatalogURL()
     }
@@ -92,44 +88,6 @@ actor FeedEngineCatalogDiagnostics {
         let directoryURL = baseURL.appendingPathComponent("FeedEngine", isDirectory: true)
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         return directoryURL.appendingPathComponent("catalog.sqlite")
-    }
-
-    func openBundledCatalog() async throws -> FeedEngineCatalogDiagnosticsStatus {
-        guard let databaseURL = Self.bundledDatabaseURL() else {
-            throw FeedEngineError.invalidCatalog("Bundled FeedEngine/catalog.sqlite is missing")
-        }
-
-        let finishInterval = FeedMetrics.beginInterval("CatalogDiagnostics.openBundled")
-        defer { finishInterval() }
-
-        let repository = try SQLiteCatalogRepository(databaseURL: databaseURL, readOnly: true)
-        let report = try await repository.compileReport(
-            mode: .full,
-            changedFileCount: 0,
-            deletedFileCount: 0,
-            elapsed: 0
-        )
-        let rootPage = try await repository.browseCatalog(
-            query: CatalogBrowseQuery(parentID: .root, includeSources: true),
-            cursor: nil,
-            limit: 50
-        )
-        FeedMetrics.event(
-            "CatalogDiagnostics.bundledReady",
-            "sources=\(report.sourceCount) nodes=\(report.nodeCount) placements=\(report.placementCount)"
-        )
-
-        return FeedEngineCatalogDiagnosticsStatus(
-            phase: .ready,
-            sourceCount: report.sourceCount,
-            nodeCount: report.nodeCount,
-            placementCount: report.placementCount,
-            duplicateOccurrenceCount: report.duplicateOccurrenceCount,
-            rootNodeCount: rootPage.nodes.count,
-            rootSourceCount: rootPage.sources.count,
-            elapsed: report.elapsed,
-            errorDescription: nil
-        )
     }
 
     func openActiveCatalog() async throws -> FeedEngineCatalogDiagnosticsStatus {

@@ -46,11 +46,6 @@ public enum RuntimeOperation: String, Hashable, Sendable, CaseIterable {
 /// The counters §16 requires, as events rather than as fields, so a caller can only add to the ones
 /// that exist.
 ///
-/// Two counters §16 names are deliberately absent, because this package does not produce them: a
-/// **shadow drop** is the app's parity lane (`ShadowComparator`'s own accounting) and a **rollback** is
-/// a launch-mode flip, whose observation is `RuntimeMode`'s resolution plus the engine counts in
-/// baseline §8.13.1. A counter nobody increments would read as a measure that is always zero.
-///
 /// The warm/cold split §16 asks for is not a counter either: it is `StartupReport.classification`, one
 /// value per launch, because that is the unit the distribution is computed over.
 public enum RuntimeCounterEvent: String, Hashable, Sendable, CaseIterable {

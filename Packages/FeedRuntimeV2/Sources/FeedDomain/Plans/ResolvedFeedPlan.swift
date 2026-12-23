@@ -41,8 +41,6 @@ public struct ContextKey: Hashable, Sendable, CustomStringConvertible {
         case bookmarks
         case search
         case smartFeed
-        /// What's New: content first observed after its own baseline.
-        case whatsNew
         /// The onboarding composer's showcase. Not a discovery surface: its samples must appear
         /// whatever the reader has already seen anywhere.
         case onboarding
@@ -946,8 +944,6 @@ public enum HistoryScope: Hashable, Sendable {
     case search
     case collection(key: String)
     case smartFeed(key: String)
-    /// What's New selects on its own baseline, never on another surface's `seen`.
-    case whatsNew
     /// The onboarding showcase: samples appear whatever was seen elsewhere.
     case onboarding
     /// One saved search's own results.
@@ -964,7 +960,6 @@ public enum HistoryScope: Hashable, Sendable {
         case .search: return .search
         case .collection: return .collection
         case .smartFeed: return .smartFeed
-        case .whatsNew: return .whatsNew
         case .onboarding: return .onboarding
         case .persistentSearch: return .persistentSearch
         case .lastClicked: return .lastClicked
@@ -973,11 +968,11 @@ public enum HistoryScope: Hashable, Sendable {
 
     /// ADR-007 D12: `seen` may be applied only where the matrix says so. Main and the declared
     /// per-collection/per-smart-feed scopes may exclude; source, bookmark, search, the saved
-    /// searches, What's New, the onboarding showcase and the click history may not.
+    /// searches, the onboarding showcase and the click history may not.
     public var allowsSeenExclusion: Bool {
         switch self {
         case .main, .collection, .smartFeed: return true
-        case .source, .bookmark, .search, .whatsNew, .onboarding, .persistentSearch, .lastClicked:
+        case .source, .bookmark, .search, .onboarding, .persistentSearch, .lastClicked:
             return false
         }
     }

@@ -683,11 +683,11 @@ final class FeedDisplayStateTests: XCTestCase {
 
         _ = state.advanceEpoch(mode: .main, filterGeneration: 1, presetGeneration: 1)
         _ = state.advanceEpoch(mode: .bookmarks(nil), filterGeneration: 2, presetGeneration: 2)
-        _ = state.advanceEpoch(mode: .whatsNew, filterGeneration: 3, presetGeneration: 3)
+        _ = state.advanceEpoch(mode: .lastClicked, filterGeneration: 3, presetGeneration: 3)
 
         XCTAssertEqual(state.presentationEpoch, 3)
         XCTAssertEqual(state.activePresentationContext.epoch, 3)
-        XCTAssertEqual(state.activePresentationContext.mode, .whatsNew)
+        XCTAssertEqual(state.activePresentationContext.mode, .lastClicked)
     }
 
     // MARK: - clear

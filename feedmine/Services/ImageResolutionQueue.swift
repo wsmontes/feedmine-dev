@@ -4,12 +4,6 @@ import UIKit
 
 // MARK: - Image Resolution State
 
-enum ImageResolutionState: String, Sendable {
-    case pending     // waiting for retry
-    case inProgress  // currently resolving
-    case failed      // all retries exhausted
-}
-
 // MARK: - Delegate Protocol
 
 /// Callbacks from the retry queue to FeedStore. FeedStore implements these

@@ -544,10 +544,6 @@ final class TaxonomyStore {
         return result
     }
 
-    private func rebuildCoverageGroups() {
-        coverageGroups = Self.coverageGroups(flatIndex: flatIndex, nodeToFeedURLs: nodeToFeedURLs)
-    }
-
     /// Search flat index by name. Case-insensitive. Returns up to 50 results.
     ///
     /// Names are not unique: a topic such as "Mythology & Folklore" can also
@@ -606,8 +602,6 @@ final class TaxonomyStore {
         selectedNodeIDs.removeAll()
     }
 
-    var hasSelection: Bool { !selectedNodeIDs.isEmpty }
-
     /// Resolved node names for display in chip bar, sorted by depth then name.
     var selectedNodeNames: [String] {
         selectedNodeIDs.compactMap { flatIndex[$0]?.name }.sorted()
@@ -641,11 +635,6 @@ final class TaxonomyStore {
     }
 
     // MARK: - Cache
-
-    /// Invalidate disk cache — call when OPML manifest changes.
-    func invalidateCache() {
-        try? FileManager.default.removeItem(at: cacheURL)
-    }
 
     /// Try to load from disk cache. Returns true if cache was valid.
     /// Validates both sourceCount (fast pre-check) and sourceFingerprint

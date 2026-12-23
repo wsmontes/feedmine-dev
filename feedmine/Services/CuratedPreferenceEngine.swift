@@ -962,10 +962,6 @@ final class CuratedOnboardingSession {
     }
 
     var answerCount: Int { profile.responseCount }
-    var canUndo: Bool { !undoStack.isEmpty }
-    var canFinish: Bool {
-        answerCount >= Self.minimumAnswers
-    }
 
     /// True when the system has enough signal diversity to produce a
     /// meaningful feed. Requires ≥3 distinct topics with evidence AND
@@ -980,9 +976,6 @@ final class CuratedOnboardingSession {
         return topicKeys.count >= 3 && editorialKeys.count >= 2
     }
 
-    /// Backward-compatible alias — existing code that checks targetAnswers
-    /// now maps to the adaptive isReady check.
-    var reachedTarget: Bool { isReady }
     var isComplete: Bool { answerCount >= Self.maximumAnswers }
     var progress: Double {
         if answerCount < Self.minimumAnswers {
@@ -992,14 +985,6 @@ final class CuratedOnboardingSession {
         let remaining = Self.maximumAnswers - Self.minimumAnswers
         let past = answerCount - Self.minimumAnswers
         return 0.5 + 0.5 * Double(past) / Double(remaining)
-    }
-
-    func setLanguages(_ languages: Set<String>) {
-        profile.languages = Array(languages).sorted()
-    }
-
-    func beginCandidateRefresh() {
-        isRefreshingCandidates = true
     }
 
     func updateCandidates(_ incoming: [CuratedCandidate]) {
@@ -1057,22 +1042,6 @@ final class CuratedOnboardingSession {
         usedPairIDs = snapshot.usedPairIDs
         currentPair = snapshot.pair
         pendingPair = nil
-    }
-
-    func setDiscoveryLevel(_ value: Double) {
-        profile.discoveryLevel = min(1, max(0, value))
-    }
-
-    func setLearningEnabled(_ enabled: Bool) {
-        profile.learningEnabled = enabled
-    }
-
-    func setTopicWeight(_ topic: CuratedTopic, _ value: Double) {
-        profile.weights[topic.featureKey] = min(3, max(-3, value))
-    }
-
-    func setEditorialWeight(_ style: CuratedEditorialStyle, _ value: Double) {
-        profile.weights[style.featureKey] = min(3, max(-3, value))
     }
 
     private func chooseNextPair() {

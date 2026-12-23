@@ -370,15 +370,6 @@ struct CuratedProfileControls: View {
     }
 }
 
-struct CuratedPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.975 : 1)
-            .brightness(configuration.isPressed ? -0.025 : 0)
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
-    }
-}
-
 // MARK: - Decorative artwork
 
 /// Ambient backdrop built from real article images in the visible feed.
@@ -456,77 +447,3 @@ private struct CuratedBackdrop: View {
     }
 }
 
-private struct CuratedOpenHoodGraphic: View {
-    let accent: Color
-
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let height = geometry.size.height
-            ZStack {
-                RoundedRectangle(cornerRadius: 34)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 34)
-                            .stroke(accent.opacity(0.14), lineWidth: 0.8)
-                    )
-
-                Path { path in
-                    let points = [
-                        CGPoint(x: width * 0.20, y: height * 0.30),
-                        CGPoint(x: width * 0.48, y: height * 0.18),
-                        CGPoint(x: width * 0.78, y: height * 0.34),
-                        CGPoint(x: width * 0.66, y: height * 0.72),
-                        CGPoint(x: width * 0.29, y: height * 0.76),
-                    ]
-                    path.move(to: points[0])
-                    for point in points.dropFirst() { path.addLine(to: point) }
-                    path.addLine(to: points[0])
-                    path.move(to: points[0])
-                    path.addLine(to: points[3])
-                    path.move(to: points[1])
-                    path.addLine(to: points[4])
-                    path.move(to: points[2])
-                    path.addLine(to: points[4])
-                }
-                .stroke(
-                    accent.opacity(0.22),
-                    style: StrokeStyle(lineWidth: 1.2, dash: [4, 6])
-                )
-
-                node("newspaper.fill", x: 0.20, y: 0.30, width: width, height: height)
-                node("globe.americas.fill", x: 0.48, y: 0.18, width: width, height: height)
-                node("atom", x: 0.78, y: 0.34, width: width, height: height)
-                node("music.note", x: 0.66, y: 0.72, width: width, height: height)
-                node("theatermasks.fill", x: 0.29, y: 0.76, width: width, height: height)
-
-                ZStack {
-                    Circle()
-                        .fill(CircadianEngine.shared.fill)
-                        .frame(width: 76, height: 76)
-                        .shadow(color: accent.opacity(0.28), radius: 18, y: 7)
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 30, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .position(x: width * 0.5, y: height * 0.49)
-            }
-        }
-    }
-
-    private func node(
-        _ symbol: String,
-        x: Double,
-        y: Double,
-        width: Double,
-        height: Double
-    ) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(accent)
-            .frame(width: 45, height: 45)
-            .background(.regularMaterial, in: Circle())
-            .overlay(Circle().stroke(accent.opacity(0.15), lineWidth: 0.6))
-            .position(x: width * x, y: height * y)
-    }
-}

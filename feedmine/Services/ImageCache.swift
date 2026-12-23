@@ -121,38 +121,13 @@ enum ImageLog {
     static func downloadSuccess(_ url: URL, size: Int) {
         logger.debug("Download OK: \(url.lastPathComponent, privacy: .public) — \(size) bytes")
     }
-    static func httpError(_ url: URL, status: Int) {
-        // Log host + hash only — absoluteString may carry tokens, signed
-        // parameters, or campaign identifiers that should never appear in
-        // plaintext logs (even local ones).
-        logger.warning("HTTP \(status): host=\(url.host ?? "?", privacy: .public) path=\(url.path, privacy: .private(mask: .hash))")
-    }
+
     static func invalidImage(_ url: URL, reason: String) {
         logger.warning("Invalid image: \(url.lastPathComponent, privacy: .public) — \(reason, privacy: .public)")
     }
-    static func downsampleFailed(_ url: URL) {
-        logger.error("Downsample failed: \(url.lastPathComponent, privacy: .public)")
-    }
-    static func diskWriteFailed(_ url: URL) {
-        logger.error("Disk write failed: \(url.lastPathComponent, privacy: .public)")
-    }
-    static func articleResolveFailed(_ url: URL, reason: String) {
-        logger.warning("Article resolve failed: \(url.host ?? "?", privacy: .public) — \(reason, privacy: .public)")
-    }
-    static func articleResolveSuccess(_ url: URL, imageCount: Int) {
-        logger.debug("Article resolve OK: \(url.host ?? "?", privacy: .public) — \(imageCount) images")
-    }
-    static func prefetchFailed(_ url: URL, reason: String) {
-        logger.warning("Prefetch failed: \(url.lastPathComponent, privacy: .public) — \(reason, privacy: .public)")
-    }
-    static func trackerLeak(_ url: URL) {
-        logger.warning("Download tracker leak: \(url.lastPathComponent, privacy: .public) — entry timed out")
-    }
+
     static func retry(_ url: URL, attempt: Int) {
         logger.debug("Retry \(attempt): \(url.lastPathComponent, privacy: .public)")
-    }
-    static func allFailed(_ urls: [URL]) {
-        logger.error("All image candidates failed: \(urls.map { $0.lastPathComponent }.joined(separator: ", "), privacy: .public)")
     }
 
     // MARK: - Timing (the media path used to have none)
@@ -619,24 +594,6 @@ final class ImageCache {
         return memoryCache.object(forKey: key as NSString)
     }
 
-    /// Synchronous disk-cache read + promote to memory.  Called from
-    /// `CachedAsyncImage.body` when the image is on disk but not yet in
-    /// NSCache so the image renders in the same frame as the card — no
-    /// async `.task` round-trip, no visible placeholder flash.
-    /// Blocks the calling thread for ~2-5 ms (50 KB downsampled JPEG);
-    /// after promotion the image is in NSCache and subsequent renders
-    /// avoid this cost entirely.
-    func diskImageSync(for url: URL) -> UIImage? {
-        let key = cacheKey(for: url)
-        let fileURL = diskCacheURL.appendingPathComponent(key)
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let data = try? Data(contentsOf: fileURL),
-              let img = UIImage(data: data) else { return nil }
-        let cost = Int(img.size.width * img.size.height * 4)
-        memoryCache.setObject(img, forKey: key as NSString, cost: cost)
-        return img
-    }
-
     func diskImage(for url: URL) async -> UIImage? {
         let key = cacheKey(for: url)
         if let img = memoryCache.object(forKey: key as NSString) { return img }
@@ -699,13 +656,6 @@ final class ImageCache {
             } catch { /* disk full */ }
         }.value
         return downsampled
-    }
-
-    func clearAll() {
-        memoryCache.removeAllObjects()
-        try? fileManager.removeItem(at: diskCacheURL)
-        try? fileManager.createDirectory(at: diskCacheURL, withIntermediateDirectories: true)
-        diskCacheSize = 0
     }
 
     func evict(url: URL) {

@@ -28,25 +28,10 @@ struct CatalogPage: Equatable, Sendable {
     let estimatedTotalCount: Int?
 }
 
-/// A page of catalog taxonomy nodes.
-struct CatalogNodePage: Equatable, Sendable {
-    let items: [CatalogNodeSummary]
-    let nextCursor: CatalogCursor?
-    let estimatedTotalCount: Int?
-}
-
-/// A page of sources within a taxonomy node or search result.
-struct SourcePage: Equatable, Sendable {
-    let items: [SourceSummary]
-    let nextCursor: CatalogCursor?
-    let estimatedTotalCount: Int?
-}
-
 /// Opaque keyset cursor for timeline pagination.
 /// Uses (sortTimestamp, itemID) tuple — date alone is not stable because
 /// many items share the same timestamp.
 struct TimelineCursor: Codable, Equatable, Sendable {
-    let sortTimestamp: Date
     let itemID: String
 }
 

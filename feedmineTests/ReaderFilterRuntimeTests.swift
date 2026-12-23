@@ -273,9 +273,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
             .appendingPathComponent("saved-filter-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: try XCTUnwrap(UserDefaults(suiteName: "saved-filter-\(UUID().uuidString)")),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         let store = try FeedStore(inMemory: true, fetcher: RSSFetcher())
@@ -495,11 +493,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         LegacyAcquisitionGate.close()
         store.startBackgroundRefresh()
         XCTAssertNil(store.backgroundRefreshTask)
-        store.fetchWhatsNewBooster()
-        XCTAssertNil(store.whatsNewManager.whatsNewBoosterTask)
         LegacyAcquisitionGate.open()
-        store.fetchWhatsNewBooster()
-        XCTAssertNotNil(store.whatsNewManager.whatsNewBoosterTask)
         store.startBackgroundRefresh()
         XCTAssertNotNil(store.backgroundRefreshTask)
         store.stopBackgroundRefresh()

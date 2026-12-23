@@ -5,7 +5,7 @@ import Foundation
 /// Byte ceilings for user-controlled network responses.
 private enum DownloadLimit {
     static let feedDiscoveryHTML = 256_000  // HTML page for feed discovery
-    static let opmlImport = 10_000_000      // remote OPML import
+
     static let lookupJSON = 1_000_000       // iTunes lookup response — JSON, tiny
 }
 

@@ -31,7 +31,6 @@ final class SurfaceOwnershipByModeTests: XCTestCase {
                 FeedSurface.smartFeed,
                 FeedSurface.source,
                 FeedSurface.sourceCollection,
-                FeedSurface.whatsNew,
             ]
         )
         for surface in FeedSurfaceCatalog.surfacesWithoutRuntimeAcquisition {

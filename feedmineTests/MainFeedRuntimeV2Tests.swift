@@ -19,119 +19,14 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
 
     // MARK: - Mode wiring
 
-    func testLegacyLaunchInstallsNoMirrorSinkAndPresentsWithoutASnapshotStore() {
-        let defaults = makeDefaults(name: "pr13-legacy")
-        RuntimeModeLaunch.request(
-            RequestedFeatures(shadow: false, v2UI: false, v2Network: false),
-            in: defaults
-        )
-        let runtime = MainFeedRuntime.launch(defaults: defaults, arguments: [])
+    func testWithoutItsDatabaseTheLegacyStoreKeepsTheFeed() throws {
+        let runtime = try launchWithoutDatabase()
         defer { runtime.stop() }
 
-        XCTAssertEqual(runtime.decision.mode, .legacy)
-        XCTAssertFalse(runtime.presentsFromV2)
-        XCTAssertNil(runtime.presentation.store, "legacy must not put a V2 store in the path")
-        XCTAssertNil(ShadowMirrorRegistry.current, "a legacy launch must install no mirror sink")
-    }
-
-    func testProductionLaunchArgumentsCannotOverrideRuntimeMode() {
-        let defaults = makeDefaults(name: "release-mode-arguments")
-        let decision = RuntimeModeLaunch.decide(
-            in: defaults,
-            arguments: ["feedmine", RuntimeModeLaunch.shadowArgument],
-            allowDeveloperOverrides: false
-        )
-
-        XCTAssertEqual(decision.mode, .v2Full)
-        XCTAssertEqual(decision.source, .none)
-    }
-
-    func testHarnessLaunchArgumentsCanStillSelectRuntimeMode() {
-        let defaults = makeDefaults(name: "test-mode-arguments")
-        let decision = RuntimeModeLaunch.decide(
-            in: defaults,
-            arguments: ["feedmine", RuntimeModeLaunch.shadowArgument],
-            allowDeveloperOverrides: true
-        )
-
-        XCTAssertEqual(decision.mode, .mirroredShadow)
-        XCTAssertEqual(decision.source, .launchArguments)
-    }
-
-    func testFreshInstallUsesV2FullAsTheShippingDefault() {
-        let defaults = makeDefaults(name: "release-default")
-        let decision = RuntimeModeLaunch.decide(in: defaults, arguments: [])
-
-        XCTAssertEqual(decision.mode, .v2Full)
-        XCTAssertTrue(decision.ownsAcquisition)
-        XCTAssertEqual(decision.source, .none)
-        XCTAssertEqual(
-            decision.requested,
-            RequestedFeatures(shadow: false, v2UI: true, v2Network: true)
-        )
-    }
-
-    func testShippingDefaultFallsBackAtomicallyWhenV2CannotCompose() throws {
-        let root = temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-
-        // RuntimeDatabase needs to create Feedmine/RuntimeV2 below Application Support. Occupying
-        // "Feedmine" with a regular file makes that composition fail deterministically without mocking
-        // the storage layer.
-        let blocker = root.appendingPathComponent("Feedmine")
-        try Data("not-a-directory".utf8).write(to: blocker)
-
-        let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: root,
-            defaults: makeDefaults(name: "release-default-fallback"),
-            arguments: []
-        )
-        defer { runtime.stop() }
-
-        XCTAssertEqual(runtime.decision.mode, .legacy)
         XCTAssertFalse(runtime.ownsAcquisition)
         XCTAssertNil(runtime.presentation.store, "fallback must not leave V2 presentation in front")
         XCTAssertFalse(LegacyAcquisitionGate.isClosed, "fallback must leave the legacy owner able to fetch")
-        XCTAssertTrue(runtime.diagnostics.contains("composition-failed="), runtime.diagnostics)
-    }
-
-    func testV2PresentationRequestIsHonouredOnTheNextLaunchAndLogsItsReason() {
-        let defaults = makeDefaults(name: "pr13-v2")
-        // The request is written now and applies to the *next* launch: a mode change is a relaunch,
-        // because live transfer between modes does not exist.
-        RuntimeModeLaunch.request(
-            RequestedFeatures(shadow: false, v2UI: true, v2Network: false),
-            in: defaults
-        )
-        XCTAssertEqual(RuntimeModeLaunch.current(in: defaults).mode, .legacy,
-                       "the running mode is the decision taken at launch, never a fresh resolution")
-
-        let runtime = MainFeedRuntime.launch(defaults: defaults, arguments: [])
-        defer { runtime.stop() }
-
-        XCTAssertEqual(runtime.decision.mode, .v2Presentation)
-        XCTAssertTrue(runtime.presentsFromV2)
-        XCTAssertNotNil(runtime.presentation.store, "v2Presentation puts the snapshot store in the path")
-        XCTAssertNil(ShadowMirrorRegistry.current,
-                     "v2Presentation owns no shadow: the mirror is not composed in this build")
-        XCTAssertTrue(runtime.diagnostics.contains("presentation=v2-snapshots"), runtime.diagnostics)
-        XCTAssertTrue(runtime.diagnostics.contains("mode=v2Presentation"), runtime.diagnostics)
-    }
-
-    func testInvalidRequestResolvesToLegacyAndTheReasonIsReported() {
-        let defaults = makeDefaults(name: "pr13-invalid")
-        RuntimeModeLaunch.request(
-            RequestedFeatures(shadow: true, v2UI: true, v2Network: true),
-            in: defaults
-        )
-        let runtime = MainFeedRuntime.launch(defaults: defaults, arguments: [])
-        defer { runtime.stop() }
-
-        XCTAssertEqual(runtime.decision.mode, .legacy)
-        XCTAssertFalse(runtime.presentsFromV2)
-        XCTAssertTrue(runtime.diagnostics.contains("rejected="), runtime.diagnostics)
-        XCTAssertNil(ShadowMirrorRegistry.current)
+        XCTAssertNotNil(runtime.openingFailure)
     }
 
     // MARK: - The bridge: protocol and media are presentation, not view inference
@@ -498,9 +393,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "legacy-inert"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
 
@@ -557,9 +450,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     /// code stays reachable, and a process whose owner is the legacy lane uses all of it.
     func testTheStorePreparesItsPageAgainWhenTheLaunchOwnerIsTheLegacyLane() async throws {
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: temporaryDirectory(),
-            defaults: makeDefaults(name: "owner-legacy"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: temporaryDirectory()
         )
         runtime.stop()
 
@@ -605,12 +496,10 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "dod2-v2full"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
-        XCTAssertEqual(runtime.decision.mode, .v2Full)
+        XCTAssertTrue(runtime.ownsAcquisition)
         XCTAssertTrue(runtime.ownsAcquisition)
 
         let store = FeedStore.empty()
@@ -677,9 +566,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "live-catalogue"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
 
@@ -716,9 +603,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "editorial-change"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
 
@@ -766,9 +651,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         Settings.activePreset = .everything
         defer { Settings.activePreset = previousPreset }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "dod2-selection"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         let store = FeedStore.empty()
@@ -926,7 +809,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     func testClearingReadHistoryReachesTheRuntime() async throws {
         let (runtime, loader, close) = try launchOn(.everything)
         defer { close() }
-        let database = try XCTUnwrap(runtime.composition?.full?.database)
+        let database = try XCTUnwrap(runtime.full?.database)
         try UserStateProjectionStore(database: database).apply(
             kind: .read, subjectID: "a", wanted: true, operationID: "op", at: Date()
         )
@@ -959,9 +842,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         Settings.activePreset = preset
         let directory = temporaryDirectory()
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "preset-session"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         store.setPreset(preset)
         let loader = FeedLoader(store: store)
@@ -1040,25 +921,18 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     /// In every other mode the legacy page is still the page, unchanged, including `v2Presentation`,
     /// where a `FeedScreenStore` is in the path: a store in the path is not a session that owns a
     /// surface.
-    func testEveryModeThatOwnsNoAcquisitionKeepsTheLegacyPage() {
-        for (name, request) in [
-            ("dod2-legacy", RequestedFeatures(shadow: false, v2UI: false, v2Network: false)),
-            ("dod2-v2presentation", RequestedFeatures(shadow: false, v2UI: true, v2Network: false)),
-        ] as [(String, RequestedFeatures?)] {
-            let defaults = makeDefaults(name: name)
-            if let request { RuntimeModeLaunch.request(request, in: defaults) }
-            let runtime = MainFeedRuntime.launch(defaults: defaults, arguments: [])
-            defer { runtime.stop() }
-            XCTAssertFalse(runtime.ownsAcquisition)
+    func testWithoutTheRuntimeTheLegacyStoreKeepsTheLegacyPage() throws {
+        let runtime = try launchWithoutDatabase()
+        defer { runtime.stop() }
+        XCTAssertFalse(runtime.ownsAcquisition)
 
-            let loader = FeedLoader(store: .empty())
-            runtime.attach(loader: loader)
+        let loader = FeedLoader(store: .empty())
+        runtime.attach(loader: loader)
 
-            XCTAssertNil(runtime.sessionSurface, "\(name): the legacy page is the page")
-            XCTAssertEqual(runtime.presentation.pageSource, .legacyPage, name)
-            XCTAssertNil(runtime.presentation.sessionContextKey, name)
-            XCTAssertEqual(runtime.sessionDiagnostics, "session=none", name)
-        }
+        XCTAssertNil(runtime.sessionSurface, "the legacy page is the page")
+        XCTAssertEqual(runtime.presentation.pageSource, .legacyPage)
+        XCTAssertNil(runtime.presentation.sessionContextKey)
+        XCTAssertEqual(runtime.sessionDiagnostics, "session=none")
     }
 
     /// The state the session's own publication states, over every combination the boundary has.
@@ -1120,9 +994,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "loading-v2full"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         XCTAssertTrue(runtime.ownsAcquisition)
@@ -1211,35 +1083,28 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     /// Every mode whose runtime owns no acquisition — and the acquiring mode on a selection the session's
     /// plan was not built for — keeps the legacy loading runway: no statement, so the chrome reads the
     /// counters exactly as it did before this entry point existed.
-    func testEveryModeAndEverySelectionThatOwnsNoSessionKeepsTheLegacyLoadingRunway() async throws {
-        for (name, request) in [
-            ("loading-legacy", RequestedFeatures(shadow: false, v2UI: false, v2Network: false)),
-            ("loading-v2presentation", RequestedFeatures(shadow: false, v2UI: true, v2Network: false)),
-        ] as [(String, RequestedFeatures?)] {
-            let defaults = makeDefaults(name: name)
-            if let request { RuntimeModeLaunch.request(request, in: defaults) }
-            let runtime = MainFeedRuntime.launch(defaults: defaults, arguments: [])
-            defer { runtime.stop() }
+    func testWithoutASessionTheScreenKeepsTheLegacyLoadingRunway() async throws {
+        let runtime = try launchWithoutDatabase()
+        defer { runtime.stop() }
+        let store = FeedStore.empty()
+        let loader = FeedLoader(store: store)
+        makeLegacyRunway(on: store)
+        runtime.attach(loader: loader)
 
-            let store = FeedStore.empty()
-            let loader = FeedLoader(store: store)
-            makeLegacyRunway(on: store)
-            runtime.attach(loader: loader)
-
-            XCTAssertNil(runtime.sessionLoadingStatement, "\(name): the runway is the loading chrome")
-            XCTAssertEqual(
-                FeedLoadingDisplay.forSurface(session: runtime.sessionLoadingStatement, loader: loader),
-                .runway(
-                    fetched: 0,
-                    target: 12,
-                    isReady: false,
-                    recentlyFetchedSourceNames: ["Legacy Source"],
-                    hasPreviouslyLoadedContent: false
-                ),
-                name
+        XCTAssertNil(runtime.sessionLoadingStatement, "the runway is the loading chrome")
+        XCTAssertEqual(
+            FeedLoadingDisplay.forSurface(session: runtime.sessionLoadingStatement, loader: loader),
+            .runway(
+                fetched: 0,
+                target: 12,
+                isReady: false,
+                recentlyFetchedSourceNames: ["Legacy Source"],
+                hasPreviouslyLoadedContent: false
             )
-        }
+        )
+    }
 
+    func testAnotherSelectionHasTheLegacyLoadingRunway() async throws {
         // The acquiring mode, on the selection the session's plan was not built for: that surface's own
         // legacy page is the page, and its loading chrome is the legacy one.
         let directory = temporaryDirectory()
@@ -1250,9 +1115,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         Settings.activePreset = .everything
         defer { Settings.activePreset = previousPreset }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "loading-other-selection"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         let store = FeedStore.empty()
@@ -1293,9 +1156,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "empty-v2full"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         XCTAssertTrue(runtime.ownsAcquisition)
@@ -1401,56 +1262,34 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     /// Every mode whose runtime owns no acquisition — and the acquiring mode on a selection the session's
     /// plan was not built for — keeps the legacy empty surface: no statement, so the surface reads the same
     /// loader properties it read before this entry point existed.
-    func testEveryModeAndEverySelectionThatOwnsNoSessionKeepsTheLegacyEmptySurface() async throws {
-        for (name, request, mode) in [
-            ("empty-legacy", RequestedFeatures(shadow: false, v2UI: false, v2Network: false), RuntimeMode.legacy),
-            (
-                "empty-mirroredshadow",
-                RequestedFeatures(shadow: true, v2UI: false, v2Network: false),
-                RuntimeMode.mirroredShadow
-            ),
-            (
-                "empty-v2presentation",
-                RequestedFeatures(shadow: false, v2UI: true, v2Network: false),
-                RuntimeMode.v2Presentation
-            ),
-        ] as [(String, RequestedFeatures?, RuntimeMode)] {
-            let defaults = makeDefaults(name: name)
-            if let request { RuntimeModeLaunch.request(request, in: defaults) }
-            let directory = temporaryDirectory()
-            defer { try? FileManager.default.removeItem(at: directory) }
-            let runtime = MainFeedRuntime.launch(
-                applicationSupportDirectory: directory,
-                defaults: defaults,
-                arguments: []
-            )
-            defer { runtime.stop() }
+    func testWithoutASessionTheScreenKeepsTheLegacyEmptySurface() async throws {
+        let runtime = try launchWithoutDatabase()
+        defer { runtime.stop() }
+        XCTAssertFalse(
+            runtime.ownsAcquisition,
+            "the legacy engine is this launch's acquisition owner, if anything is"
+        )
 
-            XCTAssertEqual(runtime.decision.mode, mode, name)
-            XCTAssertFalse(
-                runtime.ownsAcquisition,
-                "\(name): the legacy engine is this launch's acquisition owner, if anything is"
-            )
+        let store = FeedStore.empty()
+        let loader = FeedLoader(store: store)
+        makeLegacyEmptyPage(on: store)
+        runtime.attach(loader: loader)
 
-            let store = FeedStore.empty()
-            let loader = FeedLoader(store: store)
-            makeLegacyEmptyPage(on: store)
-            runtime.attach(loader: loader)
+        XCTAssertNil(runtime.sessionEmptyStatement, "the legacy page is this surface's owner")
+        let display = FeedEmptyDisplay.forSurface(
+            session: runtime.sessionEmptyStatement,
+            mode: .generic,
+            loader: loader
+        )
+        XCTAssertEqual(display.source, "legacy")
+        XCTAssertEqual(display.title, "Loading your feed...")
+        XCTAssertEqual(display.description(circadian: "circadian"), "Fetching articles from 2 sources.")
+        XCTAssertEqual(display.iconName, "antenna.radiowaves.left.and.right")
+        XCTAssertEqual(display.disabledSourcesTip, "Tip: 1 source is disabled")
+        XCTAssertFalse(display.showActions)
+    }
 
-            XCTAssertNil(runtime.sessionEmptyStatement, "\(name): the legacy page is this surface's owner")
-            let display = FeedEmptyDisplay.forSurface(
-                session: runtime.sessionEmptyStatement,
-                mode: .generic,
-                loader: loader
-            )
-            XCTAssertEqual(display.source, "legacy", name)
-            XCTAssertEqual(display.title, "Loading your feed...", name)
-            XCTAssertEqual(display.description(circadian: "circadian"), "Fetching articles from 2 sources.", name)
-            XCTAssertEqual(display.iconName, "antenna.radiowaves.left.and.right", name)
-            XCTAssertEqual(display.disabledSourcesTip, "Tip: 1 source is disabled", name)
-            XCTAssertFalse(display.showActions, name)
-        }
-
+    func testAnotherSelectionHasTheLegacyEmptySurface() async throws {
         // The acquiring mode, on the selection the session's plan was not built for: that surface's own
         // legacy page is the page — and its empty variant and figures are the legacy page's own too. The
         // store is left with no source at all, so the session's task finds no catalogue and nothing is
@@ -1463,9 +1302,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         Settings.activePreset = .everything
         defer { Settings.activePreset = previousPreset }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "empty-other-selection"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         let store = FeedStore.empty()
@@ -1512,9 +1349,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "chip-v2full"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         XCTAssertTrue(runtime.ownsAcquisition)
@@ -1649,77 +1484,53 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     /// Every mode whose runtime owns no acquisition — and the acquiring mode on a selection the session's
     /// plan was not built for — keeps the legacy header chip, verbatim: no statement, so the chip reads the
     /// same loader properties it read before this entry point existed.
-    func testEveryModeAndEverySelectionThatOwnsNoSessionKeepsTheLegacyHeaderChip() async throws {
-        for (name, request, mode) in [
-            ("chip-legacy", RequestedFeatures(shadow: false, v2UI: false, v2Network: false), RuntimeMode.legacy),
-            (
-                "chip-mirroredshadow",
-                RequestedFeatures(shadow: true, v2UI: false, v2Network: false),
-                RuntimeMode.mirroredShadow
-            ),
-            (
-                "chip-v2presentation",
-                RequestedFeatures(shadow: false, v2UI: true, v2Network: false),
-                RuntimeMode.v2Presentation
-            ),
-        ] as [(String, RequestedFeatures?, RuntimeMode)] {
-            let defaults = makeDefaults(name: name)
-            if let request { RuntimeModeLaunch.request(request, in: defaults) }
-            let directory = temporaryDirectory()
-            defer { try? FileManager.default.removeItem(at: directory) }
-            let runtime = MainFeedRuntime.launch(
-                applicationSupportDirectory: directory,
-                defaults: defaults,
-                arguments: []
+    func testWithoutASessionTheScreenKeepsTheLegacyHeaderChip() async throws {
+        let runtime = try launchWithoutDatabase()
+        defer { runtime.stop() }
+        let store = FeedStore.empty()
+        let loader = FeedLoader(store: store)
+        // Four enabled sources and no runway yet: the chip's second branch, which is the catalogue's
+        // own line, and its denominator is the fold the chip has always made
+        // (`max(startupTotalSourceCount, sourceCount)`) — the registry's four, since this store never
+        // called `start()`, which is what stamps `startupTotalSourceCount`.
+        makeLegacyCatalogue(on: store)
+        runtime.attach(loader: loader)
+
+        XCTAssertNil(runtime.sessionChipStatement, "the runway is this chip's owner")
+        let display = CompactFeedDisplay.forSurface(session: runtime.sessionChipStatement, loader: loader)
+        XCTAssertEqual(display.source, "legacy")
+        XCTAssertEqual(display.runwayReady, false)
+        XCTAssertEqual(display.content(readyPulse: false), .catalogueLine("·4/4 sources"))
+        // The transient cue still shows the startup figures, as it did: one figure, the articles the
+        // reader's first screen is made of (the source counts moved into the accessibility label, where
+        // there is room for them — on the chip they were truncated: `· 2/77… · 0 of 1…`, measured).
+        XCTAssertEqual(
+            display.content(readyPulse: true),
+            .figures(
+                counter: "· 0/\(loader.startupItemsTarget) articles",
+                articles: nil,
+                isComplete: true,
+                label: "0 of \(loader.startupItemsTarget) articles ready for the first screen, 0 of 4 sources verified"
             )
-            defer { runtime.stop() }
-            XCTAssertEqual(runtime.decision.mode, mode, name)
+        )
 
-            let store = FeedStore.empty()
-            let loader = FeedLoader(store: store)
-            // Four enabled sources and no runway yet: the chip's second branch, which is the catalogue's
-            // own line, and its denominator is the fold the chip has always made
-            // (`max(startupTotalSourceCount, sourceCount)`) — the registry's four, since this store never
-            // called `start()`, which is what stamps `startupTotalSourceCount`.
-            makeLegacyCatalogue(on: store)
-            runtime.attach(loader: loader)
-
-            XCTAssertNil(runtime.sessionChipStatement, "\(name): the runway is this chip's owner")
-            let display = CompactFeedDisplay.forSurface(session: runtime.sessionChipStatement, loader: loader)
-            XCTAssertEqual(display.source, "legacy", name)
-            XCTAssertEqual(display.runwayReady, false, name)
-            XCTAssertEqual(display.content(readyPulse: false), .catalogueLine("·4/4 sources"), name)
-            // The transient cue still shows the startup figures, as it did: one figure, the articles the
-            // reader's first screen is made of (the source counts moved into the accessibility label, where
-            // there is room for them — on the chip they were truncated: `· 2/77… · 0 of 1…`, measured).
-            XCTAssertEqual(
-                display.content(readyPulse: true),
-                .figures(
-                    counter: "· 0/\(loader.startupItemsTarget) articles",
-                    articles: nil,
-                    isComplete: true,
-                    label: "0 of \(loader.startupItemsTarget) articles ready for the first screen, 0 of 4 sources verified"
-                ),
-                name
+        // With the runway building its first page, the same lane states the runway's figures.
+        makeLegacyRunway(on: store)
+        store.display.setIsPreparingInitialRunway(true)
+        let preparing = CompactFeedDisplay.forSurface(session: runtime.sessionChipStatement, loader: loader)
+        XCTAssertEqual(
+            preparing.content(readyPulse: false),
+            .figures(
+                counter: "· 0/\(loader.startupItemsTarget) articles",
+                articles: nil,
+                isComplete: false,
+                label: "0 of \(loader.startupItemsTarget) articles ready for the first screen, 1 of 4 sources verified"
             )
+        )
+        XCTAssertEqual(preparing.diagnosticValue, "· 0/\(loader.startupItemsTarget) articles")
+    }
 
-            // With the runway building its first page, the same lane states the runway's figures.
-            makeLegacyRunway(on: store)
-            store.display.setIsPreparingInitialRunway(true)
-            let preparing = CompactFeedDisplay.forSurface(session: runtime.sessionChipStatement, loader: loader)
-            XCTAssertEqual(
-                preparing.content(readyPulse: false),
-                .figures(
-                    counter: "· 0/\(loader.startupItemsTarget) articles",
-                    articles: nil,
-                    isComplete: false,
-                    label: "0 of \(loader.startupItemsTarget) articles ready for the first screen, 1 of 4 sources verified"
-                ),
-                name
-            )
-            XCTAssertEqual(preparing.diagnosticValue, "· 0/\(loader.startupItemsTarget) articles", name)
-        }
-
+    func testAnotherSelectionHasTheLegacyHeaderChip() async throws {
         // The acquiring mode, on the selection the session's plan was not built for: that surface's own
         // legacy page is the page, and the chip on it is the legacy one too.
         let directory = temporaryDirectory()
@@ -1730,9 +1541,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         Settings.activePreset = .everything
         defer { Settings.activePreset = previousPreset }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "chip-other-selection"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         let store = FeedStore.empty()
@@ -1779,12 +1588,10 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "exposure-v2full"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
-        XCTAssertEqual(runtime.decision.mode, .v2Full)
+        XCTAssertTrue(runtime.ownsAcquisition)
 
         let store = FeedStore.empty()
         let loader = FeedLoader(store: store)
@@ -1820,30 +1627,23 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     /// The write is unchanged in every mode whose runtime owns no acquisition — including the one with a
     /// `FeedScreenStore` in the path, where a store is not a session that owns a surface: the entry point
     /// is the legacy call there, with the same id the screen passed before it existed.
-    func testEveryModeThatOwnsNoAcquisitionKeepsTheLegacyReadStateWrite() {
-        for (name, request) in [
-            ("exposure-legacy", RequestedFeatures(shadow: false, v2UI: false, v2Network: false)),
-            ("exposure-v2presentation", RequestedFeatures(shadow: false, v2UI: true, v2Network: false)),
-        ] as [(String, RequestedFeatures?)] {
-            let defaults = makeDefaults(name: name)
-            if let request { RuntimeModeLaunch.request(request, in: defaults) }
-            let runtime = MainFeedRuntime.launch(defaults: defaults, arguments: [])
-            defer { runtime.stop() }
-            XCTAssertFalse(runtime.ownsAcquisition, name)
+    func testWithoutTheRuntimeTheLegacyStoreKeepsTheLegacyReadStateWrite() throws {
+        let runtime = try launchWithoutDatabase()
+        defer { runtime.stop() }
+        XCTAssertFalse(runtime.ownsAcquisition)
 
-            let store = FeedStore.empty()
-            let loader = FeedLoader(store: store)
-            runtime.attach(loader: loader)
-            XCTAssertEqual(runtime.presentation.pageSource, .legacyPage, name)
+        let store = FeedStore.empty()
+        let loader = FeedLoader(store: store)
+        runtime.attach(loader: loader)
+        XCTAssertEqual(runtime.presentation.pageSource, .legacyPage)
 
-            runtime.cardBecameVisible(itemID: "legacy-item")
+        runtime.cardBecameVisible(itemID: "legacy-item")
 
-            XCTAssertEqual(store.consumedItemIDs, ["legacy-item"], name)
-            XCTAssertTrue(
-                runtime.diagnostics.contains("visibility-samples=0"),
-                "\(name): no exposure observation is sent outside the session's surface"
-            )
-        }
+        XCTAssertEqual(store.consumedItemIDs, ["legacy-item"])
+        XCTAssertTrue(
+            runtime.diagnostics.contains("visibility-samples=0"),
+            "no exposure observation is sent outside the session's surface"
+        )
     }
 
     /// The session owns one selection. On any other selection the page is that selection's legacy page,
@@ -1860,9 +1660,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         Settings.activePreset = .everything
         defer { Settings.activePreset = previousPreset }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "exposure-other-selection"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         let store = FeedStore.empty()
@@ -1922,12 +1720,10 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "open-v2full"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
-        XCTAssertEqual(runtime.decision.mode, .v2Full)
+        XCTAssertTrue(runtime.ownsAcquisition)
 
         let store = FeedStore.empty()
         let loader = FeedLoader(store: store)
@@ -1972,9 +1768,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = MainFeedRuntime.launch(
-            applicationSupportDirectory: directory,
-            defaults: makeDefaults(name: "open-other-surface"),
-            arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
+            applicationSupportDirectory: directory
         )
         defer { runtime.stop() }
         let store = FeedStore.empty()
@@ -2009,31 +1803,24 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     /// A launch whose runtime owns no acquisition keeps the entry point's own legacy call, with the id
     /// the screen passed: there is no session to confirm a read against, so the legacy store stays the
     /// only owner of read state.
-    func testEveryModeThatOwnsNoAcquisitionKeepsTheLegacyOpenWrite() {
-        for (name, request) in [
-            ("open-legacy", RequestedFeatures(shadow: false, v2UI: false, v2Network: false)),
-            ("open-v2presentation", RequestedFeatures(shadow: false, v2UI: true, v2Network: false)),
-        ] as [(String, RequestedFeatures?)] {
-            let defaults = makeDefaults(name: name)
-            if let request { RuntimeModeLaunch.request(request, in: defaults) }
-            let runtime = MainFeedRuntime.launch(defaults: defaults, arguments: [])
-            defer { runtime.stop() }
-            XCTAssertFalse(runtime.ownsAcquisition, name)
+    func testWithoutTheRuntimeTheLegacyStoreKeepsTheLegacyOpenWrite() throws {
+        let runtime = try launchWithoutDatabase()
+        defer { runtime.stop() }
+        XCTAssertFalse(runtime.ownsAcquisition)
 
-            let store = FeedStore.empty()
-            let loader = FeedLoader(store: store)
-            runtime.attach(loader: loader)
-            XCTAssertEqual(runtime.presentation.pageSource, .legacyPage, name)
+        let store = FeedStore.empty()
+        let loader = FeedLoader(store: store)
+        runtime.attach(loader: loader)
+        XCTAssertEqual(runtime.presentation.pageSource, .legacyPage)
 
-            runtime.opened(itemID: "legacy-item")
+        runtime.opened(itemID: "legacy-item")
 
-            XCTAssertEqual(store.readItemIDs, ["legacy-item"], name)
-            XCTAssertEqual(store.clickedItemIDs, ["legacy-item"], name)
-            XCTAssertTrue(
-                runtime.diagnostics.contains("read-intents=0"),
-                "\(name): no open is routed to a session's read path"
-            )
-        }
+        XCTAssertEqual(store.readItemIDs, ["legacy-item"])
+        XCTAssertEqual(store.clickedItemIDs, ["legacy-item"])
+        XCTAssertTrue(
+            runtime.diagnostics.contains("read-intents=0"),
+            "no open is routed to a session's read path"
+        )
     }
 
     // MARK: - Offline: the presentation carries no URL and cannot fetch
@@ -2087,10 +1874,13 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func makeDefaults(name: String) -> UserDefaults {
-        let defaults = UserDefaults(suiteName: "com.feedmine.tests.\(name)")!
-        defaults.removePersistentDomain(forName: "com.feedmine.tests.\(name)")
-        return defaults
+    /// Occupies the runtime's directory with a file, so its database cannot be created.
+    private func launchWithoutDatabase() throws -> MainFeedRuntime {
+        let root = temporaryDirectory()
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("not-a-directory".utf8).write(to: root.appendingPathComponent("Feedmine"))
+        return MainFeedRuntime.launch(applicationSupportDirectory: root)
     }
 
     private func makePresentation(

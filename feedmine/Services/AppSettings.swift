@@ -44,8 +44,6 @@ enum Keys {
     static let toggleEnabledOverrides = "toggleEnabledOverrides"
     static let hasInitializedSourceDefaults = "hasInitializedSourceDefaults"
 
-    // What's New
-    static let lastWhatsNewSeenAt = "last_whats_new_seen_at"
 
     // Maintenance
     static let lastHeavyMaintenance = "lastHeavyMaintenance"

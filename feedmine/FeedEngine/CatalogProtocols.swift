@@ -71,40 +71,6 @@ protocol CatalogCompiler: Sendable {
 
 // MARK: - Timeline / Content
 
-protocol TimelineRepository: Sendable {
-    func loadTimeline(
-        query: ContentQuery,
-        cursor: TimelineCursor?,
-        limit: Int
-    ) async throws -> TimelinePage
-}
-
-protocol FeedFetcher: Sendable {
-    func fetchFeed(
-        sourceID: SourceID,
-        requestURL: URL
-    ) async throws -> Data
-}
-
-protocol FeedParsing: Sendable {
-    func parseFeed(
-        data: Data,
-        sourceID: SourceID
-    ) async throws -> [ParsedFeedItem]
-}
-
-protocol FeedIngestion: Sendable {
-    func ingest(
-        items: [ParsedFeedItem],
-        sourceID: SourceID
-    ) async throws -> FeedIngestionReport
-}
-
-protocol UserStateRepository: Sendable {
-    func loadLastContentQuery() async throws -> (query: ContentQuery, cursor: TimelineCursor?)?
-    func saveLastContentQuery(_ query: ContentQuery, cursor: TimelineCursor?) async throws
-}
-
 // MARK: - Supporting Types
 
 /// Search filters applied to catalog source search.
@@ -151,25 +117,6 @@ struct CatalogCompileReport: Equatable, Sendable {
     let deletedFileCount: Int
     let failedFileCount: Int
     let logicalDigest: String
-    let elapsed: TimeInterval
-}
-
-struct ParsedFeedItem: Equatable, Sendable {
-    let id: String
-    let title: String
-    let excerpt: String
-    let url: URL
-    let publishedAt: Date
-    let imageURL: URL?
-    let audioURL: URL?
-    let language: String?
-}
-
-struct FeedIngestionReport: Equatable, Sendable {
-    let insertedCount: Int
-    let updatedCount: Int
-    let duplicateCount: Int
-    let rejectedCount: Int
     let elapsed: TimeInterval
 }
 

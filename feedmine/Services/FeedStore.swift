@@ -78,7 +78,6 @@ final class FeedStore {
     let curatedFeedStore: CuratedFeedStore
     let sourceCollectionStore: SourceCollectionStore
     let searchEngine: SearchEngine
-    let whatsNewManager: WhatsNewManager
 
     // MARK: - Public state
     var visibleItems: [FeedItem] { display.visibleItems }
@@ -970,16 +969,9 @@ final class FeedStore {
     /// Items that the user has bookmarked — loaded at startup and kept in sync
     /// with every toggle so `setVisibleItems` can stamp `isBookmarked` correctly.
     private(set) var bookmarkedItemIDs: Set<String> = []
-    /// Items that have appeared in the main feed (surfaced). Tracked
-    /// continuously so What's New can exclude already-seen content.
-    private(set) var surfacedItemIDs: Set<String> = []
     private(set) var loadedIDsCount: Int = 0
     private var loadedIDs: Set<String> = []  // Bloom filter for dedup
-    private static let lastWhatsNewSeenAtKey = "last_whats_new_seen_at"
     private static let hasPreviouslyLoadedContentKey = "has_previously_loaded_feed_content"
-
-    /// Computed forwarding for What's New items from the manager.
-    var whatsNewItems: [FeedItem] { whatsNewManager.whatsNewItems }
 
     private var hasStarted = false             // guards one-time startup work
     /// The saved filters, or the first launch's language default, are in effect.
@@ -1223,7 +1215,6 @@ final class FeedStore {
             userDB: userRepo.db,
             catalogURL: CatalogRuntime.activeCatalogURL()
         )
-        self.whatsNewManager = WhatsNewManager(db: db)
         // Migrate legacy bookmark data from feedmine.sqlite → user.sqlite
         // if this is the first launch after the split.
         if !inMemory {
@@ -1446,8 +1437,7 @@ final class FeedStore {
     /// Epoch-seconds cutoff for the 30-day retention window. All feed_item date
     /// columns are stored as epoch-second integers, so every comparison uses
     /// integers too — mixing GRDB's default TEXT date encoding with integer
-    /// cutoffs produced always-true/always-false comparisons (dead expurgo,
-    /// broken What's New).
+    /// cutoffs produced always-true/always-false comparisons (dead expurgo).
     nonisolated private static var thirtyDayCutoffEpoch: Int {
         Int(Date().addingTimeInterval(-2592000).timeIntervalSince1970)
     }
@@ -2017,7 +2007,6 @@ final class FeedStore {
 
         // Prefetch BEFORE enqueuing — downloads start while reservoir
         // processes interleaving/filtering, so images are cached by render time.
-        self.collectWhatsNewCandidates(actualNew)
         self.throttledReservoirAppend(actualNew)
         await self.flushPendingReservoir()
         // A bootstrap that finishes after the user changed the composition must not force `.ready` over
@@ -2127,7 +2116,7 @@ final class FeedStore {
     }
 
     /// One-time startup: parse OPML, start the network monitor, hydrate from
-    /// SQLite, snapshot the What's New baseline, and kick off the first fetch.
+    /// SQLite, and kick off the first fetch.
     /// Idempotent — calling it again (e.g. the view reappearing) is a no-op;
     /// use `refreshNow()` to pull fresh content after startup.
     func start() async {
@@ -2321,24 +2310,6 @@ final class FeedStore {
         bookmarkedItemIDs = await bookmarkStore.allBookmarkedItemIDsAsync()
         startSmartFeedMaintenance(initialDelay: 30)
 
-        // The work that is *not* the page runs either way: the What's New surface's own baseline and seed,
-        // and the legacy database's maintenance. Neither is acquisition and neither is the Main Feed page, so
-        // the statement below has no business stopping them (contract P1.2 — disable the *page*, not the
-        // surfaces that still depend on the store).
-        //
-        // Snapshot baseline for "What's New" — persisted so items don't vanish
-        // just because the app restarted. Falls back to now on first launch.
-        if let persisted = UserDefaults.standard.object(forKey: Self.lastWhatsNewSeenAtKey) as? Date {
-            whatsNewManager.whatsNewBaselineDate = persisted
-        } else {
-            whatsNewManager.whatsNewBaselineDate = Date()
-        }
-
-        // Seed What's New from local data now. Fresh network candidates arrive
-        // through the starter/progressive pipeline, so a second 30-source
-        // booster would only compete with first paint for bandwidth.
-        refreshWhatsNew(shouldBoost: false)
-
         // Maintenance is deliberately outside the startup runway. On a fresh
         // database even VACUUM can contend with ingestion and delay first paint.
         Task { [weak self] in
@@ -2356,7 +2327,7 @@ final class FeedStore {
         // collection/last-clicked/smart-feed branches, the cold-start bootstrap with its whole-catalogue
         // deadlines, the slow-drip refresh, the coverage mining, and the watchdog that settles the page's
         // phase. Everything a surface still needs has already run — the catalogue, the taxonomy, the filters,
-        // the preset multipliers, the read state, the bookmarks, the What's New seed and the database
+        // the preset multipliers, the read state, the bookmarks and the database
         // maintenance.
         //
         // So this is the same statement as above, at the phase boundary the interleaving forced: the last
@@ -2456,7 +2427,6 @@ final class FeedStore {
         if presetSourceFilter != nil,
            case .collection(let cid, _) = activePreset {
             display.setLoadingState(visibleItems.isEmpty ? .initial : .idle)
-            refreshWhatsNew(shouldBoost: false)
             let capturedPreset = activePreset
             let capturedGen = presetGeneration
             progressiveFetchTask = Task { [weak self] in
@@ -2653,7 +2623,7 @@ final class FeedStore {
             self.startCoverageMining(generation: self.filterGeneration)
         }
 
-        // Slow-drip background refresh — keeps the database and What's New
+        // Slow-drip background refresh — keeps the database
         // fed with fresh content continuously while the app is in foreground.
         startBackgroundRefresh()
 
@@ -3253,7 +3223,6 @@ final class FeedStore {
                 let ctx = self.display.activePresentationContext
                 let publishedBefore = self.display.visibleItems.count
                 self.reservoir.moveToVisible(count: Reservoir.pageSize)
-                self.markSurfaced(self.reservoir.visibleItems)
                 let upcoming = self.reservoir.visibleItems
                 // Run filter off main actor — keeps UI responsive during scroll-driven appends.
                 let filtered = await self.applyFiltersAsync(upcoming)
@@ -3319,7 +3288,6 @@ final class FeedStore {
                 if self.reservoir.reservoirCount > 0 && oldCount < Reservoir.pageSize {
                     self.reservoir.moveToVisible(count: Reservoir.pageSize)
                 }
-                self.markSurfaced(self.reservoir.visibleItems)
                 let upcoming = self.reservoir.visibleItems
                 let filtered = await self.applyFiltersAsync(upcoming)
                 guard !Task.isCancelled, ctx.epoch == self.presentationEpoch else { return }
@@ -3828,10 +3796,7 @@ final class FeedStore {
                 _ = await self.restorePreparedPageIfAny(generation: generation, reason: "filter")
             }
         }
-        // Cull What's New items for the new filter — those render above
-        // the main feed and must respect the new filter immediately.
         refreshCachedTaxonomyFeedURLsIfNeeded()
-        cullWhatsNewForActiveFilter()
 
         Log.feed.info("[TaxonomyTrace] setFilter gen=\(generation) region=\(region ?? "nil") nodeIDs=\(self.activeNodeIDs)")
 
@@ -3853,90 +3818,6 @@ final class FeedStore {
             scheduleFilterReload(generation: generation, delay: .milliseconds(300))
         }
         restartActiveSearchIfNeeded()
-    }
-
-    private func immediatelyCullVisibleItemsForActiveFilter() {
-        // Refresh taxonomy URL cache so the cull respects the just-updated
-        // nodeIDs — setFilter changes activeNodeIDs but the cache is only
-        // rebuilt lazily by applyFilters / scheduleFilterReload.
-        refreshCachedTaxonomyFeedURLsIfNeeded()
-
-        let region = activeRegion
-        let languages = activeLanguages
-        let contentType = filterContentType
-        let mood = activeMood
-        let taxonomyURLs = cachedTaxonomyFeedURLs
-        let contentFilters = activeContentFiltersForFilterPass().filters
-        let deviceLanguage = Self.normalizedLanguageCode(
-            Locale.current.language.languageCode?.identifier
-        )
-
-        // Invalidate mood cache when mood changes so the cull predicate
-        // re-evaluates mood matches rather than serving stale cache entries.
-        invalidateMoodMatchCacheIfNeeded(mood)
-
-        let filterPredicate: (FeedItem) -> Bool = { [self] item in
-            (region == nil || item.region == region || item.region.hasPrefix(region! + "/"))
-            && Self.languageFilterMatchesNormalized(
-                itemLanguage: item.language,
-                selectedLanguages: languages,
-                deviceLanguage: deviceLanguage
-            )
-            && contentType(item)
-            && (mood == .all || mood.matches(item.title))
-            && (taxonomyURLs.isEmpty || taxonomyURLs.contains(OPMLParser.normalizeURL(item.sourceURL)))
-            && (contentFilters.isEmpty || !contentFilterExcludes(item, filters: contentFilters))
-        }
-        if !visibleItems.isEmpty {
-            setVisibleItems(visibleItems.filter(filterPredicate))
-        }
-        // The What's New carousel renders above the main feed. Its items were
-        // collected under the previous filter and must be culled immediately
-        // so an English card doesn't flash at the top after switching to Swedish.
-        if !whatsNewManager.whatsNewItems.isEmpty {
-            whatsNewManager.replaceItems(
-                whatsNewManager.whatsNewItems.filter(filterPredicate)
-            )
-        }
-    }
-
-    /// Culls only the What's New carousel items for the active filter,
-    /// without touching main feed visible items. Used during filter changes
-    /// where the main feed is cleared entirely (via feedDisplayPhase) but
-    /// the What's New surface still needs immediate filter alignment.
-    private func cullWhatsNewForActiveFilter() {
-        refreshCachedTaxonomyFeedURLsIfNeeded()
-
-        let region = activeRegion
-        let languages = activeLanguages
-        let contentType = filterContentType
-        let mood = activeMood
-        let taxonomyURLs = cachedTaxonomyFeedURLs
-        let contentFilters = activeContentFiltersForFilterPass().filters
-        let deviceLanguage = Self.normalizedLanguageCode(
-            Locale.current.language.languageCode?.identifier
-        )
-
-        invalidateMoodMatchCacheIfNeeded(mood)
-
-        let filterPredicate: (FeedItem) -> Bool = { [self] item in
-            (region == nil || item.region == region || item.region.hasPrefix(region! + "/"))
-            && Self.languageFilterMatchesNormalized(
-                itemLanguage: item.language,
-                selectedLanguages: languages,
-                deviceLanguage: deviceLanguage
-            )
-            && contentType(item)
-            && (mood == .all || mood.matches(item.title))
-            && (taxonomyURLs.isEmpty || taxonomyURLs.contains(OPMLParser.normalizeURL(item.sourceURL)))
-            && (contentFilters.isEmpty || !contentFilterExcludes(item, filters: contentFilters))
-        }
-
-        if !whatsNewManager.whatsNewItems.isEmpty {
-            whatsNewManager.replaceItems(
-                whatsNewManager.whatsNewItems.filter(filterPredicate)
-            )
-        }
     }
 
     func beginFilterEditing() {
@@ -3983,7 +3864,6 @@ final class FeedStore {
             self.refreshCachedTaxonomyFeedURLsIfNeeded()
             let priorityURLs = self.cachedTaxonomyFeedURLs
             display.setLoadingState(.refreshing)
-            self.refreshWhatsNew(shouldBoost: false)
 
             // When a collection preset is active, the generic reloadFromSQLite
             // path (global candidate windows, 30-day cutoff, is_read exclusion)
@@ -4406,7 +4286,6 @@ final class FeedStore {
                   generation == searchGeneration else { return false }
             if !actualNew.isEmpty {
                 searchDiscoveredItemCount += actualNew.count
-                collectWhatsNewCandidates(actualNew)
                 await matchPersistentSearches(actualNew)
                 await capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL))))
             }
@@ -4574,12 +4453,6 @@ final class FeedStore {
     }
 
     // MARK: - Read & Seen
-
-    /// Mark items as surfaced (appeared on screen in feed or What's New carousel).
-    /// Tracked continuously so we know what the user has already seen.
-    func markSurfaced(_ items: [FeedItem]) {
-        for item in items { surfacedItemIDs.insert(item.id) }
-    }
 
     func markAsSeen(_ itemID: String) {
         guard consumedItemIDs.insert(itemID).inserted else { return }
@@ -4763,11 +4636,6 @@ final class FeedStore {
 
     // MARK: - Source health
 
-    /// Last fetch date for a source URL.
-    func lastFetchDate(for sourceURL: String) -> Date? {
-        scheduler.lastFetchedAt[sourceURL]
-    }
-
     func toggleSource(_ sourceURL: String) {
         let wasEnabled = registry.isSourceEnabled(sourceURL)
         registry.toggleSource(sourceURL)
@@ -4785,7 +4653,6 @@ final class FeedStore {
                     let result = await fetcher.fetchAll([source], maxConcurrent: 1)
                     let actualNew = await persistFetchedItems(result.items)
                     guard !Task.isCancelled, !actualNew.isEmpty else { return }
-                    collectWhatsNewCandidates(actualNew)
                     // Prepend to visible feed
                     var combined = actualNew
                     combined.append(contentsOf: reservoir.visibleItems)
@@ -4869,7 +4736,6 @@ final class FeedStore {
             }
         }
         let capturedGeneration = presetGeneration
-        resetWhatsNewBaseline()
 
         // Cancel every task that can publish or clear content under the old
         // preset. Cancellation alone is not sufficient (a task may have already
@@ -5157,7 +5023,6 @@ final class FeedStore {
 
     func setTopicRegionsEnabled(_ enabled: Bool) {
         registry.setTopicRegionsEnabled(enabled)
-        resetWhatsNewBaseline()
         scheduleSourceEnablementRefresh()
     }
 
@@ -5189,7 +5054,6 @@ final class FeedStore {
             if presetSourceFilter != nil,
                case .collection(let cid, _) = activePreset {
                 display.setLoadingState(.refreshing)
-                refreshWhatsNew(shouldBoost: false)
                 // Hydrate from cache for immediate display. Network refresh is
                 // optional — only for persistent stores to keep the feed current.
                 do {
@@ -5210,7 +5074,6 @@ final class FeedStore {
                 return
             }
             display.setLoadingState(.refreshing)
-            self.refreshWhatsNew(shouldBoost: false)
             self.applyUpdate(.flush())
         }
     }
@@ -5218,102 +5081,6 @@ final class FeedStore {
     /// Consecutive failures for a source URL.
     func consecutiveFailures(for sourceURL: String) -> Int {
         scheduler.consecutiveFailures[sourceURL] ?? 0
-    }
-
-    // MARK: - What's New
-
-    /// Items fetched since the baseline snapshot, respecting all active filters.
-    /// Only items with images, unread, capped at 10, shuffled for variety.
-    /// Called every time new items are persisted into the database.
-    /// Feeds the What's New candidate pool — items accumulate in the
-    /// background until the threshold is reached, then the carousel appears.
-    func collectWhatsNewCandidates(_ newItems: [FeedItem]) {
-        let visibleIDs = Set(reservoir.visibleItems.map(\.id))
-        let readIDs = readItemIDs
-        whatsNewManager.collectWhatsNewCandidates(
-            newItems,
-            visibleIDs: visibleIDs,
-            readIDs: readIDs,
-            matchesActiveFilters: { [self] in !applyFilters([$0]).isEmpty },
-            markSurfaced: { [self] in markSurfaced($0) }
-        )
-    }
-
-    /// Promote candidates to the visible carousel when the pool is full.
-    private func promoteWhatsNewIfReady() {
-        whatsNewManager.promoteWhatsNewIfReady(markSurfaced: { [self] in markSurfaced($0) })
-    }
-
-    /// Advance the carousel: return shown (unclicked) items to the pool so
-    /// they remain available for future selections, then promote next batch.
-    func advanceWhatsNew() {
-        whatsNewManager.advanceWhatsNew(markSurfaced: { [self] in markSurfaced($0) })
-    }
-
-    /// Kick off an aggressive fetch to fill the What's New pool quickly at
-    /// cold start. Runs alongside the DB seed — if the database has nothing,
-    /// this fetches fresh content from the network immediately.
-    func fetchWhatsNewBooster() {
-        // Refused while the runtime owns acquisition, like `startBackgroundRefresh`.
-        guard !LegacyAcquisitionGate.isClosed else { return }
-        // P2: the booster joins the progressive/bootstrap refill instead of re-requesting enabled endpoints
-        // they already hold, and answers from a refill inside the same 15-minute window the showcase uses.
-        let enabled = registry.enabledSources
-        let grant = claimSourceDemand(
-            enabled.map(\.url),
-            purpose: .whatsNewBooster,
-            freshnessWindowMs: FeedSurfaceCatalog.plan(for: .whatsNew).refillFreshnessWindowMs
-        )
-        let grantedURLs = Set(grant.led)
-        let grantedSources = enabled.filter {
-            grantedURLs.contains(OPMLParser.normalizeURL($0.url))
-        }
-        whatsNewManager.fetchWhatsNewBooster(
-            grantedSources: grantedSources,
-            fetcher: fetcher,
-            finishDemand: { [self] _, batch in
-                finishSourceDemand(grant, outcomes: batch.sourceOutcomes)
-            },
-            persistFetchedItems: { [self] in await persistFetchedItems($0) },
-            throttledReservoirAppend: { [self] in throttledReservoirAppend($0) },
-            collectCandidates: { [self] in collectWhatsNewCandidates($0) },
-            recordFetch: { [self] in scheduler.recordFetch(sourceURL: $0, outcome: $1) }
-        )
-    }
-
-    /// Refresh What's New from the local DB. The network booster is reserved
-    /// for startup so filter edits never cancel a write already in progress.
-    func refreshWhatsNew(shouldBoost: Bool = false) {
-        whatsNewManager.refreshWhatsNew(
-            seedFromDB: { [self] in await seedWhatsNewFromDB() },
-            booster: { [self] in
-                if shouldBoost { fetchWhatsNewBooster() }
-            }
-        )
-    }
-
-    /// Seed the pool from existing SQLite content — runs once at startup
-    /// so the carousel isn't empty while waiting for the first fetch batch.
-    private func seedWhatsNewFromDB() async {
-        await whatsNewManager.seedWhatsNewFromDB(
-            surfacedIDs: surfacedItemIDs,
-            readIDs: readItemIDs,
-            matchesActiveFilters: { [self] in !applyFilters([$0]).isEmpty },
-            markSurfaced: { [self] in markSurfaced($0) }
-        )
-    }
-
-    /// Advance the baseline to now and persist it — so items already shown
-    /// in the carousel aren't treated as "new" again next session.
-    func advanceWhatsNewBaseline() {
-        whatsNewManager.advanceWhatsNewBaseline()
-    }
-
-    /// Reset the What's New baseline to now so newly enabled content appears.
-    /// Items fetched after this point (e.g. seedRegion) will be "new";
-    /// weeks-old DB content won't be.
-    func resetWhatsNewBaseline() {
-        whatsNewManager.resetWhatsNewBaseline()
     }
 
     // MARK: - Private: fetch
@@ -5798,8 +5565,6 @@ final class FeedStore {
         // Yield again after heavy DB work before processing results
         await Task.yield()
 
-        // Feed the What's New reactive pipeline
-        collectWhatsNewCandidates(actualNew)
 
         // Diagnostic (opt-in via debug bar): surface non-English items so a
         // mis-languaged feed can be identified. See loop-focus-areas #5.
@@ -5964,7 +5729,6 @@ final class FeedStore {
             applyUpdate(.refresh(generation: generation))
         }
 
-        collectWhatsNewCandidates(actualNew)
         Log.feed.info("[TaxonomyTrace] urgentFetch gen=\(generation) DONE visibleItems=\(self.visibleItems.count)")
     }
 
@@ -6187,7 +5951,6 @@ final class FeedStore {
             let visibleNew = await presentationItems(from: actualNew)
             if !visibleNew.isEmpty {
                 throttledReservoirAppend(visibleNew)
-                collectWhatsNewCandidates(visibleNew)
             }
         }
         if !actualNew.isEmpty {
@@ -6349,7 +6112,6 @@ final class FeedStore {
             if reservoir.reservoirCount < Reservoir.progressiveFillTarget {
                 await flushPendingReservoir()
             }
-            collectWhatsNewCandidates(actualNew)
             // Cap items per source so no single feed dominates (>50 items)
             if !actualNew.isEmpty {
                 let sourceURLs = Array(Set(actualNew.map(\.sourceURL)))
@@ -6698,7 +6460,7 @@ final class FeedStore {
     }
 
     /// Persists what one demand fetched and runs the same downstream steps the drip runs, so a
-    /// background commit reaches the reservoir, What's New and the image prefetcher exactly as a
+    /// background commit reaches the reservoir exactly as a
     /// foreground one does. Returns how many items were new to the database.
     private func commitBackgroundItems(_ items: [FeedItem]) async -> Int {
         guard !items.isEmpty else { return 0 }
@@ -6706,13 +6468,12 @@ final class FeedStore {
         let visibleNew = await presentationItems(from: actualNew)
         guard !visibleNew.isEmpty else { return actualNew.count }
         throttledReservoirAppend(visibleNew)
-        collectWhatsNewCandidates(visibleNew)
         await capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL))))
         return actualNew.count
     }
 
     /// Slow-drip background refresh — fetches a small batch of sources every
-    /// few minutes to keep the database and What's New fed with fresh content.
+    /// few minutes to keep the database fed with fresh content.
     /// Complements progressiveFetch (bulk initial fill) with continuous renewal.
     func startBackgroundRefresh() {
         // While the runtime owns acquisition every fetch here is refused, and each refusal was recorded as a
@@ -6794,7 +6555,6 @@ final class FeedStore {
                 let visibleNew = await self.presentationItems(from: actualNew)
                 if !visibleNew.isEmpty {
                     self.throttledReservoirAppend(visibleNew)
-                    self.collectWhatsNewCandidates(visibleNew)
                     // Cap per source to prevent domination
                     await self.capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL))))
                 }
@@ -7073,9 +6833,6 @@ final class FeedStore {
             return
         }
         reservoir.commitSeed(interleaved, presetMultipliers: presetMultipliers)
-        // markSurfaced runs on reservoir.visibleItems AFTER commit, so only
-        // items that actually appear on screen are recorded as surfaced.
-        markSurfaced(reservoir.visibleItems)
         // Install the full editorial sequence into the coordinator in ONE
         // awaited operation. Previously setVisibleItems spawned an async Task
         // that set activeContext, and a subsequent appendEditorialSequence
@@ -7287,7 +7044,6 @@ final class FeedStore {
             regionToggleTask?.cancel()
             guard !LegacyAcquisitionGate.isClosed else { return }
             scheduler.prioritize(sourceURLs: sourceURLs)
-            resetWhatsNewBaseline()
             regionToggleTask = Task { [weak self] in
                 guard let self else { return }
                 let seedItems = await self.seedRegion(region)
@@ -7344,7 +7100,6 @@ final class FeedStore {
         } else {
             // Enabling all countries — flush and reload from SQLite so
             // country content appears immediately.
-            resetWhatsNewBaseline()
             scheduleSourceEnablementRefresh()
         }
         reservoirCount = reservoir.reservoirCount
@@ -8635,9 +8390,7 @@ final class FeedStore {
             )
             display.setFeedDisplayPhase(.preparing(contextID: presentationEpoch, reason: .manualRefresh))
 
-            resetWhatsNewBaseline()
             lastRefreshDate = nil
-            refreshWhatsNew(shouldBoost: false)
             applyUpdate(.flush(forceFetch: true, skipRead: true))
         }
     }
@@ -8714,7 +8467,7 @@ final class FeedStore {
         }
         // v2: earlier builds stored feed_item dates using GRDB's default TEXT
         // encoding ("yyyy-MM-dd HH:mm:ss.SSS") even though the columns are
-        // INTEGER. That made integer-epoch comparisons (expurgo, What's New)
+        // INTEGER. That made integer-epoch comparisons (expurgo)
         // always-true/always-false. Convert any lingering TEXT timestamps to
         // epoch seconds in place — we can't drop the cache because bookmark_item
         // cascades from feed_item and dropping rows would delete users' saves.
@@ -9247,7 +9000,6 @@ struct FeedItemRecord: Codable, PersistableRecord, FetchableRecord {
     static var databaseTableName: String { "feed_item" }
 
     // GRDB Associations
-    static let bookmarkItems = hasMany(BookmarkItemRecord.self, using: ForeignKey(["item_id"], to: ["id"]))
 
     enum CodingKeys: String, CodingKey {
         case id

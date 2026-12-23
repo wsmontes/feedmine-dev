@@ -9,10 +9,8 @@ import FeedDomain
 /// (ADR-004 D9).
 ///
 /// Three rehearsals live here — disk full, controlled corruption and an incompatible edition — plus the
-/// compatible upgrade of a database at the shipped schema set. The other two need what this module does
-/// not own: the kill switch flips a `RuntimeMode`, so its rehearsal lives where that type lives
-/// (`FeedRuntimeTests/KillSwitchRehearsalTests`), and rollback needs a container fixture
-/// (`RollbackRehearsalTests`).
+/// compatible upgrade of a database at the shipped schema set. Rollback needs a container
+/// fixture and lives in `RollbackRehearsalTests`.
 final class RecoveryRehearsalTests: RuntimeV2TestCase {
     // MARK: - Disk full
 

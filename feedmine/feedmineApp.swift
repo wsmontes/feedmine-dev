@@ -240,8 +240,6 @@ struct FeedmineApp: App {
     @State private var circadianEngine = CircadianEngine.shared
     @State private var audioPlayer = AudioPlayerManager.shared
     @State private var contentFilters = ContentFilterStore.shared
-    /// The launch's Runtime V2 decision and composition, resolved once, here (plan §13). Nothing else
-    /// in the app may re-resolve the mode: a request written later applies on the next launch.
     @State private var runtime: MainFeedRuntime
 
     init() {
@@ -249,11 +247,7 @@ struct FeedmineApp: App {
         TestConfiguration.active = testConfiguration.isUITesting || testConfiguration.isPerformanceTesting
             ? testConfiguration
             : nil
-        _runtime = State(initialValue: MainFeedRuntime.launch(
-            allowDeveloperOverrides: testConfiguration.isUITesting
-                || testConfiguration.isPerformanceTesting
-                || ProcessInfo.isTestMode
-        ))
+        _runtime = State(initialValue: MainFeedRuntime.launch())
         if testConfiguration.resetFilters {
             resetFiltersForUITestLaunch()
         }

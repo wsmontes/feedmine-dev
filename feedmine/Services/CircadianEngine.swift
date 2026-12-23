@@ -47,17 +47,6 @@ enum CircadianPeriod: String, CaseIterable {
         }
     }
 
-    /// Subtle letter-spacing drift (in points)
-    var letterSpacing: CGFloat {
-        switch self {
-        case .dawn:      0.3
-        case .morning:   0
-        case .afternoon: -0.1
-        case .evening:   0.1
-        case .night:     0.5
-        }
-    }
-
     /// Body line-height multiplier
     var lineHeight: CGFloat {
         switch self {
@@ -272,17 +261,10 @@ final class CircadianEngine {
         return period.fontWeight
     }
 
-    /// Active letter spacing (0 = default)
-    var activeLetterSpacing: CGFloat {
-        guard isCircadianTypographyOn else { return 0 }
-        return period.letterSpacing
-    }
-
     // Convenience pass-throughs for current period
     var cardPadding: CGFloat { period.cardPadding }
     var cardGap: CGFloat { period.cardGap }
     var cardRadius: CGFloat { period.cardRadius }
-    var bodyLineHeight: CGFloat { period.lineHeight }
 
     private var transitionTask: Task<Void, Never>?
 

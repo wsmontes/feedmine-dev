@@ -26,10 +26,6 @@ struct FeedSurfaceContext {
     /// The string the screen passes to `FeedScreenStore.expect(contextKey:)` and the one a snapshot
     /// carries. One identity, serialized once.
     var contextKeyText: String { contextKey.canonicalSerialization }
-
-    /// Whether a card seen in `factScope` is removed from this surface. Answered through the
-    /// surface's own resolved plan, so a surface cannot invent an exposure rule.
-    var historyRules: HistoryScopeRules { HistoryScopeRules(policy: plan.historyPolicy) }
 }
 
 /// The editorial inputs a surface states its plan with. They are the legacy selectors the app already
@@ -150,21 +146,6 @@ final class SurfaceContextAdapters {
                 : TaxonomyStore.shared.feedURLs(inSubtreesOf: loader.selectedNodeIDs).sorted(),
             subjectSelection: subjectSelection
         )
-    }
-
-    /// A secondary surface's inputs: the reader's filters, its own scope key and family.
-    ///
-    /// The source and collection sheets show a narrower set, but they show it under the same reader
-    /// choices, so a card cannot be filtered out of the sheet and left in the feed.
-    func secondaryInputs(
-        loader: FeedLoader,
-        scopeKey: String,
-        planIdentity: String
-    ) -> FeedSurfaceContextInputs {
-        var inputs = mainFeedInputs(loader: loader)
-        inputs.scopeKey = scopeKey
-        inputs.planIdentity = planIdentity
-        return inputs
     }
 
     /// One row of the matrix, for a caller that needs the owner, the entry point or the refill window

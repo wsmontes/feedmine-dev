@@ -1816,40 +1816,6 @@ final class FeedStoreTests: XCTestCase {
                       "the measured cold-start shape: 70 publishable items from the three sources the fetch stops at")
     }
 
-    func testWhatsNewUsesTheSameLanguageFilterAsMainFeed() throws {
-        let store = try FeedStore(inMemory: true)
-        let englishURLs = (0..<10).map { "https://english\($0).example/feed" }
-        let italianURLs = (0..<10).map { "https://italian\($0).example/feed" }
-        store.registry.sources = englishURLs.map {
-            FeedSource(title: "English", url: $0, category: "News", language: "en")
-        } + italianURLs.map {
-            FeedSource(title: "Italian", url: $0, category: "News", language: "it")
-        }
-        store.activeLanguages = ["en"]
-
-        let english = (0..<10).map { index in
-            FeedItem(
-                id: "en-new-\(index)", sourceTitle: "English", sourceURL: englishURLs[index],
-                category: "News", title: "English item \(index)", excerpt: "English",
-                url: "https://english.example/\(index)", imageURL: nil,
-                publishedAt: Date(), region: "global", language: "en"
-            )
-        }
-        let italian = (0..<10).map { index in
-            FeedItem(
-                id: "it-new-\(index)", sourceTitle: "Italian", sourceURL: italianURLs[index],
-                category: "News", title: "Contenuto italiano \(index)", excerpt: "Italiano",
-                url: "https://italian.example/\(index)", imageURL: nil,
-                publishedAt: Date(), region: "global", language: "it"
-            )
-        }
-
-        store.collectWhatsNewCandidates(italian + english)
-
-        XCTAssertEqual(store.whatsNewItems.count, 10)
-        XCTAssertTrue(store.whatsNewItems.allSatisfy { $0.language == "en" })
-    }
-
     // MARK: - HTTP Legacy Alias Compatibility
 
     func testInMemoryFilterMatchesHTTPSourceForHTTPItem() async throws {
@@ -4179,37 +4145,6 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(registry.activeCount(for: "region:countries/brazil"), 2,
                        "one base source plus one sub-region source is two active sources in the country")
         XCTAssertEqual(registry.activeCount(for: "region:countries/brazil/sao-paulo"), 1)
-    }
-
-    /// S21: advancing must promote the unseen batch, not hand back the batch
-    /// that is already on screen.
-    func testAdvanceWhatsNewPromotesUnseenBatchWhenPoolHasMore() throws {
-        let store = try FeedStore(inMemory: true)
-        let urls = (0..<20).map { "https://whatsnew\($0).example/feed" }
-        store.registry.sources = urls.map {
-            FeedSource(title: "What's New", url: $0, category: "News", language: "en")
-        }
-        store.activeLanguages = ["en"]
-        let now = Date()
-        let items = (0..<20).map { index in
-            FeedItem(
-                id: "wn-\(index)", sourceTitle: "What's New", sourceURL: urls[index],
-                category: "News", title: "What's New \(index)", excerpt: "x",
-                url: "https://whatsnew.example/\(index)", imageURL: nil,
-                publishedAt: now.addingTimeInterval(TimeInterval(-index)),
-                region: "global", language: "en"
-            )
-        }
-        store.collectWhatsNewCandidates(items)
-        let shown = Set(store.whatsNewItems.map(\.id))
-        XCTAssertEqual(shown.count, 10, "precondition: the carousel fills from the pool")
-
-        store.advanceWhatsNew()
-
-        let next = Set(store.whatsNewItems.map(\.id))
-        XCTAssertEqual(next.count, 10)
-        XCTAssertTrue(next.isDisjoint(with: shown),
-                      "advancing must not re-present the batch already on screen")
     }
 
     /// S22: the operation payload decoder must round-trip listID for both wanted

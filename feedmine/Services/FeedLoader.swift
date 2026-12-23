@@ -259,12 +259,6 @@ final class FeedLoader {
         if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { count += 1 }
         return count
     }
-    var availableTaxonomyRoot: TaxonomyNode? { TaxonomyStore.shared.root }
-
-    /// Backward-compat: returns name of first selected node, or nil.
-    var selectedCategory: String? {
-        selectedNodeIDs.first.flatMap { TaxonomyStore.shared.flatIndex[$0]?.name }
-    }
 
     // MARK: - Mood Filter
 
@@ -368,13 +362,6 @@ final class FeedLoader {
     private(set) var filteredItemsRebuildCount = 0
     private(set) var dateSectionsRebuildCount = 0
     #endif
-
-    /// Filtered card presentations matching the active search/filter state.
-    /// Mirrors filteredItems but uses pre-resolved FeedCardPresentation values.
-    var filteredCards: [FeedCardPresentation] {
-        let filteredIDs = Set(filteredItems.map(\.id))
-        return cards.filter { filteredIDs.contains($0.id) }
-    }
 
     /// Items matching the active search/filter state.
     ///
@@ -644,21 +631,6 @@ final class FeedLoader {
     }
     var loadedIDsCount: Int { store.loadedIDsCount }
 
-    // MARK: - What's New
-
-    var whatsNewLabel: String { "What's New" }
-    var whatsNewVisible = false
-
-    /// Refresh What's New once after startup and request a fresh booster batch.
-    func loadWhatsNew() async {
-        store.refreshWhatsNew(shouldBoost: true)
-    }
-
-    /// Mark a What's New item as read and remove it from the carousel immediately.
-    func markWhatsNewAsRead(_ id: String) {
-        store.markAsRead(id)
-    }
-
     // MARK: - Source health (stub)
     // MARK: - Init
 
@@ -715,7 +687,6 @@ final class FeedLoader {
         } catch {
             Log.import_.error("Failed to recover imported source collections: \(error)")
         }
-        await loadWhatsNew()
         await refreshBookmarkLists()
         await refreshBookmarkState()
         await refreshActiveSearchState()
@@ -821,7 +792,6 @@ final class FeedLoader {
             defer { self?.staleRefreshTask = nil }
             guard let self else { return }
             await self.store.refreshIfStale()
-            await self.loadWhatsNew()
         }
         staleRefreshTask = run
         staleRefreshRunCount += 1
@@ -829,7 +799,6 @@ final class FeedLoader {
     }
     func refresh() async {
         await store.refreshNow()
-        await loadWhatsNew()
     }
 
     func toggleNode(_ nodeID: String) {
@@ -839,24 +808,6 @@ final class FeedLoader {
                         nodeIDs: TaxonomyStore.shared.selectedNodeIDs,
                         type: store.activeContentType, mood: store.activeMood,
                         languages: languages)
-    }
-
-    /// Seeds the first reading lens from onboarding in one atomic update.
-    /// Keeping the selection local until the final button avoids launching a
-    /// filter reload (and an urgent network batch) for every tapped interest.
-    func applyOnboardingTopics(_ nodeIDs: Set<String>) {
-        let validNodeIDs = nodeIDs.filter { TaxonomyStore.shared.node(id: $0) != nil }
-        guard !validNodeIDs.isEmpty else { return }
-
-        TaxonomyStore.shared.selectedNodeIDs = Set(validNodeIDs)
-        let languages = resolvedLanguagesForFilter(store.activeLanguages)
-        store.setFilter(
-            region: store.activeRegion,
-            nodeIDs: Set(validNodeIDs),
-            type: store.activeContentType,
-            mood: store.activeMood,
-            languages: languages
-        )
     }
 
     func toggleLanguage(_ code: String) {
@@ -874,32 +825,12 @@ final class FeedLoader {
                         languages: langs)
     }
 
-    func clearTaxonomySelection() {
-        TaxonomyStore.shared.clearSelection()
-        let languages = resolvedLanguagesForFilter(store.activeLanguages)
-        store.setFilter(region: store.activeRegion,
-                        nodeIDs: [],
-                        type: store.activeContentType, mood: store.activeMood,
-                        languages: languages)
-    }
-
     func clearRegionFilter() {
         let languages = resolvedLanguagesForFilter(store.activeLanguages)
         store.setFilter(region: nil,
                         nodeIDs: store.activeNodeIDs,
                         type: store.activeContentType, mood: store.activeMood,
                         languages: languages)
-    }
-
-    /// Backward-compat shim for single-category selection.
-    func selectCategory(_ category: String?) {
-        if let cat = category {
-            if let node = TaxonomyStore.shared.flatIndex.values.first(where: { $0.name == cat }) {
-                toggleNode(node.id)
-            }
-        } else {
-            clearTaxonomySelection()
-        }
     }
 
     func selectMood(_ mood: MoodFilter) {
@@ -1007,13 +938,6 @@ final class FeedLoader {
         submittedSearchTerms = []
         searchQuery = ""
         store.clearSearch()
-    }
-
-    /// Compatibility entry point for older UI paths that assign a one-line
-    /// query. New search UI should use `submitSearchTerms(_:)`.
-    func searchQueryChanged() {
-        submittedSearchTerms = SearchExpression(legacyQuery: searchQuery).terms
-        refreshSubmittedSearch()
     }
 
     func cancelSearchScan() {
@@ -1254,28 +1178,6 @@ final class FeedLoader {
         try await store.deleteCuratedFeed(id: id)
     }
 
-    func applyCuratedLanguages(_ languages: Set<String>) {
-        store.hasUserClearedLanguageFilter = false
-        store.setFilter(
-            region: store.activeRegion,
-            nodeIDs: store.activeNodeIDs,
-            type: store.activeContentType,
-            mood: store.activeMood,
-            languages: languages
-        )
-    }
-
-    func curatedOnboardingCandidates(
-        languages: Set<String>
-    ) async -> [CuratedCandidate] {
-        let items = await store.curatedOnboardingItems(languages: languages)
-        return CuratedPreferenceEngine.makeCandidates(
-            items: items,
-            sources: store.registry.sources,
-            languages: languages
-        )
-    }
-
     func loadSmartFeeds() async throws -> [SmartFeed] {
         try await store.allSmartFeeds()
     }
@@ -1338,18 +1240,12 @@ final class FeedLoader {
 
     // MARK: - Legacy Global Feeds (kept for backward compat)
 
-    func toggleGlobalFeeds() {
-        setGlobalFeedsEnabled(!isGlobalFeedsEnabled)
-    }
-    func setGlobalFeedsEnabled(_ enabled: Bool) {
-        store.setTopicRegionsEnabled(enabled)
-    }
     func toggleSource(_ sourceURL: String) { store.toggleSource(sourceURL) }
     /// True if the region is not explicitly disabled. Partial (disabled but
     /// some sources overridden) still counts as disabled from the user's POV.
     func isRegionEnabled(_ region: String) -> Bool { store.registry.status(of: SourceRegistry.regionKey(region)) == .on }
     func isSourceEnabled(_ url: String) -> Bool { store.registry.isSourceEnabled(url) }
-    func nodeStatus(for key: String) -> NodeStatus { store.registry.status(of: key) }
+
     func activeCount(for key: String) -> Int { store.registry.activeCount(for: key) }
     func toggleCategory(_ category: String) { store.toggleCategory(category) }
     func setCategoryEnabled(_ category: String, enabled: Bool) {
@@ -1368,23 +1264,6 @@ final class FeedLoader {
             return topicRegions.contains { store.registry.status(of: SourceRegistry.regionKey($0)) == .on }
         }
         return store.registry.status(of: SourceRegistry.regionKey("global")) == .on
-    }
-
-    /// Three-way status for the Global Feeds toggle: ON (all topic groups
-    /// enabled), OFF (none enabled), or PARTIAL (some enabled).
-    var globalFeedsStatus: NodeStatus {
-        let topicRegions = store.registry.allTopicRegions
-        let keys = topicRegions.isEmpty
-            ? [SourceRegistry.regionKey("global")]
-            : topicRegions.map { SourceRegistry.regionKey($0) }
-        let statuses = keys.map { store.registry.status(of: $0) }
-        let onCount = statuses.filter { $0 == .on }.count
-        if onCount == keys.count { return .on }
-        if onCount == 0 { return .off }
-        return .partial(activeCount: store.registry.sources
-            .filter { $0.region.hasPrefix("topic/") || $0.region == "global" }
-            .filter { store.registry.isSourceEnabled($0.url) }
-            .count)
     }
 
     func markAsSeen(_ itemID: String) { store.markAsSeen(itemID) }
@@ -1451,10 +1330,6 @@ final class FeedLoader {
         try await store.deleteBookmarkList(id)
     }
 
-    func loadActiveSearches() async throws -> [ActiveSearch] {
-        try await store.activeSearches()
-    }
-
     func toggleSearchActive(listID: Int64) async throws {
         try await store.toggleSearchActive(listID: listID)
         await refreshActiveSearchState()
@@ -1463,7 +1338,7 @@ final class FeedLoader {
     /// Whether any persistent search is currently active.
     private(set) var hasActiveSearches = false
 
-    /// Items from active saved searches — displayed separately from What's New
+    /// Items from active saved searches
     /// so the two features don't compete for the same state.
     private(set) var activeSearchItems: [FeedItem] = []
 
@@ -1497,7 +1372,6 @@ final class FeedLoader {
         // `shakeToRefresh` owns a guarded async flush/fetch pipeline. Keep the
         // system refresh indicator visible long enough for the first publish.
         try? await Task.sleep(for: .milliseconds(450))
-        await loadWhatsNew()
     }
 
     func emergencyTrim() { store.emergencyTrim() }
@@ -1680,7 +1554,6 @@ final class FeedLoader {
             let actualNew = await store.persistFetchedItems(result.items)
             if !actualNew.isEmpty {
                 store.throttledReservoirAppend(actualNew)
-                store.collectWhatsNewCandidates(actualNew)
             }
         }
         // Force reload to show new content

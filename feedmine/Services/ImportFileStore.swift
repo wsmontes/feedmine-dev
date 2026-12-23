@@ -17,28 +17,6 @@ actor ImportFileStore {
         }
         return try Data(contentsOf: url)
     }
-
-    /// Overwrite a JSON file atomically (write to temp → rename) so a crash
-    /// mid-write never leaves a zero-byte or partial file on disk.
-    func saveJSON<T: Encodable>(_ value: T, to url: URL) throws {
-        let data = try JSONEncoder().encode(value)
-        let temp = url.appendingPathExtension("tmp")
-        try data.write(to: temp, options: .atomic)
-        try FileManager.default.replaceItemAt(url, withItemAt: temp)
-    }
-
-    /// Read and decode a JSON file. Returns nil if the file doesn't exist.
-    func loadJSON<T: Decodable>(from url: URL, as: T.Type) throws -> T? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let data = try Data(contentsOf: url)
-        guard !data.isEmpty else { return nil }
-        return try JSONDecoder().decode(T.self, from: data)
-    }
-
-    /// Delete a file silently (best-effort — used for cleanup).
-    func deleteIfExists(at url: URL) {
-        try? FileManager.default.removeItem(at: url)
-    }
 }
 
 enum ImportFileError: LocalizedError, Equatable {

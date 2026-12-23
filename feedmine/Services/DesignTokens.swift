@@ -103,11 +103,6 @@ enum PrimitiveColor {
     }
 
     // Cool scale (blue, h=260)
-    static func cool(_ level: Int) -> Color {
-        let l = scaleLightness(level)
-        let c = min(0.15, Double(level) / 600.0)
-        return Color(oklchL: l, chroma: c, hue: 260)
-    }
 
     // Brand accent scale (matches Warm Earth brand gradient)
     static func accent(_ level: Int) -> Color {
@@ -120,49 +115,13 @@ enum PrimitiveColor {
 
 // MARK: - Layer 2: Semantic Tokens
 
-/// Purpose-based colors. These are the ONLY colors views should reference directly.
-/// They resolve to primitives based on the active circadian phase.
-enum SemanticColor {
-    // Foreground (static, non-circadian)
-    static var fgDefault: Color { PrimitiveColor.neutral(900) }
-    static var fgMuted: Color { PrimitiveColor.neutral(600) }
-    static var fgSubtle: Color { PrimitiveColor.neutral(400) }
-
-    // Background (static)
-    static var bgSurface: Color { Color(hex: "#FFFFFF") }
-    static var bgElevated: Color { PrimitiveColor.neutral(100) }
-
-    // Borders & separators
-    static var borderDefault: Color { PrimitiveColor.neutral(200) }
-    static var separatorDefault: Color { PrimitiveColor.neutral(150) }
-
-    // Semantic actions
-    static var affirmativeAction: Color { Color(hex: "#34C759") }  // iOS green
-    static var cautionAction: Color { Color(hex: "#FF9F0A") }       // iOS orange
-    static var tertiaryAction: Color { PrimitiveColor.neutral(400) }
-    static var destructiveAction: Color { Color(hex: "#FF3B30") }   // iOS red
-
-    // Feedback
-    static var fgError: Color { Color(hex: "#FF3B30") }
-    static var fgSuccess: Color { Color(hex: "#34C759") }
-
-    // Overlays
-    static var overlayLight: Color { Color.black.opacity(0.15) }
-    static var overlayHeavy: Color { Color.black.opacity(0.35) }
-}
-
 // MARK: - Layer 3: Component Tokens
 
 /// Concrete UI element tokens. Reference semantic tokens only.
 enum ComponentToken {
     // Feed card (static)
-    static var feedCardBg: Color { SemanticColor.bgSurface }
-    static var feedCardShadow: Color { Color.black.opacity(0.04) }
 
     // Swipe actions
-    static var swipeReadActive: Color { SemanticColor.affirmativeAction }
-    static var swipeReadInactive: Color { SemanticColor.tertiaryAction }
-    static var swipeBookmark: Color { Color(hex: "#FFD60A") }  // iOS yellow
 
     // Category badges
     static func categoryColor(for category: String) -> Color {
@@ -182,34 +141,16 @@ enum ComponentToken {
     }
 
     // Category gradients (for placeholders)
-    static func categoryGradient(for category: String) -> [Color] {
-        let base = categoryColor(for: category)
-        return [base.opacity(0.3), base.opacity(0.15)]
-    }
 
     // Briefing card
-    static var briefingGradient: [Color] {
-        [Color(hex: "#FF7A45").opacity(0.3), Color(hex: "#8B7BA8").opacity(0.15)]
-    }
 
     // Carousel
-    static var carouselAccentGradient: [Color] {
-        [Color(hex: "#5B7FA5").opacity(0.6), Color(hex: "#8B7BA8").opacity(0.4), Color.black.opacity(0.7)]
-    }
 
     // Share overlay
-    static func shareOverlayGradient(for category: String) -> [Color] {
-        let base = categoryColor(for: category)
-        return [base.opacity(0.2), base.opacity(0.05)]
-    }
 
     // Badges
-    static func badgeBg(_ color: Color) -> Color { color.opacity(0.12) }
 
     // Media badges
-    static var podcastBadge: Color { Color(hex: "#8B7BA8") }  // purple
-    static var videoBadge: Color { Color(hex: "#FF3B30") }    // red
-    static var newBadge: Color { Color(hex: "#5B7FA5") }      // blue
 }
 
 // MARK: - Math Helper

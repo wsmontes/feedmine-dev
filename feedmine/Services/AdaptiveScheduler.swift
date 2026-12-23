@@ -284,15 +284,6 @@ final class AdaptiveScheduler {
         consumptionTimestamps = consumptionTimestamps.filter { $0 > cutoff }
     }
 
-    /// Batch-record fetch outcomes — single pass over all entries instead
-    /// of N individual calls with N dictionary lookups. Called from
-    /// fetchNextBatch/progressiveFetch after each chunk completes.
-    func recordFetchBatch(_ entries: [(sourceURL: String, outcome: FeedFetchOutcome)]) {
-        for (sourceURL, outcome) in entries {
-            recordFetch(sourceURL: sourceURL, outcome: outcome)
-        }
-    }
-
     func recordFetch(sourceURL: String, outcome: FeedFetchOutcome) {
         // A producer this process closed issued no request, so nothing about the source changes: not
         // its last-fetch time, not its cadence, not its validators and not its failure count. The
@@ -348,11 +339,6 @@ final class AdaptiveScheduler {
         } else {
             sourceAvgResponseMs[normalized] = milliseconds
         }
-    }
-
-    /// Estimated response time in ms. Returns nil if no data yet.
-    func estimatedResponseMs(for sourceURL: String) -> Double? {
-        sourceAvgResponseMs[OPMLParser.normalizeURL(sourceURL)]
     }
 
     /// Sort sources by estimated speed: fastest first, unknown sources

@@ -138,7 +138,7 @@ final class SourceDemandLedgerTests: XCTestCase {
 
         let served = ledger.demand(
             ["a"],
-            purpose: .whatsNewBooster,
+            purpose: .onboardingShowcase,
             atMs: 6_000,
             freshnessWindowMs: 900_000
         )

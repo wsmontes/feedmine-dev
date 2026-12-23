@@ -119,8 +119,6 @@ struct SourceCapabilities: Codable, Sendable, Equatable {
         let protocolVersion: String
     }
 
-    var canPush: Bool { websub != nil || cloud != nil }
-
     init(websub: WebSubEndpoints? = nil, cloud: RSSCloudEndpoints? = nil, hasPagination: Bool = false) {
         self.websub = websub
         self.cloud = cloud

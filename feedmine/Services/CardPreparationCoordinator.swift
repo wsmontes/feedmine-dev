@@ -191,23 +191,6 @@ actor CardPreparationCoordinator {
         }
     }
 
-    /// Take the longest contiguous prefix of render-ready cards starting
-    /// from `nextPublishIndex`. Returns cards in editorial order.
-    /// Published cards are removed from internal maps — the UI holds a strong
-    /// reference to the UIImage, so the coordinator doesn't need to retain it.
-    ///
-    /// Prefer `peekRenderReadyPrefix` + `commitPublished` for callers that
-    /// need to validate cancellation/context before consuming cards.
-    func takeRenderReadyPrefix(
-        maximumCount: Int,
-        context: FeedPresentationContext
-    ) -> [PreparedFeedCard] {
-        let cards = peekRenderReadyPrefix(maximumCount: maximumCount, context: context)
-        let ids = cards.map(\.id)
-        guard commitPublished(expectedIDs: ids, context: context) else { return [] }
-        return cards
-    }
-
     /// Non-destructive peek at the contiguous render-ready prefix. Does NOT
     /// advance nextPublishIndex or remove cards from maps. Useful for waiting
     /// loops that need to check readiness without risking card loss on cancel.
@@ -519,10 +502,6 @@ actor CardPreparationCoordinator {
         inFlightIDs.removeValue(forKey: id)
     }
 
-    private func isContextActive(_ context: FeedPresentationContext) -> Bool {
-        context == activeContext
-    }
-
     /// Atomic guard+write: stores the resolved asset only if the context is
     /// still active **and the ID is still waiting to be published**. Callers
     /// suspended between their last context check and the write are protected —
@@ -576,10 +555,6 @@ actor CardPreparationCoordinator {
               let c = box.continuation else { return }
         box.continuation = nil
         c.resume()
-    }
-
-    private func removePrefixWaiter(_ id: UUID) {
-        prefixWaiters.removeValue(forKey: id)?.continuation = nil
     }
 
     private func resolveImageAsset(

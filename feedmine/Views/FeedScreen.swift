@@ -998,7 +998,7 @@ struct FeedScreen: View {
                 ScrollView {
                     LazyVStack(spacing: engine.cardGap) {
                         Color.clear.frame(height: 0).id("top")
-                        // Bookmark box header — replaces What's New in bookmark mode
+                        // Bookmark box header
                         if loader.selectedBookmarkListID != nil {
                             HStack {
                                 Image(systemName: "bookmark.fill")
@@ -1992,104 +1992,6 @@ private struct SourceSearchRow: View {
         }
         .padding(12)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-private struct SourceSearchDetailView: View {
-    @Environment(FeedLoader.self) private var loader
-    @Environment(\.dismiss) private var dismiss
-    let source: SourceSearchResult
-
-    private var isEnabled: Bool { loader.isSourceEnabled(source.feedURL) }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(source.title)
-                            .font(.title2.bold())
-                        if let host = source.displayHost {
-                            Text(host).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        if let description = source.sourceDescription {
-                            Text(description).font(.body)
-                        }
-                    }
-
-                    if !source.tags.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Topics").font(.headline)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack {
-                                    ForEach(source.tags, id: \.self) { tag in
-                                        Text(tag)
-                                            .font(.caption)
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 6)
-                                            .background(Color.secondary.opacity(0.12), in: Capsule())
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HStack(spacing: 10) {
-                        Label(source.mediaKind.rawValue.capitalized, systemImage: "dot.radiowaves.left.and.right")
-                        if let activity = source.activity {
-                            Label(activity.capitalized, systemImage: "waveform.path.ecg")
-                        }
-                        if let language = source.language {
-                            Label(language, systemImage: "character.book.closed")
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                    if !source.defaultEnabled {
-                        Label(
-                            "Kept for discovery, but not refreshed by default because this current-sensitive source is dormant.",
-                            systemImage: "archivebox"
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    }
-
-                    Button {
-                        loader.toggleSource(source.feedURL)
-                    } label: {
-                        Label(
-                            isEnabled ? "Disable source" : "Enable source",
-                            systemImage: isEnabled ? "minus.circle" : "plus.circle.fill"
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(CircadianEngine.shared.fill)
-
-                    HStack {
-                        if let rawSiteURL = source.siteURL, let siteURL = URL(string: rawSiteURL) {
-                            Link(destination: siteURL) {
-                                Label("Website", systemImage: "safari")
-                            }
-                        }
-                        Spacer()
-                        ShareLink(item: source.feedURL) {
-                            Label("Share feed", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .padding(20)
-            }
-            .navigationTitle("Source")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
     }
 }
 

@@ -328,19 +328,6 @@ final class BookmarkStore {
         }
     }
 
-    /// Every stored operation the runtime has not applied yet, oldest first.
-    func unappliedOperations() async -> [BookmarkOperationRecord] {
-        (try? await userDB.read { db in
-            try Row.fetchAll(db, sql: """
-                SELECT operation_id, kind, subject_id, payload_json, state, created_at,
-                       applied_at, failure_reason
-                FROM user_operation
-                WHERE state != ?
-                ORDER BY created_at ASC, rowid ASC
-                """, arguments: [BookmarkOperationState.applied.rawValue]).map(Self.operationRecord(from:))
-        }) ?? []
-    }
-
     /// The newest operation per subject, which is the only one that decides the current state. Used by
     /// the bridge's reconciliation instead of a "was this projected?" flag, because a crash between the
     /// two databases leaves no such flag behind.
@@ -391,17 +378,6 @@ final class BookmarkStore {
                 FROM bookmark_snapshot WHERE list_id = ?
                 ORDER BY captured_at DESC
                 """, arguments: [targetListID]).map(Self.snapshot(from:))
-        }
-    }
-
-    func bookmarkSnapshot(itemID: String, listID: Int64? = nil) async throws -> BookmarkSnapshot? {
-        let targetListID = listID ?? defaultListID()
-        return try await userDB.read { db in
-            try Row.fetchOne(db, sql: """
-                SELECT list_id, item_id, title, url, source_title, source_url,
-                       excerpt, media_url, authored_at, captured_at
-                FROM bookmark_snapshot WHERE list_id = ? AND item_id = ?
-                """, arguments: [targetListID, itemID]).map(Self.snapshot(from:))
         }
     }
 

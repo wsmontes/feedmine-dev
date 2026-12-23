@@ -24,5 +24,4 @@ enum FeedPresentationMode: Hashable, Sendable {
     case smartFeed(Int64)
     case bookmarks(Int64?)
     case lastClicked
-    case whatsNew
 }

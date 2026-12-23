@@ -40,10 +40,4 @@ struct TaxonomyNode: Identifiable, Hashable, Sendable, Codable {
             kind: .topic
         )
     }
-
-    /// Whether this node is an ancestor of the given node ID.
-    /// O(depth) — walks parent chain via id prefix matching.
-    func isAncestor(of leafId: String) -> Bool {
-        leafId.hasPrefix(id + "/")
-    }
 }

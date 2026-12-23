@@ -28,10 +28,6 @@ actor AsyncLimiter {
         defer { Task { await semaphore.signal() } }
         return try await operation()
     }
-
-    func updateLimit(category: String, limit: Int) {
-        slots[category] = AsyncSemaphore(limit: limit)
-    }
 }
 
 // MARK: - Private

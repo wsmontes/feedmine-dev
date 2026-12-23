@@ -20,8 +20,6 @@ struct ExportView: View {
     /// so a fast tap cannot share an empty file, and the preview is rebuilt when it completes.
     @State private var isLoadingBookmarks = false
     @State private var preview: String = ""
-    @State private var showDocumentPicker = false
-    @State private var exportFileURL: URL?
     @State private var bookmarkedArticles: [FeedItem] = []
     /// Scope pickers group the whole catalog; cached instead of regrouped on every body pass.
     @State private var collectionOptions: [String] = []

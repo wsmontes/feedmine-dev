@@ -18,7 +18,7 @@ struct AddFeedView: View {
     @State private var errorMessage: String?
     @State private var isCollectionsLoading = false
     @State private var resolvedCount = 0
-    @State private var totalToResolve = 0
+
     @State private var importTask: Task<Void, Never>?
     @State private var parseDebounceTask: Task<Void, Never>?
     @FocusState private var inputFocused: Bool

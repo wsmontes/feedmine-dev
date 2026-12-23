@@ -65,7 +65,6 @@ final class SurfacePlanMigrationTests: XCTestCase {
             (.smartFeed, .smartFeed(key: "smart-3")),
             (.persistentSearch, .persistentSearch(key: "saved-1")),
             (.lastClicked, .lastClicked),
-            (.whatsNew, .whatsNew),
             (.onboarding, .onboarding),
         ]
         for (surface, expectedScope) in cases {
@@ -128,7 +127,7 @@ final class SurfacePlanMigrationTests: XCTestCase {
     /// answer, not a convention this test restates.
     func testMainExposureDoesNotHideTheOtherSurfacesHistory() throws {
         let surviving: [FeedSurface] = [
-            .sourceCollection, .bookmarks, .search, .persistentSearch, .lastClicked, .whatsNew, .onboarding,
+            .sourceCollection, .bookmarks, .search, .persistentSearch, .lastClicked, .onboarding,
         ]
         for surface in surviving {
             XCTAssertFalse(
@@ -488,7 +487,6 @@ final class SurfacePlanMigrationTests: XCTestCase {
             .smartFeed: "smart-3",
             .persistentSearch: "saved-1",
             .lastClicked: "recent",
-            .whatsNew: "since-baseline",
             .onboarding: "showcase",
         ]
         return FeedSurfaceContextInputs(

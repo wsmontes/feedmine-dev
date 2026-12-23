@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import Foundation
 import FeedDomain
 import FeedMedia
@@ -368,7 +369,7 @@ private actor SessionRefillPort: RunwayRefilling {
 
 /// How a `v2Full` launch's feed is run: the acquisition owner, the session, and the snapshot stream.
 ///
-/// The pieces are composed here rather than in `RuntimeCompositionRoot` because two of them need the
+/// The pieces are composed here because two of them need the
 /// loader, which exists only after the screen attaches: the plan a surface composes under comes from the
 /// app's own selectors (`SurfaceContextAdapters`), and the sources to acquire come from the catalogue the
 /// loader holds. Everything that does *not* need the loader — the database, the transport, the
@@ -408,8 +409,28 @@ final class V2FullRuntime {
     private(set) var sessionStamp: SessionStamp
     private(set) var contextKey: ContextKey?
     private(set) var report = V2AcquisitionReport()
-    private(set) var lastSummary: AcquisitionRunSummary?
     private(set) var startupReport: StartupReport?
+
+    /// Opens the runtime over its database. One transport serves every fetch, so all of them pass
+    /// `EndpointPolicy`.
+    static func open(applicationSupportDirectory: URL) throws -> V2FullRuntime {
+        let location = RuntimeDatabaseLocation.applicationSupport(applicationSupportDirectory)
+        let database = try RuntimeDatabase(location: location)
+        let transport = PolicyEnforcingHTTPTransport()
+        let clock = SystemEditorialClock()
+        return V2FullRuntime(
+            database: database,
+            acquisition: V2Acquisition(
+                database: database,
+                transport: transport,
+                clock: clock,
+                ordersNewcomers: V2Acquisition.newcomers
+            ),
+            transport: transport,
+            assetRoot: location.directory.appendingPathComponent("Assets", isDirectory: true),
+            clock: clock
+        )
+    }
 
     init(
         database: RuntimeDatabase,
@@ -1001,11 +1022,6 @@ final class V2FullRuntime {
         report.newItems = summary.admittedObservations
         report.cancelled = summary.stop == .cancelled
         return report
-    }
-
-    /// Lines for the diagnostics surface, in the same terms the launch's counters are read in.
-    func backgroundMaintenanceCounters() async -> V2AcquisitionCounters {
-        await acquisition.currentCounters()
     }
 
     /// Per-edition randomness for the plan's exploration weight. A collision-free value is what the

@@ -694,17 +694,6 @@ final class SmartFeedStore {
         }
     }
 
-    func renameSmartFeed(id: Int64, name: String) async throws {
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else { throw SmartFeedError.emptyName }
-        try await userDB.write { db in
-            try db.execute(
-                sql: "UPDATE smart_feed SET name = ?, updated_at = ? WHERE id = ?",
-                arguments: [cleanName, Int(Date().timeIntervalSince1970), id]
-            )
-        }
-    }
-
     func deleteSmartFeed(id: Int64) async throws {
         try await userDB.write { db in
             try db.execute(sql: "DELETE FROM smart_feed WHERE id = ?", arguments: [id])
@@ -888,16 +877,6 @@ final class SmartFeedStore {
                     fi.id
                 LIMIT \(Self.cacheLimit)
                 """, arguments: [smartFeedID]).map { $0.toFeedItem() }
-        }
-    }
-
-    func cachedItemIDs(smartFeedID: Int64) async throws -> Set<String> {
-        try await contentDB.read { db in
-            try Set(String.fetchAll(
-                db,
-                sql: "SELECT item_id FROM smart_feed_item WHERE smart_feed_id = ?",
-                arguments: [smartFeedID]
-            ))
         }
     }
 

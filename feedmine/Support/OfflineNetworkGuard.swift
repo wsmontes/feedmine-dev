@@ -18,12 +18,6 @@ final class OfflineNetworkGuard: URLProtocol {
     private nonisolated(unsafe) static var blockedRequestCount = 0
     private static let lock = NSLock()
 
-    static var blockedRequests: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return blockedRequestCount
-    }
-
     /// The launch argument the UI suite already passes for "no connectivity"
     /// (`AppLauncher.launch(networkProfile: "offline")`).
     static let profileArgument = "-network-profile"

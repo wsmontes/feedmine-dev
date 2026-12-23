@@ -231,34 +231,6 @@ final class Reservoir {
         reservoir.removeAll()
     }
 
-    /// Shake-to-refresh: dump visible items back into reservoir, re-interleave,
-    /// and pull a fresh page. Items already surfaced get pushed to the back.
-    func shakeReshuffle() {
-        guard !visibleItems.isEmpty || !reservoir.isEmpty else { return }
-        reservoir.append(contentsOf: visibleItems)
-        visibleItems.removeAll()
-        // Offload interleave to background — same pattern as seed().
-        // The synchronous interleave() on MainActor was blocking for 10-100ms.
-        Task.detached { [reservoir, presetMultipliers, sourceRegionMap, readItemIDs, surfacedTimestamps] in
-            let interleaved = Self.interleaveOffMain(
-                reservoir,
-                readItemIDs: readItemIDs,
-                surfacedTimestamps: surfacedTimestamps,
-                sourceRegionMap: sourceRegionMap,
-                presetMultipliers: presetMultipliers
-            )
-            await MainActor.run {
-                let result = interleaved
-                self.reservoir = result
-                self.capReservoir()
-                let w = min(Self.pageSize, self.reservoir.count)
-                self.visibleItems = Array(self.reservoir.prefix(w))
-                self.reservoir.removeFirst(w)
-                self.markAsSurfaced(self.visibleItems)
-            }
-        }
-    }
-
     // MARK: - Interleave
 
     private func interleave(_ items: [FeedItem], presetMultipliers: [String: Double] = [:]) -> [FeedItem] {

@@ -11,6 +11,4 @@ struct BookmarkList: Identifiable, Hashable {
     var searchCategory: String?
     var searchActive: Bool
     var itemCount: Int
-
-    var isPersistentSearch: Bool { searchQuery != nil }
 }

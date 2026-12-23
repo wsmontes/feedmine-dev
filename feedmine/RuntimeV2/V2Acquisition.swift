@@ -57,7 +57,6 @@ struct V2AcquisitionCounters: Equatable, Sendable {
 /// `AcquisitionSourceResolver` is a synchronous closure taken once at composition, so it has to read a
 /// registry that is filled afterwards: this box is the smallest thing that does that without a second
 /// actor (a closure cannot `await`) and without process-wide state (two launches must not share one).
-/// The lock is the same technique `ShadowMirrorRegistry` uses for the same reason.
 private final class ConnectorRegistry: Sendable {
     private let lock = NSLock()
     nonisolated(unsafe) private var sources: [AcquisitionTargetID: any AcquisitionSource] = [:]

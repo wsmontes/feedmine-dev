@@ -430,30 +430,6 @@ struct OPMLParser {
         return .text
     }
 
-    /// Export current sources as an OPML string
-    static func exportOPML(sources: [FeedSource]) -> String {
-        let grouped = Dictionary(grouping: sources, by: \.category)
-        var xml = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <opml version="1.0">
-          <head><title>Feedmine Export</title></head>
-          <body>
-
-        """
-        for (category, feeds) in grouped.sorted(by: { $0.key < $1.key }) {
-            xml += "    <outline text=\"\(xmlEscape(category))\">\n"
-            for feed in feeds {
-                xml += "      <outline title=\"\(xmlEscape(feed.title))\" xmlUrl=\"\(xmlEscape(feed.url))\" type=\"rss\"/>\n"
-            }
-            xml += "    </outline>\n"
-        }
-        xml += """
-          </body>
-        </opml>
-        """
-        return xml
-    }
-
     /// Escape text for safe inclusion in an XML attribute value. `&` must be
     /// replaced first, or the entities produced by the later replacements would
     /// themselves be re-escaped. Without this, titles/URLs containing `"`, `&`,

@@ -106,10 +106,6 @@ actor MediaAssetStore {
         if inFlight[key]?.id == id { inFlight[key] = nil }
     }
 
-    func diskData(for key: String) async -> Data? {
-        await diskCache.data(for: key)
-    }
-
     func decodedImage(for cacheKey: String) async -> UIImage? {
         if let image = memoryCache.image(for: cacheKey) {
             return image

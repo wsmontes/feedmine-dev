@@ -87,8 +87,6 @@ final class BackgroundTaskCompletion {
         self.sink = sink
     }
 
-    var isCompleted: Bool { didComplete }
-
     /// Reports the work's outcome. The first caller wins; a later one is counted and dropped.
     func complete(success: Bool) {
         completionRequests += 1

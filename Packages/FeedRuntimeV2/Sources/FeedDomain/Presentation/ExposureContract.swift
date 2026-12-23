@@ -327,7 +327,6 @@ extension HistoryScope {
         case .search: return "search"
         case .collection: return "collection"
         case .smartFeed: return "smartFeed"
-        case .whatsNew: return "whatsNew"
         case .onboarding: return "onboarding"
         case .persistentSearch: return "persistentSearch"
         case .lastClicked: return "lastClicked"
@@ -337,7 +336,7 @@ extension HistoryScope {
     /// The durable scope reference: a source id, a list key, a collection key, a smart feed key.
     public var scopeRef: String {
         switch self {
-        case .main, .search, .whatsNew, .onboarding, .lastClicked: return ""
+        case .main, .search, .onboarding, .lastClicked: return ""
         case let .source(sourceID): return "\(sourceID.rawValue)"
         case let .bookmark(listKey): return listKey ?? ""
         case let .collection(key), let .smartFeed(key), let .persistentSearch(key): return key
