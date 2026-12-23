@@ -314,9 +314,18 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// process-wide page cache — `docs/runtime-v2/baseline.md` §8.3).
     private var replenishHandler: (@MainActor (_ lastVisibleOrdinal: Int, _ publishedOrdinalCount: Int) async -> Void)?
     private var refreshTask: Task<Void, Never>?
-    /// The reader chose other filters and the page under them is still being composed.
-    var isTurningPage: Bool { turningTo != nil }
+    /// The page at hand is about to be replaced: other filters were chosen, the stored page is of another view,
+    /// or a refresh is taking its time. It is not drawn meanwhile.
+    var isTurningPage: Bool { turningTo != nil || opensOnAnotherPage || awaitsTopics || coversForRefresh }
     private var turningTo: ReaderFilterRule?
+    /// The filters the session is being opened under, until it has a plan of its own.
+    private var openingRule: ReaderFilterRule?
+    private var opensOnAnotherPage = false
+    /// The saved filters name topics, which are only known with the catalogue.
+    private var awaitsTopics = false
+    private var coversForRefresh = false
+    private var refreshCount = 0
+    private var refreshing: (number: Int, from: EditionID?)?
     private var lastCenterCardID: PublicationCardID?
     private var centerCrossingCount = 0
     private var cardVisibilityCount = 0
@@ -430,6 +439,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         presentation.onSelectionChanged = { [weak self] contextKey in
             self?.adoptSelectionIfNeeded(contextKey)
         }
+        let filtersAreRead = loader.restoreFiltersForOpening()
         guard Self.composes(loader) else {
             presentation.attach(loader)
             return
@@ -441,6 +451,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         presentation.beginSession(contextKey: surface.contextKeyText)
         presentation.attach(loader)
         startSession(full: full, surface: surface, loader: loader)
+        awaitsTopics = !filtersAreRead
     }
 
     /// The selection the session currently owns, mirrored here because this is what decides whether a
@@ -563,7 +574,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         let surface = surfaceContexts.mainFeed(loader: loader)
         guard surface.contextKeyText == claimedSelection else { return }
         let rule = ReaderFilterRule(plan: surface.plan.plan)
-        if rule != full.currentPlan().map({ ReaderFilterRule(plan: $0.plan) }) {
+        if rule != full.currentPlan().map({ ReaderFilterRule(plan: $0.plan) }) ?? openingRule {
             turningTo = rule
         } else if turningTo != rule {
             // Back to the filters of the page on screen before the others reached the session.
@@ -588,12 +599,17 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     }
 
     /// Uncovers the page once it is the one the reader's filters asked for.
-    private func pageArrived(under revision: EditorialRevision?, full: V2FullRuntime) {
-        guard let turningTo, let current = full.currentPlan(),
-              revision == current.editorialRevision,
-              ReaderFilterRule(plan: current.plan) == turningTo
-        else { return }
-        self.turningTo = nil
+    private func pageArrived(_ page: FeedPresentationSnapshot, full: V2FullRuntime) {
+        if let refreshing, refreshing.from != page.editionID { refreshEnded() }
+        guard let current = full.currentPlan(), page.editorialRevision == current.editorialRevision else { return }
+        opensOnAnotherPage = false
+        if let turningTo, ReaderFilterRule(plan: current.plan) == turningTo { self.turningTo = nil }
+    }
+
+    /// Whatever could be composed has been: with nothing better to show, the page at hand is the page.
+    private func openingEnded() {
+        opensOnAnotherPage = false
+        awaitsTopics = false
     }
 
     /// The acquisition work for a plan's filters, reused while neither the filters nor the catalogue move.
@@ -680,6 +696,10 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         catalogueTask?.cancel()
         sessionStartCount += 1
         turningTo = nil
+        openingRule = ReaderFilterRule(plan: surface.plan.plan)
+        opensOnAnotherPage = false
+        awaitsTopics = false
+        refreshEnded()
         sessionTask = Task { @MainActor [weak self] in
             guard let self else { return }
             // A session that was already running belongs to the selection the reader has left. Its
@@ -699,11 +719,12 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 plan: surface,
                 renderEnvironment: MainFeedPresentation.renderEnvironment(),
                 userActions: Self.durableUserActions(full: full, loader: loader, boxes: self.boxes),
+                onPageOwed: { self.opensOnAnotherPage = true },
                 onSnapshot: { [weak self] snapshot, media in
                     self?.presentation.applySnapshot(
                         snapshot, localMedia: media.images, audio: media.audio, sources: media.sources
                     )
-                    self?.pageArrived(under: snapshot.editorialRevision, full: full)
+                    self?.pageArrived(snapshot, full: full)
                 }
             )
         }
@@ -726,6 +747,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 guard !Task.isCancelled else { return }
                 guard !isEmpty else {
                     self.sessionState = .noCatalogue
+                    self.openingEnded()
                     Log.feed.error("runtime-v2: no catalogue sources to acquire from; the session is not started")
                     return
                 }
@@ -751,6 +773,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             if latest.contextKeyText == surface.contextKeyText, full.currentPlan()?.plan != latest.plan.plan {
                 await full.planReplaced(latest.plan)
             }
+            if full.owesPageForPlan { self.opensOnAnotherPage = true }
+            self.awaitsTopics = false
             await full.reportArrivals { [weak self] arrival in
                 Task { @MainActor in self?.arrivals.add(arrival) }
             }
@@ -769,6 +793,9 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 self.catalogueKinds = launch.descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
+            await full.waitForDelivery()
+            guard !Task.isCancelled else { return }
+            self.openingEnded()
         }
     }
 
@@ -986,6 +1013,27 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         return await full.runBackgroundMaintenance(demand)
     }
 
+    /// Runs a refresh. The page it replaces stays while the new one is nearly ready; past that it is covered,
+    /// so that the reader does not start on cards about to be taken away.
+    func coverWhileRefreshing(_ work: () async -> Void) async {
+        refreshCount += 1
+        let refresh = refreshCount
+        refreshing = (refresh, presentation.snapshot?.editionID)
+        let cover = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self, self.refreshing?.number == refresh else { return }
+            self.coversForRefresh = true
+        }
+        await work()
+        cover.cancel()
+        if refreshing?.number == refresh { refreshEnded() }
+    }
+
+    private func refreshEnded() {
+        refreshing = nil
+        coversForRefresh = false
+    }
+
     /// Reloads the page. The intent path owns the effect when there is one.
     func refresh() async {
         if presentation.send(.refresh) {
@@ -1112,7 +1160,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             refreshTask = Task { [weak self] in
                 guard let self else { return }
                 if self.ownsAcquisition {
-                    await self.full?.refresh()
+                    await self.coverWhileRefreshing { await self.full?.refresh() }
                 } else {
                     await self.loader?.pullToRefresh()
                 }

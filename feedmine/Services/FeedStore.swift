@@ -2232,6 +2232,7 @@ final class FeedStore {
         if !legacyOwnsMainFeedPage, Settings.filterTaxonomyNodes.isEmpty {
             restoreFilters()
             applyLanguageDefaultIfNeeded()
+            turnOnCountriesOfChosenLanguages()
             hasSettledFilters = true
         }
         startupTotalSourceCount = registry.sourceCount
@@ -2291,6 +2292,7 @@ final class FeedStore {
         }
 
         applyLanguageDefaultIfNeeded()
+        turnOnCountriesOfChosenLanguages()
         hasSettledFilters = true
 
         let endReadStateMetric = FeedMetrics.beginInterval("ReadState.load")
@@ -3639,6 +3641,25 @@ final class FeedStore {
             && now.timeIntervalSince1970 - Settings.filterSetAt > Self.filterExpirySeconds
     }
 
+    /// Reads the saved filters before the first page is drawn, so that it opens as the page they ask for. False
+    /// when they name topics: those are only known with the catalogue.
+    @discardableResult
+    func restoreFiltersForOpening() -> Bool {
+        guard !hasStarted else { return true }
+        guard Settings.filterTaxonomyNodes.isEmpty else { return false }
+        restoreFilters()
+        return true
+    }
+
+    /// Every country but the device's own starts off, so a chosen language brings the countries that speak it.
+    private func turnOnCountriesOfChosenLanguages() {
+        guard !registry.sources.isEmpty else { return }
+        let new = activeLanguages.subtracting(Settings.languagesWithCountriesOn).sorted()
+        guard !new.isEmpty else { return }
+        for language in new { registry.turnOnCountries(speaking: language) }
+        Settings.languagesWithCountriesOn += new
+    }
+
     func restoreFilters() {
         let hasActiveFilters = Settings.filterRegion != nil
             || !Settings.filterTaxonomyNodes.isEmpty
@@ -3725,6 +3746,7 @@ final class FeedStore {
         let oldLanguages = activeLanguages
         if let langs = languages {
             activeLanguages = Self.normalizedLanguageSet(langs)
+            turnOnCountriesOfChosenLanguages()
         }
 
         // Language buffer: save current items keyed by the OLD language
@@ -4994,6 +5016,7 @@ final class FeedStore {
             activeCollectionMemberURLs = []
             presetSourceFilter = nil
             activeLanguages = Set(curated.definition.languages)
+            turnOnCountriesOfChosenLanguages()
             hasUserClearedLanguageFilter = false
             persistFilters()
             // The multipliers weigh the old engine's reservoir; the runtime works out its own sources.

@@ -371,6 +371,31 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertEqual(app.switches["country-toggle-all"].value as? String, "0", "The choice must be remembered")
     }
 
+    /// Reopened under a language, the page the reader starts on is the one they stay on: it was covered seconds
+    /// later, when the filters were read, and came back from the top.
+    func testThePageOpenedUnderALanguageStaysWhereTheReaderScrolled() {
+        let portuguese = ["-filterLanguages", "(pt)"]
+        launch(with: portuguese)
+        XCTAssertTrue(waitUntil(60) { self.cards.count > 2 })
+        app.swipeUp()
+        sleep(3)
+        app.terminate()
+
+        launch(fresh: false, with: portuguese)
+        app.swipeUp()
+        app.swipeUp()
+        sleep(1)
+        let here = cards.allElementsBoundByIndex.first { $0.frame.midY > 200 && $0.frame.midY < app.frame.height - 100 }
+        guard let here else { return XCTFail("A card must be on screen") }
+        let id = here.identifier, place = here.frame.minY
+        let card = app.descendants(matching: .any)[id].firstMatch
+        for second in 0..<20 {
+            XCTAssertTrue(card.exists, "The page left \(second) seconds after the reader scrolled")
+            XCTAssertEqual(card.frame.minY, place, accuracy: 40, "and it must not move, at \(second) seconds")
+            sleep(1)
+        }
+    }
+
     /// What was loaded stays readable without a network.
     func testTheFeedOpensOffline() {
         launch()
@@ -385,9 +410,9 @@ final class FunctionalJourneyTests: XCTestCase {
 
     // MARK: - What a reader does
 
-    private func launch(fresh: Bool = true) {
+    private func launch(fresh: Bool = true, with arguments: [String] = []) {
         app.launchArguments = ["-ui-testing", "-AppleLanguages", "(en)", "-UITestSkipOnboarding"]
-            + (fresh ? ["-UITestResetFilters"] : [])
+            + (fresh ? ["-UITestResetFilters"] : []) + arguments
         app.launch()
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "The feed must show cards")
     }

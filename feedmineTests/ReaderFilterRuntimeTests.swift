@@ -204,9 +204,47 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertEqual(best(english, .highQuality).count, 8_000)
 
         let few = best(Array(portuguese.prefix(300)), .highQuality)
-        XCTAssertEqual(few.count, 200, "a small language is filled with its next best")
-        XCTAssertEqual(few.filter { $0.qualityScore! >= 85 }.count, 105)
+        XCTAssertEqual(few.count, 105, "a small language keeps the grade: 200 was a number nobody chose")
+        XCTAssertTrue(few.allSatisfy { $0.qualityScore! >= 85 })
+        XCTAssertEqual(best(Array(portuguese.prefix(20)), .highQuality).count, 20, "with none of the grade, its best")
         XCTAssertEqual(best(portuguese, .evergreen).count, 200)
+    }
+
+    /// Every country is off at first except the device's own, so a reader of Portuguese in Canada had neither
+    /// Brazil nor Portugal: 435 of the 586 good sources of the language.
+    func testChoosingALanguageTurnsOnItsCountriesOnce() throws {
+        let key = "languagesWithCountriesOn"
+        let saved = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.removeObject(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        func many(_ n: Int, _ name: String, _ region: String, _ language: String) -> [FeedSource] {
+            (0..<n).map { source("https://a.test/\(name)-\($0).xml", region: region, language: language) }
+        }
+        let brazil = many(6, "br", "countries/brazil", "pt-BR") + many(4, "br-en", "countries/brazil", "en")
+        let portugal = many(5, "pt", "countries/portugal", "pt")
+        let canada = many(8, "ca", "countries/canada", "en") + many(3, "ca-pt", "countries/canada", "pt")
+        let store = FeedStore.empty()
+        let registry = store.registry
+        registry.sources = brazil + portugal + canada
+        XCTAssertEqual(
+            SourceRegistry.countries(speaking: "pt", in: registry.sources), ["countries/brazil", "countries/portugal"]
+        )
+        registry.setAllCountriesEnabled(false)
+
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"])
+        XCTAssertEqual(Set(registry.enabledSources.map(\.url)), Set((brazil + portugal).map(\.url)))
+
+        // The reader's own switches are the last word.
+        registry.setAllCountriesEnabled(false)
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"])
+        XCTAssertTrue(registry.enabledSources.isEmpty, "a country turned off after that stays off")
+
+        UserDefaults.standard.removeObject(forKey: key)
+        registry.setRegionEnabled("countries/portugal", enabled: true)
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"])
+        XCTAssertEqual(Set(registry.enabledSources.map(\.url)), Set(portugal.map(\.url)), "one the reader has on is enough")
     }
 
     private func curated(_ recipe: FeedRecipeDefinition, from sources: [FeedSource]) -> [String] {
@@ -353,12 +391,15 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         let store = try FeedStore(inMemory: true, fetcher: RSSFetcher())
         let loader = FeedLoader(store: store)
         runtime.attach(loader: loader)
+        XCTAssertEqual(loader.selectedLanguages, ["pt"], "the page opens under the reader's filters, not before them")
+        var covered = false
         let starting = Task { await loader.start() }
         defer { starting.cancel() }
 
         func watched(where accepts: (Int) -> Bool) async throws -> Int? {
             let deadline = Date().addingTimeInterval(40)
             while Date() < deadline {
+                covered = covered || runtime.isTurningPage
                 if case .acquiring(let count) = runtime.sessionState, accepts(count) { return count }
                 try await Task.sleep(for: .milliseconds(5))
             }
@@ -368,6 +409,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         let saying = loader.enabledSources.filter { FeedStore.normalizedLanguageCode($0.language) == "pt" }.count
         let mayBe = loader.enabledSources.filter { ["pt", nil].contains(FeedStore.normalizedLanguageCode($0.language)) }.count
         let count = try XCTUnwrap(first)
+        XCTAssertFalse(covered, "filters read again are not filters chosen: the page under them stays")
         XCTAssertGreaterThanOrEqual(count, saying)
         XCTAssertLessThan(count, mayBe, "of \(loader.enabledSources.count) enabled sources")
 
@@ -452,6 +494,43 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertEqual(try fixture.repository.activeEdition(for: later.context)?.editionID, stored.editionID)
         XCTAssertGreaterThan(try fixture.repository.cards(in: stored.editionID).count, count)
         await fixture.full.teardown()
+    }
+
+    /// A stored page the reader's filters no longer ask for is known to be on its way out before it is drawn.
+    func testAStoredPageOfAnotherViewIsAnnouncedBeforeItIsShown() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        await fixture.full.teardown()
+
+        var shownBefore: Int?
+        let before = fixture.delivered.count
+        try await fixture.open(try plan(languages: ["en"])) { shownBefore = fixture.delivered.count - before }
+        XCTAssertEqual(shownBefore, 0)
+        await fixture.full.teardown()
+
+        var owed = false
+        try await fixture.open(try plan()) { owed = true }
+        XCTAssertFalse(owed, "the page of these filters is simply the page")
+        await fixture.full.teardown()
+    }
+
+    /// Pulled down, the feed is about to be replaced: a wait worth noticing covers the page instead of letting the
+    /// reader into cards that are then taken away.
+    func testARefreshThatTakesAWhileCoversThePageItReplaces() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let runtime = MainFeedRuntime.launch(applicationSupportDirectory: directory)
+        defer { runtime.stop() }
+        var covered = false
+        await runtime.coverWhileRefreshing { covered = runtime.isTurningPage }
+        XCTAssertFalse(covered, "one that is ready at once does not flash")
+        await runtime.coverWhileRefreshing {
+            try? await Task.sleep(for: .seconds(1.2))
+            covered = runtime.isTurningPage
+        }
+        XCTAssertTrue(covered)
+        XCTAssertFalse(runtime.isTurningPage, "and the page comes back when it ends")
     }
 
     /// A post stored from a source the reader does not let in is not shown.
@@ -716,7 +795,7 @@ private final class RunningFixture {
     }
 
     /// Opens the reader's session, and again after a teardown: a relaunch over the same stored page.
-    func open(_ plan: ResolvedFeedPlan) async throws {
+    func open(_ plan: ResolvedFeedPlan, onPageOwed: @MainActor () -> Void = {}) async throws {
         await full.start(
             plan: FeedSurfaceContext(
                 plan: plan,
@@ -724,6 +803,7 @@ private final class RunningFixture {
             ),
             renderEnvironment: MainFeedPresentation.renderEnvironment(),
             userActions: NoUserActions(),
+            onPageOwed: onPageOwed,
             onSnapshot: { [weak self] in self?.delivered.append(($0, $1)) }
         )
     }

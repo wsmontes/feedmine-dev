@@ -129,6 +129,34 @@ final class SourceRegistry {
         }.map { regionKey($0.region) })
     }
 
+    /// The countries where a language is the one most sources speak.
+    nonisolated static func countries(speaking language: String, in sources: [FeedSource]) -> Set<String> {
+        var speakers: [String: [String: Int]] = [:]
+        var codes: [String: String] = [:]
+        for source in sources where source.isCountryFeed {
+            guard let raw = source.language else { continue }
+            let country = source.region.split(separator: "/").prefix(2).joined(separator: "/")
+            let code = codes[raw] ?? FeedStore.normalizedLanguageCode(raw) ?? raw
+            codes[raw] = code
+            speakers[country, default: [:]][code, default: 0] += 1
+        }
+        return Set(speakers.filter { _, counts in
+            counts[language].map { $0 == counts.values.max() } ?? false
+        }.keys)
+    }
+
+    /// Turns on the countries that speak a language, unless the reader already has one of them on.
+    func turnOnCountries(speaking language: String) {
+        let countries = Self.countries(speaking: language, in: sources)
+        let isAnyOn = countries.contains { country in
+            !disabled.contains(Self.regionKey(country)) && uniqueRegions.contains {
+                ($0 == country || $0.hasPrefix(country + "/")) && !disabled.contains(Self.regionKey($0))
+            }
+        }
+        guard !isAnyOn else { return }
+        for country in countries { setRegionEnabled(country, enabled: true) }
+    }
+
     // MARK: - Feed resolution (O(1) — all Dict/Set lookups)
 
     /// url → FeedSource, rebuilt when sources change

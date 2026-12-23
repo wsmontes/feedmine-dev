@@ -400,7 +400,7 @@ final class V2FullRuntime {
     private var plan = SessionPlan()
     private let sourceFacts = SourceFacts()
     /// Set when the reader changed the plan and no page under it has been composed yet.
-    private var owesPageForPlan = false
+    private(set) var owesPageForPlan = false
     /// The last change wins, whichever finishes first.
     private var planChanges = 0
     /// The per-edition randomness the session composes with. It is not an identity (ADR-002 D3), and it
@@ -481,6 +481,7 @@ final class V2FullRuntime {
         plan surface: FeedSurfaceContext,
         renderEnvironment: RenderEnvironmentRevision,
         userActions: any FeedSessionUserActions,
+        onPageOwed: @MainActor () -> Void = {},
         onSnapshot: @escaping @MainActor (
             FeedPresentationSnapshot,
             SnapshotMedia
@@ -611,26 +612,30 @@ final class V2FullRuntime {
         )
         self.session = session
         await refillPort.store(session)
+        // Known before the stored page is drawn: one about to be replaced is not put in front of the reader.
+        if await !continueStoredPage(under: surface.plan) { onPageOwed() }
         startConsuming(session, onSnapshot: onSnapshot)
         await session.start()
         startupReport = await session.currentStartupReport()
-        await continueStoredPage(under: surface.plan)
     }
 
     /// Lets the page the session restored go on. Only the clock moved: it keeps its own. More than that
     /// moved, as a filter: the page is of another view, and one under this plan is owed.
-    private func continueStoredPage(under resolved: ResolvedFeedPlan) async {
+    /// - Returns: false when the stored page is not the one to show.
+    private func continueStoredPage(under resolved: ResolvedFeedPlan) async -> Bool {
         guard let stored = try? repository.activeEdition(for: resolved.context),
               stored.editorialRevision != resolved.editorialRevision
-        else { return }
+        else { return true }
         let continued = await Self.plan(resolved, continuing: stored)
         // A filter that arrived meanwhile has been answered by `planReplaced`.
-        guard plan.current()?.plan == resolved else { return }
+        guard plan.current()?.plan == resolved else { return !owesPageForPlan }
         if let continued {
             plan.store(FeedCompositionPlan(plan: continued, projections: .empty, seed: seed))
         } else if resolved.subjectSelection == nil {
             owesPageForPlan = true
+            return false
         }
+        return true
     }
 
     private nonisolated static func plan(
@@ -745,7 +750,7 @@ final class V2FullRuntime {
     }
 
     /// Returns when the screen has the page the session holds, or when nothing is left to hand it over.
-    private func waitForDelivery() async {
+    func waitForDelivery() async {
         guard let latest = await session?.currentSnapshot() else { return }
         while !Task.isCancelled, let snapshotTask, !snapshotTask.isCancelled {
             if let delivered, delivered.sessionStamp == latest.sessionStamp,

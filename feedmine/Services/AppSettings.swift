@@ -151,6 +151,12 @@ enum Settings {
         set { d.set(newValue, forKey: Keys.hasInitializedSourceDefaults) }
     }
 
+    /// Languages whose countries were turned on for the reader. Done once each: their switches come after.
+    static var languagesWithCountriesOn: [String] {
+        get { d.stringArray(forKey: "languagesWithCountriesOn") ?? [] }
+        set { d.set(newValue, forKey: "languagesWithCountriesOn") }
+    }
+
     // MARK: Maintenance
     static var lastHeavyMaintenance: TimeInterval {
         get { d.double(forKey: Keys.lastHeavyMaintenance) }

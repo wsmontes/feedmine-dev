@@ -230,6 +230,7 @@ final class FeedLoader {
     }
     // Single source of truth: all filter state lives in FeedStore
     var isRestoringFilters: Bool { store.isRestoringFilters }
+    func restoreFiltersForOpening() -> Bool { store.restoreFiltersForOpening() }
     var selectedContentType: ContentType { store.activeContentType }
     var selectedMood: MoodFilter { store.activeMood }
     var selectedNodeIDs: Set<String> { store.activeNodeIDs }

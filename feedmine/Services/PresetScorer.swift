@@ -26,6 +26,12 @@ enum PresetScorer {
                 return scoped.filter { CuratedPreferenceEngine.preference(for: $0, profile: profile) >= 0 }
             }
         }
+        // High Quality is a grade, not a share of the catalogue: every source that has it is in, however many
+        // or few, and no other. Only where none has it does the feed fall back to the best there is.
+        if preset == .editorial(.highQuality) {
+            let graded = scoped.filter { ($0.qualityScore ?? 0) >= highQualityGrade }
+            if !graded.isEmpty { return graded }
+        }
         let atLeast = 200
         guard scoped.count > atLeast else { return scoped }
         let scores = buildMultipliers(preset: preset, sources: candidates, curatedProfile: profile)
@@ -37,13 +43,9 @@ enum PresetScorer {
             preset: preset, sources: scoped.filter { scores[$0.url] == nil }, curatedProfile: profile
         )
         func score(_ source: FeedSource) -> Double { scores[source.url] ?? missing[source.url] ?? 1 }
-        // High Quality is a grade, not a share of the catalogue: every source that has it is in, however many.
-        let isBest: (FeedSource) -> Bool = preset == .editorial(.highQuality)
-            ? { ($0.qualityScore ?? 0) >= highQualityGrade }
-            : { score($0) > bar }
-        let best = scoped.filter(isBest)
+        let best = scoped.filter { score($0) > bar }
         guard best.count < atLeast else { return best }
-        let next = scoped.filter { !isBest($0) }.sorted { score($0) > score($1) }
+        let next = scoped.filter { score($0) <= bar }.sorted { score($0) > score($1) }
         return best + next.prefix(atLeast - best.count)
     }
 
