@@ -263,6 +263,7 @@
 		FEEDC0DE0000000000000208 /* ScreenObjects.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEEDC0DE0000000000000108 /* ScreenObjects.swift */; };
 		FEEDC0DE0000000000000209 /* CardIdentityStabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEEDC0DE0000000000000109 /* CardIdentityStabilityTests.swift */; };
 		FEEDC0DE000000000000020A /* UsabilityJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEEDC0DE000000000000010A /* UsabilityJourneyTests.swift */; };
+		F0C7C0DE000000000000020A /* FunctionalJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C7C0DE000000000000010A /* FunctionalJourneyTests.swift */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -540,6 +541,7 @@
 		FEEDC0DE0000000000000108 /* ScreenObjects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenObjects.swift; sourceTree = "<group>"; };
 		FEEDC0DE0000000000000109 /* CardIdentityStabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardIdentityStabilityTests.swift; sourceTree = "<group>"; };
 		FEEDC0DE000000000000010A /* UsabilityJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsabilityJourneyTests.swift; sourceTree = "<group>"; };
+		F0C7C0DE000000000000010A /* FunctionalJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FunctionalJourneyTests.swift; sourceTree = "<group>"; };
 		/* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -699,6 +701,7 @@
 			children = (
 				FEEDC0DE0000000000000109 /* CardIdentityStabilityTests.swift */,
 				FEEDC0DE000000000000010A /* UsabilityJourneyTests.swift */,
+				F0C7C0DE000000000000010A /* FunctionalJourneyTests.swift */,
 			);
 			path = Usability;
 			sourceTree = "<group>";
@@ -1253,6 +1256,7 @@
 				FEEDC0DE0000000000000208 /* ScreenObjects.swift in Sources */,
 				FEEDC0DE0000000000000209 /* CardIdentityStabilityTests.swift in Sources */,
 				FEEDC0DE000000000000020A /* UsabilityJourneyTests.swift in Sources */,
+				F0C7C0DE000000000000020A /* FunctionalJourneyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

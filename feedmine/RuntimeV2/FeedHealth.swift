@@ -21,6 +21,12 @@ final class FeedHealth {
         let reservesFrame: Bool
     }
 
+    /// The same post under another identity is a repeat to the reader. The date is part of it because some
+    /// shows give every episode the same title.
+    static func content(source: String, title: String, published: Date) -> String {
+        source + "\n" + title + "\n" + String(published.timeIntervalSince1970)
+    }
+
     enum Opening: String { case page, audio }
 
     struct Check: Codable, Equatable {

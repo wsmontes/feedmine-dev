@@ -330,15 +330,17 @@ struct FeedmineApp: App {
                         name: .feedImportCompleted,
                         object: nil,
                         userInfo: ["message": result.importedCount > 0
-                            ? "\(result.importedCount) feed\(result.importedCount == 1 ? "" : "s") imported"
-                            : "Could not import feed"]
+                            ? String(localized: "\(result.importedCount) imported")
+                            : result.duplicateCount > 0
+                                ? String(localized: "\(result.duplicateCount) already in Sources")
+                                : String(localized: "Could not import feed")]
                     )
                 }
             } else {
                 NotificationCenter.default.post(
                     name: .feedImportCompleted,
                     object: nil,
-                    userInfo: ["message": "Invalid import link"]
+                    userInfo: ["message": String(localized: "Could not import feed")]
                 )
             }
         } else if url.isFileURL {
@@ -346,14 +348,14 @@ struct FeedmineApp: App {
                 Task {
                     guard url.startAccessingSecurityScopedResource() else {
                         NotificationCenter.default.post(name: .feedImportCompleted, object: nil,
-                            userInfo: ["message": "Could not access file"])
+                            userInfo: ["message": String(localized: "Could not import feed")])
                         return
                     }
                     defer { url.stopAccessingSecurityScopedResource() }
                     let fileStore = ImportFileStore()
                     guard let data = try? await fileStore.read(url: url) else {
                         NotificationCenter.default.post(name: .feedImportCompleted, object: nil,
-                            userInfo: ["message": "Could not read file"])
+                            userInfo: ["message": String(localized: "Could not import feed")])
                         return
                     }
                     let fileName = url.deletingPathExtension().lastPathComponent
@@ -362,8 +364,10 @@ struct FeedmineApp: App {
                         name: .feedImportCompleted,
                         object: nil,
                         userInfo: ["message": result.importedCount > 0
-                            ? "\(result.importedCount) feed\(result.importedCount == 1 ? "" : "s") imported from \(fileName)"
-                            : "Could not import feeds from \(fileName)"]
+                            ? String(localized: "\(result.importedCount) imported")
+                            : result.duplicateCount > 0
+                                ? String(localized: "\(result.duplicateCount) already in Sources")
+                                : String(localized: "Could not import feed")]
                     )
                 }
             }

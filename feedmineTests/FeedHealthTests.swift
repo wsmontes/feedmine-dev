@@ -79,6 +79,14 @@ final class FeedHealthTests: XCTestCase {
         XCTAssertEqual(verdict("sourcesMixed"), .failed, "two in a row is what a reader notices")
     }
 
+    /// "Portugueses no Mundo - programa" is the title of every episode of that show.
+    func testTwoEpisodesWithTheSameTitleAreNotARepeat() {
+        let monday = Date(timeIntervalSince1970: 1_797_066_900), next = monday.addingTimeInterval(604_800)
+        func content(_ date: Date) -> String { FeedHealth.content(source: "Show", title: "Programme", published: date) }
+        XCTAssertNotEqual(content(monday), content(next))
+        XCTAssertEqual(content(monday), content(monday))
+    }
+
     /// Measured on the phone: no post came back and no source stood next to itself, yet the same few names
     /// returned every thirteen cards, and to the reader that is a feed that repeats itself.
     func testTheSameFewSourcesTakingTurnsIsNotAMix() {

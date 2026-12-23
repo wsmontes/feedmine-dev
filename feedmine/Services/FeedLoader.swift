@@ -581,6 +581,8 @@ final class FeedLoader {
     }
 
     var bookmarkedIDs: Set<String> { bookmarkItemIDs }
+    /// Every post in any of the reader's boxes.
+    var savedIDs: Set<String> { store.bookmarkedItemIDs }
 
     /// Currently selected bookmark box — when set, the feed becomes a fixed
     /// list of that box's contents, ordered by save date. Dismiss to clear.
@@ -637,6 +639,7 @@ final class FeedLoader {
             }
             let items = try await store.bookmarkedItems(listID: defaultID)
             bookmarkItemIDs = Set(items.map(\.id))
+            await store.reloadBookmarks()
         } catch {
             Log.feed.error("refreshBookmarkState error: \(error)")
         }
@@ -1400,6 +1403,7 @@ final class FeedLoader {
     func markAsSeen(_ itemID: String) { store.markAsSeen(itemID) }
     func markAsRead(_ itemID: String) { store.markAsRead(itemID) }
     func markAsClicked(_ itemID: String) { store.markAsClicked(itemID) }
+    func learn(fromOpening item: FeedItem) async { await store.learnCuratedPreference(from: item) }
     func markAsUnread(_ itemID: String) { store.markAsUnread(itemID) }
     func isRead(_ itemID: String) -> Bool { store.readItemIDs.contains(itemID) }
 
@@ -1421,10 +1425,12 @@ final class FeedLoader {
     }
 
     func toggleBookmark(_ itemID: String, listID: Int64? = nil) {
-        let targetListID = listID ?? store.preferredBookmarkListID
+        let openBox = selectedBookmarkListID
         Task {
-            try? await store.toggleBookmark(itemID: itemID, listID: targetListID)
+            try? await store.toggleBookmark(itemID: itemID, listID: listID ?? openBox)
             await refreshBookmarkState()
+            // The open box shows what it holds now.
+            if let openBox, selectedBookmarkListID == openBox { selectedBookmarkListID = openBox }
         }
     }
 
@@ -1590,7 +1596,7 @@ final class FeedLoader {
 
     // MARK: - Import Pipeline
 
-    private let importPipeline = ImportPipeline()
+    var importPipeline = ImportPipeline()
 
     /// Legacy addSources — still works but prefer importFeeds for new code.
     func addSources(_ newSources: [FeedSource]) {
@@ -1621,49 +1627,12 @@ final class FeedLoader {
     }
 
     /// Import feed URLs (paste, share sheet, etc.) with full validation.
-    /// Pass `skipValidation: true` when URLs come from URLResolver (already probed).
     /// Returns ImportResult for UI feedback.
-    func importFeeds(urls: [String], category: String = "Imported", skipValidation: Bool = false) async -> ImportResult {
+    func importFeeds(urls: [String], category: String = "Imported") async -> ImportResult {
         // P0-01: Identity for dedup uses normalizeURL; requestURL preserves
         // authorization/signed parameters for fetching. existingURLs tracks
         // canonical identities of sources already in the registry.
         let existingURLs = Set(store.registry.sources.map { OPMLParser.normalizeURL($0.url) })
-
-        if skipValidation {
-            // URLs already validated by URLResolver — skip probe, just dedup + register
-            var results: [ImportItemResult] = []
-            var newSources: [FeedSource] = []
-            var seenIdentities = existingURLs
-            for rawURL in urls {
-                let identity = OPMLParser.normalizeURL(rawURL)
-                let request = OPMLParser.requestURL(rawURL)
-                if seenIdentities.contains(identity) {
-                    results.append(ImportItemResult(url: rawURL, title: nil, status: .duplicate))
-                } else {
-                    seenIdentities.insert(identity)
-                    let kind = ImportPipeline.detectMediaKind(url: request, title: nil)
-                    let source = FeedSource(
-                        title: ImportPipeline.titleFromURL(request),
-                        url: request,  // P0-01: store the fetchable URL
-                        category: category, region: "imported", mediaKind: kind
-                    )
-                    newSources.append(source)
-                    results.append(ImportItemResult(url: rawURL, title: source.title, status: .imported))
-                }
-            }
-            if !newSources.isEmpty {
-                store.registry.sources = OPMLParser.deduplicateSources(
-                    store.registry.sources + newSources
-                )
-                persistImportedSources()
-                await TaxonomyStore.shared.build(
-                    from: store.registry.sources,
-                    sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
-                )
-                await fetchAndReloadAfterImport(newSources)
-            }
-            return ImportResult(items: results)
-        }
 
         let (result, sources) = await importPipeline.ingest(
             urls: urls, category: category, existingURLs: existingURLs

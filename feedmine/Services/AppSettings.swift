@@ -38,6 +38,7 @@ enum Keys {
 
     // Feed preset
     static let activePreset = "activePreset"
+    static let preferredBookmarkListID = "preferredBookmarkListID"
 
     // Source registry
     static let toggleDisabled = "toggleDisabled"
@@ -60,6 +61,12 @@ enum Keys {
 
 enum Settings {
     private static nonisolated(unsafe) let d = UserDefaults.standard
+
+    /// The box a tap on the bookmark saves to; without one, the default box.
+    static var preferredBookmarkListID: Int64? {
+        get { d.object(forKey: Keys.preferredBookmarkListID) as? Int64 }
+        set { d.set(newValue, forKey: Keys.preferredBookmarkListID) }
+    }
 
     // MARK: Filters
     static var filterRegion: String? {

@@ -4,6 +4,8 @@ enum FeedEmptyMode: Equatable {
     case noSourcesEnabled
     case fetching(topic: String, fetched: Int, total: Int)
     case noResults(topic: String)
+    /// "Last clicked" before anything was opened.
+    case nothingOpened
     case generic
 }
 
@@ -99,6 +101,7 @@ enum FeedEmptyDisplay: Equatable {
         case .noSourcesEnabled: return "globe.americas.fill"
         case .fetching: return "magnifyingglass"
         case .noResults: return "tray"
+        case .nothingOpened: return "clock.arrow.circlepath"
         case .generic:
             // The session's `.generic` is a published edition with no cards; the legacy page's five icons
             // are its own loading state, its fetch errors and whether it has a source at all — none of
@@ -122,6 +125,12 @@ enum FeedEmptyDisplay: Equatable {
         switch mode {
         case .noSourcesEnabled:
             return String(localized: "No sources enabled", comment: "Empty state title")
+        case .nothingOpened:
+            return String(localized: "Nothing opened yet", comment: "Empty state title — Last clicked")
+        case .fetching(let topic, _, _) where topic.isEmpty:
+            return String(localized: "Filtering articles...", comment: "Empty state title — filter in progress")
+        case .noResults(let topic) where topic.isEmpty:
+            return String(localized: "No articles yet", comment: "Empty state title")
         case .fetching(let topic, _, _):
             return String(localized: "Searching for \(topic)...", comment: "Empty state title — fetching")
         case .noResults(let topic):
@@ -154,6 +163,10 @@ enum FeedEmptyDisplay: Equatable {
         switch mode {
         case .noSourcesEnabled:
             return String(localized: "Enable some countries or topics in Filters to start seeing content.", comment: "Empty state description")
+        case .nothingOpened:
+            return String(localized: "The posts you open are kept here.", comment: "Empty state description — Last clicked")
+        case .fetching(let topic, _, _) where topic.isEmpty:
+            return circadian
         case .fetching(let topic, _, let total):
             return String(localized: "We're fetching the latest articles from \(total) sources in \(topic). They'll appear here as they arrive.", comment: "Empty state description — fetching")
         case .noResults:
@@ -165,7 +178,7 @@ enum FeedEmptyDisplay: Equatable {
             } else if facts.fetchErrorCount > 0 && facts.totalFetched == 0 {
                 return String(localized: "All \(facts.fetchErrorCount) sources failed to load. Check your internet connection and pull to refresh.", comment: "Empty state description")
             } else if !facts.hasAnySource {
-                return String(localized: "Add .opml files to the Resources/Feeds folder in Xcode and rebuild the app.", comment: "Empty state description")
+                return String(localized: "Enable some countries or topics in Filters to start seeing content.", comment: "Empty state description")
             } else {
                 return circadian
             }

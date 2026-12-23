@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import FeedDomain
 import FeedStorage
 
@@ -74,10 +75,12 @@ struct LegacyCardContent: Hashable, Sendable {
     let excerpt: String
     let url: String
     let imageURL: String?
+    let audioURL: String?
     let publishedAt: Date
     let fetchedAt: Date
 
-    init(snapshot: BookmarkSnapshot) {
+    init(snapshot: BookmarkSnapshot, audioURL: String? = nil) {
+        self.audioURL = audioURL
         self.itemID = snapshot.itemID
         self.sourceURL = snapshot.sourceURL ?? ""
         self.sourceTitle = snapshot.sourceTitle ?? ""
@@ -145,29 +148,38 @@ struct LegacyContentProjection: Sendable {
     /// bookmark intact and resolvable through the snapshot (ADR-004 invariant 11).
     @MainActor
     func write(_ content: LegacyCardContent, alias: LegacyItemMapping) async throws {
-        try await bookmarks.contentDB.write { db in
-            try db.execute(sql: """
-                INSERT INTO feed_item
-                    (id, source_url, source_title, region, category, title, excerpt, url,
-                     image_url, published_at, fetched_at, is_read)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                ON CONFLICT(id) DO NOTHING
-                """, arguments: [
-                    content.itemID,
-                    content.sourceURL,
-                    content.sourceTitle,
-                    content.region,
-                    content.category,
-                    content.title,
-                    content.excerpt,
-                    content.url,
-                    content.imageURL,
-                    Int(content.publishedAt.timeIntervalSince1970),
-                    Int(content.fetchedAt.timeIntervalSince1970),
-                ])
-        }
+        try await bookmarks.contentDB.write { try Self.insert(content, in: $0) }
         try await bookmarks.synchronizeRetentionPin(itemID: content.itemID)
         try mappings.recordItemMapping(alias, in: database)
+    }
+
+    /// Puts an opened card in the click history, which "Last clicked" reads from the content database.
+    @MainActor
+    func recordOpened(_ content: LegacyCardContent, alias: LegacyItemMapping, at: Date) async throws {
+        try await bookmarks.contentDB.write { db in
+            try Self.insert(content, in: db)
+            let now = Int(at.timeIntervalSince1970)
+            try db.execute(sql: """
+                UPDATE feed_item
+                SET is_read = 1, opened_at = ?, clicked_at = ?, consumed_at = COALESCE(consumed_at, ?)
+                WHERE id = ?
+                """, arguments: [now, now, now, content.itemID])
+        }
+        try mappings.recordItemMapping(alias, in: database)
+    }
+
+    private static func insert(_ content: LegacyCardContent, in db: Database) throws {
+        try db.execute(sql: """
+            INSERT INTO feed_item
+                (id, source_url, source_title, region, category, title, excerpt, url,
+                 image_url, audio_url, published_at, fetched_at, is_read)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            ON CONFLICT(id) DO NOTHING
+            """, arguments: [
+                content.itemID, content.sourceURL, content.sourceTitle, content.region, content.category,
+                content.title, content.excerpt, content.url, content.imageURL, content.audioURL,
+                Int(content.publishedAt.timeIntervalSince1970), Int(content.fetchedAt.timeIntervalSince1970),
+            ])
     }
 
     /// Whether the content row says the article was opened.

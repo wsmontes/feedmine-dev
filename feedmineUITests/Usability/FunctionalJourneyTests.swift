@@ -1,0 +1,293 @@
+import XCTest
+
+/// The journeys a reader takes with their own things: what they save, collect, search for, add, turn off and
+/// block. Each one checks what the reader gets at the end, on the real feed, and not that a screen opened.
+@MainActor
+final class FunctionalJourneyTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() { continueAfterFailure = false }
+
+    override func tearDown() {
+        guard testRun?.failureCount ?? 0 > 0 else { return }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "failure"
+        shot.lifetime = .keepAlways
+        add(shot)
+        print("SCREEN \(app.staticTexts.allElementsBoundByIndex.prefix(40).map { $0.label })")
+    }
+
+    func testASavedCardIsInItsBoxAndTheFeedComesBack() throws {
+        launch()
+        let card = try findCard()
+        let title = title(of: card)
+        card.buttons["card.bookmark"].tap()
+        openFirstBox()
+        XCTAssertTrue(cardTitled(title).waitForExistence(timeout: 20), "\(title) must be in its box")
+
+        backToTheFeed()
+    }
+
+    /// A box already visited shows what was saved after the visit, and lets go of what was unsaved.
+    func testABoxVisitedAgainHasWhatWasSavedSince() throws {
+        launch()
+        let first = try findCard()
+        let firstTitle = title(of: first)
+        first.buttons["card.bookmark"].tap()
+        openFirstBox()
+        XCTAssertTrue(cardTitled(firstTitle).waitForExistence(timeout: 20), "\(firstTitle) must be in its box")
+
+        backToTheFeed()
+        app.swipeUp()
+        app.swipeUp()
+        let second = try findCard()
+        let secondTitle = title(of: second)
+        XCTAssertNotEqual(firstTitle, secondTitle)
+        second.buttons["card.bookmark"].tap()
+        openFirstBox()
+        XCTAssertTrue(cardTitled(secondTitle).waitForExistence(timeout: 20), "\(secondTitle) was saved after the first visit")
+        cardTitled(secondTitle).buttons["card.bookmarkBox"].firstMatch.tap()
+        tap(app.buttons["Remove from Box"], "Remove from Box")
+        XCTAssertTrue(waitUntil(20) { !self.cardTitled(secondTitle).exists }, "\(secondTitle) must leave the box")
+        XCTAssertTrue(cardTitled(firstTitle).exists, "and only that one")
+
+        backToTheFeed()
+        openFirstBox()
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(cardTitled(secondTitle).exists, "\(secondTitle) was taken out of the box")
+    }
+
+    func testACollectedSourceHasItsOwnFeedAndFilter() throws {
+        launch()
+        let card = try findCard()
+        let source = source(of: card)
+        let name = "Journey \(Int.random(in: 1000...9999))"
+        openMenu(of: card, "Add Source to Collection")
+        type(name, into: app.textFields["Collection name"])
+        tap(app.buttons["Create Collection"], "Create Collection")
+        tap(app.navigationBars.buttons["Done"], "Done")
+
+        more("Source Collections")
+        tap(app.staticTexts[name], "the collection")
+        tap(app.buttons["Open Collection Feed"], "Open Collection Feed")
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ posts' OR label == '1 sources'"))
+                .firstMatch.waitForExistence(timeout: 30), "The collection's feed must open"
+        )
+        tap(app.navigationBars.buttons["Done"].firstMatch, "Done")
+        tap(app.navigationBars[name].buttons.firstMatch, "Back")
+        tap(app.navigationBars.buttons["Done"].firstMatch, "Done")
+
+        choosePreset(name)
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "The collection must fill the feed")
+        XCTAssertEqual(Set(sourcesOnScreen()), [source], "Only the collected source may be in it")
+    }
+
+    func testASearchSavedAsASmartBookmarkBecomesAFeed() {
+        launch()
+        app.buttons["search-button"].firstMatch.tap()
+        let contents = app.buttons["search-contents-toggle"]
+        XCTAssertTrue(contents.waitForExistence(timeout: 10))
+        if contents.value as? String != "selected" { contents.tap() }
+        type("music\n", into: app.textFields["unified-search-field"])
+        XCTAssertTrue(app.staticTexts["History & local content"].waitForExistence(timeout: 45))
+        more("Save as Smart Bookmark")
+        tap(app.alerts.buttons["Save"], "Save")
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 }, "The saved search must open as a feed")
+
+        more("Delete Smart Bookmark")
+        tap(app.alerts.buttons["Delete"], "Delete")
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 1 }, "The feed must come back")
+    }
+
+    func testAFeedAddedByAddressCanBeFoundAndRead() {
+        launch()
+        more("Add Feed")
+        let field = app.textFields.firstMatch.waitForExistence(timeout: 10) ? app.textFields.firstMatch : app.textViews.firstMatch
+        type("https://www.githubstatus.com/history.rss", into: field)
+        tap(app.navigationBars.buttons["Add"], "Add")
+        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Import All'")).firstMatch
+        if all.waitForExistence(timeout: 30) { all.tap() }
+        let done = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'imported' OR label CONTAINS 'already in'"))
+        XCTAssertTrue(done.firstMatch.waitForExistence(timeout: 40), "The address must be imported")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        app.buttons["search-button"].firstMatch.tap()
+        type("GitHub Status\n", into: app.textFields["unified-search-field"])
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-result-' AND label CONTAINS[c] 'GitHub Status'"))
+        tap(row.firstMatch, "the added source", timeout: 30)
+        XCTAssertTrue(posts.firstMatch.waitForExistence(timeout: 30), "Its posts must show")
+    }
+
+    func testLastClickedShowsWhatWasOpened() throws {
+        launch()
+        let card = try findCard()
+        let title = title(of: card)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.72)).tap()
+        tap(app.navigationBars.buttons["Close"], "Close", timeout: 20)
+        choosePreset("Last clicked")
+        XCTAssertTrue(cardTitled(title).waitForExistence(timeout: 30), "\(title) was the last one opened")
+    }
+
+    func testASourceTurnedOffLeavesTheFeed() throws {
+        launch()
+        let card = try findCard()
+        let source = source(of: card)
+        openMenu(of: card, "View Source")
+        tap(app.buttons["Disable"], "Disable", timeout: 20)
+        XCTAssertTrue(app.buttons["Enable"].waitForExistence(timeout: 10))
+        tap(app.navigationBars.buttons["Done"], "Done")
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 && !self.sourcesOnScreen().contains(source) },
+                      "\(source) was turned off and is still in the feed")
+        for _ in 0..<12 {
+            app.swipeUp()
+            XCTAssertFalse(sourcesOnScreen().contains(source), "\(source) was turned off and came back")
+        }
+    }
+
+    func testABlockedWordHidesItsCards() throws {
+        launch()
+        let card = try findCard()
+        let title = title(of: card)
+        let word = try XCTUnwrap(
+            title.components(separatedBy: CharacterSet.letters.inverted).max { $0.count < $1.count }
+        )
+        more("Settings")
+        let filters = app.buttons["Content Filters"]
+        for _ in 0..<5 where !filters.isHittable { app.swipeUp() }
+        tap(filters, "Content Filters")
+        let add = app.buttons["Add Keywords…"]
+        for _ in 0..<5 where !add.isHittable { app.swipeUp() }
+        tap(add, "Add Keywords")
+        type("Journey", into: app.alerts.textFields.element(boundBy: 0))
+        type(word, into: app.alerts.textFields.element(boundBy: 1))
+        tap(app.alerts.buttons["Add"], "Add")
+        while app.navigationBars.buttons["Done"].firstMatch.exists { app.navigationBars.buttons["Done"].firstMatch.tap(); sleep(1) }
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 && !self.cardTitled(title).exists },
+                      "'\(word)' is blocked and \(title) is still shown")
+    }
+
+    func testLinksOpenASourceAndImportAFeed() throws {
+        launch()
+        app.open(try XCTUnwrap(URL(string: "feedmine://source?url=https://www.githubstatus.com/history.rss")))
+        XCTAssertTrue(posts.firstMatch.waitForExistence(timeout: 30), "The link must open the source")
+        tap(app.navigationBars.buttons["Done"], "Done")
+        app.open(try XCTUnwrap(URL(string: "feedmine://import?url=https://www.githubstatus.com/history.rss")))
+        let said = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'imported' OR label CONTAINS 'already'"))
+        XCTAssertTrue(said.firstMatch.waitForExistence(timeout: 30), "The reader must be told what happened")
+    }
+
+    func testAnExportHasTheReadersSources() {
+        launch()
+        more("Export")
+        app.swipeUp()
+        let opml = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '<opml'")).firstMatch
+        XCTAssertTrue(opml.waitForExistence(timeout: 30), "The export must have content")
+        XCTAssertTrue(opml.label.contains("xmlUrl"), "and the sources in it")
+        for _ in 0..<4 where !app.buttons["Copy to Clipboard"].isHittable { app.swipeUp() }
+        tap(app.buttons["Copy to Clipboard"], "Copy to Clipboard")
+    }
+
+    // MARK: - What a reader does
+
+    private func launch() {
+        app.launchArguments = [
+            "-ui-testing", "-AppleLanguages", "(en)", "-UITestSkipOnboarding", "-UITestResetFilters",
+        ]
+        app.launch()
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "The feed must show cards")
+    }
+
+    private func openFirstBox() {
+        tap(app.buttons["bookmark-boxes-button"], "Bookmarks")
+        tap(app.buttons["bookmarkBox.row"].firstMatch, "a box")
+    }
+
+    private func backToTheFeed() {
+        tap(app.buttons["bookmark-boxes-button"], "Bookmarks")
+        tap(app.buttons["All Articles"], "All Articles")
+        XCTAssertTrue(waitUntil(30) { self.cards.count > 1 }, "The feed must come back")
+    }
+
+    private func more(_ item: String) {
+        tap(app.buttons["more-menu"], "More")
+        tap(app.buttons[item], item)
+    }
+
+    private func choosePreset(_ name: String) {
+        tap(app.buttons["filter-button"], "Filters")
+        tap(app.buttons["preset-picker"], "the preset picker")
+        let option = app.buttons[name]
+        for _ in 0..<6 where !option.isHittable { app.collectionViews.element(boundBy: app.collectionViews.count - 1).swipeUp() }
+        tap(option, name)
+        tap(app.buttons["filter-done"], "Done")
+    }
+
+    private func openMenu(of card: XCUIElement, _ item: String) {
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.72)).press(forDuration: 1.2)
+        tap(app.buttons[item], item)
+    }
+
+    private func type(_ text: String, into field: XCUIElement) {
+        tap(field, "the text field")
+        field.typeText(text)
+    }
+
+    private func tap(_ element: XCUIElement, _ name: String, timeout: TimeInterval = 10) {
+        // A sheet that is still leaving covers what is under it.
+        XCTAssertTrue(
+            element.waitForExistence(timeout: timeout) && waitUntil(5) { element.isHittable },
+            "\(name) must be on screen"
+        )
+        element.tap()
+    }
+
+    // MARK: - What a reader sees
+
+    private var cards: XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed-item-'"))
+    }
+
+    /// The posts of a source's own page.
+    private var posts: XCUIElementQuery {
+        app.staticTexts.matching(NSPredicate(format: "label MATCHES '[1-9][0-9]* posts'"))
+    }
+
+    /// An article whose text is on screen.
+    private func findCard() throws -> XCUIElement {
+        for _ in 0..<25 {
+            for card in cards.allElementsBoundByIndex.prefix(5)
+            where card.exists && card.frame.midY > 190 && card.frame.midY < app.frame.height - 160 {
+                if !card.staticTexts["Podcast"].exists, !card.staticTexts["Video"].exists,
+                   card.buttons["card.bookmark"].isHittable { return card }
+            }
+            app.swipeUp(velocity: 500)
+            sleep(1)
+        }
+        throw XCTSkip("No article in 25 screens of feed")
+    }
+
+    /// A card's label is "title from source".
+    private func title(of card: XCUIElement) -> String {
+        card.label.range(of: " from ", options: .backwards).map { String(card.label[..<$0.lowerBound]) } ?? card.label
+    }
+
+    private func source(of card: XCUIElement) -> String {
+        card.label.range(of: " from ", options: .backwards).map { String(card.label[$0.upperBound...]) } ?? ""
+    }
+
+    private func sourcesOnScreen() -> [String] { cards.allElementsBoundByIndex.filter { $0.exists }.map { source(of: $0) } }
+
+    private func cardTitled(_ title: String) -> XCUIElement {
+        cards.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    private func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return condition()
+    }
+}

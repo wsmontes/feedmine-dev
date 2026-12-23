@@ -31,15 +31,12 @@ import FeedStorage
 /// is missing; a step that fails marks the operation failed and throws, rather than reporting an action
 /// as done that a relaunch would not show.
 ///
-/// `setRead` takes the same path with one fewer step, and the missing step is a decision rather than an
-/// omission: read has no authority row in `user.sqlite`, and the legacy half (the content row and the
-/// legacy `feed_item.is_read` write) is the durable-state policy question the owner reserved. It is
-/// implemented for the runtime's own state — the same durable subject, the runtime projection, the
-/// confirmed state — and named, with evidence, in `docs/runtime-v2/read-state-report.md`.
+/// `setRead` takes the same path with one fewer step: read has no authority row in `user.sqlite`.
 struct RuntimeCardUserActions: FeedSessionUserActions {
     let cards: PublicationRepository
     let userState: UserStateBridge
     let legacy: LegacyContentProjection
+    let boxes: BookmarkBoxes
 
     @MainActor
     func setBookmarked(
@@ -53,18 +50,34 @@ struct RuntimeCardUserActions: FeedSessionUserActions {
         let at = Date()
         let subject = try LegacyUserSubject(card: card, legacy: legacy, at: at)
 
-        let outcome = await userState.setBookmarked(
-            itemID: subject.itemID,
-            wanted: wanted,
-            operationID: operationID,
-            snapshot: subject.snapshot,
-            at: at
-        )
-        guard outcome.state == .applied else {
-            throw RuntimeCardUserActionError.notDurable(
-                cardID,
-                reason: outcome.reason ?? "the user database write did not complete"
+        // A box the reader picked takes the card, or lets go of it. A plain tap saves to their own box, and
+        // on a saved card takes it out of every one: the mark it clears means "in some box".
+        var wanted = wanted
+        let targets: [Int64?]
+        if let box = boxes.take(operationID) {
+            wanted = try await !legacy.bookmarks.isBookmarked(itemID: subject.itemID, listID: box)
+            targets = [box]
+        } else if wanted {
+            targets = [boxes.preferred()]
+        } else {
+            let holding = try await legacy.bookmarks.boxes(holding: subject.itemID)
+            targets = holding.isEmpty ? [nil] : holding
+        }
+        for (index, box) in targets.enumerated() {
+            let outcome = await userState.setBookmarked(
+                itemID: subject.itemID,
+                wanted: wanted,
+                operationID: index == 0 ? operationID : "\(operationID)-\(index)",
+                listID: box,
+                snapshot: subject.snapshot,
+                at: at
             )
+            guard outcome.state == .applied else {
+                throw RuntimeCardUserActionError.notDurable(
+                    cardID,
+                    reason: outcome.reason ?? "the user database write did not complete"
+                )
+            }
         }
 
         if wanted {
@@ -99,15 +112,8 @@ struct RuntimeCardUserActions: FeedSessionUserActions {
 
     /// Marks one card read, durably (ADR-004 D6/D7, ADR-007 D5/D7; plan §5.2).
     ///
-    /// It is the bookmark's path with the halves this slice can take: the card becomes the same durable
-    /// subject (never the card id this runtime allocated), and the runtime's own projection of the read
-    /// intent is written through the bridge. The legacy half — the content row and the legacy
-    /// `feed_item.is_read` write — is deliberately **not** performed here: it is a durable-state policy
-    /// decision the plan reserves for the owner, named with its evidence in
-    /// `docs/runtime-v2/read-state-report.md`, and taking it silently would change what the legacy page
-    /// contains and what the unread badge counts. So the display id the presentation synthesizes is
-    /// never written anywhere by this path, and a read is durable inside the runtime: the history
-    /// projection's `read_at_ms` plus the `read` fact the session records under this same operation id.
+    /// The card becomes the same durable subject as a bookmark's, never the card id this runtime allocated.
+    /// The runtime's own projection of the read is written first, then the content row "Last clicked" shows.
     @MainActor
     func setRead(
         cardID: PublicationCardID,
@@ -129,6 +135,12 @@ struct RuntimeCardUserActions: FeedSessionUserActions {
                 cardID,
                 reason: outcome.reason ?? "the runtime projection of the read did not complete"
             )
+        }
+        do {
+            try await legacy.recordOpened(subject.content, alias: subject.alias, at: at)
+        } catch {
+            // The card is read all the same; only the click history misses it.
+            Log.feed.error("runtime-v2 click-not-recorded error=\(String(describing: error))")
         }
 
         return FeedSessionUserState(
@@ -162,6 +174,16 @@ struct RuntimeCardUserActions: FeedSessionUserActions {
     }
 }
 
+/// Which box a save goes to: the one the reader picked for this card, or else their preferred one.
+@MainActor
+final class BookmarkBoxes {
+    var preferred: () -> Int64? = { nil }
+    private var chosen: [String: Int64] = [:]
+
+    func choose(_ box: Int64, for operationID: String) { chosen[operationID] = box }
+    func take(_ operationID: String) -> Int64? { chosen.removeValue(forKey: operationID) }
+}
+
 /// One published card as durable user state: the subject both databases are keyed by, the bookmark's
 /// snapshot, the legacy content row, and the alias that resolves the subject to canonical content.
 ///
@@ -186,6 +208,8 @@ struct LegacyUserSubject {
             link = nil
         }
 
+        let media = try? CanonicalSearchRepository().media(of: payload.origin.originRecordID, in: legacy.database)
+
         let itemID = FeedItem.generateID(
             sourceURL: sourceURL,
             guid: nil,
@@ -196,21 +220,18 @@ struct LegacyUserSubject {
         let snapshot = BookmarkSnapshot(
             itemID: itemID,
             listID: legacy.bookmarks.defaultListID(),
-            title: payload.title ?? "",
+            title: FeedTextSanitizer.displayExcerpt(payload.title ?? "", limit: .max),
             url: link,
             sourceTitle: payload.origin.sourceDisplayName,
             sourceURL: sourceURL.isEmpty ? nil : sourceURL,
             excerpt: payload.primaryText.map { FeedTextSanitizer.displayExcerpt($0) },
-            // The payload's media references name published bytes by digest, and publication composes no
-            // media today: a digest is not an address, so the row declares none instead of one the
-            // legacy renderer would try to fetch.
-            mediaURL: nil,
+            mediaURL: media?.image,
             authoredAt: payload.publishedAt,
             capturedAt: at
         )
         self.itemID = itemID
         self.snapshot = snapshot
-        self.content = LegacyCardContent(snapshot: snapshot)
+        self.content = LegacyCardContent(snapshot: snapshot, audioURL: media?.audio)
         self.alias = LegacyItemMapper.mapping(
             legacyItemID: itemID,
             legacySourceURL: sourceURL,
@@ -485,12 +506,21 @@ final class V2FullRuntime {
             coordinator: coordinator,
             acquisition: acquisition,
             media: media.preparer,
+            // The runtime is handed only the sources the reader lets in, so a stored post from any other is
+            // one it does not know: turned off, removed, or read once on its own page.
             eligibility: FeedEligibilitySource { [sourceFacts] plan in
+                guard plan.plan.subjectSelection == nil else { return nil }
                 let rule = ReaderFilterRule(plan: plan.plan)
-                guard rule.isActive else { return nil }
-                let sources = sourceFacts.current()
-                if rule.needsCatalogue, sources == nil { throw ReaderFilterRule.CatalogueNotLoaded() }
-                return { rule.admits($0, source: sources?[$0.sourceKey.catalogIdentity]) }
+                let known = sourceFacts.current()
+                if known == nil, rule.needsCatalogue { throw ReaderFilterRule.CatalogueNotLoaded() }
+                guard let sources = known, !sources.isEmpty else {
+                    guard rule.isActive else { return nil }
+                    return { (candidate: SupplyCandidate) in rule.admits(candidate, source: nil) }
+                }
+                return { (candidate: SupplyCandidate) in
+                    guard let source = sources[candidate.sourceKey.catalogIdentity] else { return false }
+                    return rule.admits(candidate, source: source)
+                }
             },
             // A video's own record does not say it is one: the feed it came from does.
             kind: { candidate in

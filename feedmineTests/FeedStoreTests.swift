@@ -3091,6 +3091,57 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(store.visibleItems.map(\.id), ["newer-click", "older-click"])
     }
 
+    /// "No articles found for" named nothing when no topic was chosen.
+    func testAnEmptyPageWithoutATopicDoesNotNameOne() {
+        func title(_ mode: FeedEmptyMode) -> String {
+            FeedEmptyDisplay.legacy(FeedEmptyLegacyFacts(
+                mode: mode, isRefreshing: false, isInitial: false, sourceCount: 1, fetchErrorCount: 0,
+                totalFetched: 1, hasAnySource: true, disabledSourceCount: 0
+            )).title
+        }
+        XCTAssertEqual(title(.noResults(topic: "")), title(.generic))
+        XCTAssertNotEqual(title(.noResults(topic: "Music")), title(.generic))
+        XCTAssertNotEqual(title(.nothingOpened), title(.generic))
+    }
+
+    /// The feed's runtime tells the store what was opened, and a curated feed that adjusts itself learns from it.
+    func testACuratedFeedLearnsFromAnOpenedPost() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+
+        let store = try FeedStore(inMemory: true)
+        let source = FeedSource(
+            title: "Science", url: "https://science.example/feed", category: "Science", region: "global", language: "en"
+        )
+        store.registry.sources = [source]
+        let feed = try await store.createCuratedFeed(name: "Mine", definition: CuratedProfileDefinition(languages: ["en"]))
+        store.setPreset(.curatedFeed(curatedFeedID: feed.id, curatedFeedName: feed.name))
+        await store.learnCuratedPreference(from: FeedItem(
+            id: "card:1", sourceTitle: "Science", sourceURL: source.url, category: "Science", title: "Opened",
+            excerpt: "", url: "https://science.example/1", imageURL: nil, publishedAt: .now, region: "global", language: "en"
+        ))
+        let learned = try await store.curatedFeed(id: feed.id)
+        XCTAssertEqual(learned?.definition.evidence.last?.outcome, .opened)
+    }
+
+    /// The feed's runtime writes the click to the database, not to this store's memory.
+    func testLastClickedShowsAClickWrittenByTheRuntime() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+
+        let store = try FeedStore(inMemory: true)
+        _ = await store.persistFetchedItems([FeedItem(
+            id: "runtime-click", sourceTitle: "Example", sourceURL: "https://example.com/feed.xml", category: "Test",
+            title: "Opened", excerpt: "", url: "https://example.com/opened", imageURL: nil, publishedAt: .now,
+            region: "global", language: "en"
+        )])
+        try await store.db.write { try $0.execute(sql: "UPDATE feed_item SET is_read = 1, clicked_at = 1") }
+
+        store.setPreset(.lastClicked)
+        let shown = await waitUntil { store.visibleItems.map(\.id) == ["runtime-click"] }
+        XCTAssertTrue(shown)
+    }
+
     func testSmartFeedCachesContentMatchesAndMovesSeenItemsToTailOnReload() async throws {
         let previousPreset = Settings.activePreset
         defer { Settings.activePreset = previousPreset }
@@ -4369,6 +4420,14 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(store.visibleItems.first?.isBookmarked, false)
     }
 
+    /// The box the reader starred is still theirs after a relaunch.
+    func testThePreferredBoxSurvivesARelaunch() throws {
+        let previous = Settings.preferredBookmarkListID
+        defer { Settings.preferredBookmarkListID = previous }
+        try FeedStore(inMemory: true).preferredBookmarkListID = 42
+        XCTAssertEqual(try FeedStore(inMemory: true).preferredBookmarkListID, 42)
+    }
+
     /// FS-15: the podcast counters must follow ingestion instead of staying at their initial zero.
     func testPodcastCountersFollowIngestion() async throws {
         let store = try FeedStore(inMemory: true)
@@ -4469,6 +4528,35 @@ final class FeedStoreTests: XCTestCase {
             ).code,
             "en"
         )
+    }
+
+    /// A box is drawn as the reader left it: taking the last post out leaves it empty.
+    func testABoxLetsGoOfItsLastPost() throws {
+        let store = try FeedStore(inMemory: true)
+        let post = FeedItem(id: "only", sourceTitle: "S", sourceURL: "https://coffee.com/feed",
+                            category: "Coffee", title: "Only", excerpt: "E",
+                            url: "https://coffee.com/1", imageURL: nil, publishedAt: Date(),
+                            audioURL: nil, duration: nil, region: "global")
+        store.loadBookmarkFeed(items: [post])
+        XCTAssertEqual(store.visibleItems.map(\.id), ["only"])
+        store.loadBookmarkFeed(items: [])
+        XCTAssertEqual(store.visibleItems.map(\.id), [])
+    }
+
+    /// The catalogue does not know what the reader added, and the search has to.
+    func testSearchFindsASourceTheReaderAdded() async throws {
+        let store = try FeedStore(inMemory: true)
+        store.registry.sources = [
+            FeedSource(title: "Zqxv Status - Incident History", url: "https://status.test/history.rss",
+                       category: "Imported", region: "imported"),
+            FeedSource(title: "Zqxv news in the catalogue", url: "https://news.test/rss", category: "Tech"),
+        ]
+        store.search("zqxv", includeContents: false, demandOnlineContent: false)
+        for _ in 0..<400 where store.isSearchLoading { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(store.unifiedSearchResults.sources.map(\.feedURL), ["https://status.test/history.rss"])
+        store.search("zqxv -incident", includeContents: false, demandOnlineContent: false)
+        for _ in 0..<400 where store.isSearchLoading { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(store.unifiedSearchResults.sources.count, 0)
     }
 
 }

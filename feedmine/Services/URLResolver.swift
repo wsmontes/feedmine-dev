@@ -5,7 +5,6 @@ import Foundation
 /// Byte ceilings for user-controlled network responses.
 private enum DownloadLimit {
     static let feedDiscoveryHTML = 256_000  // HTML page for feed discovery
-    static let feedProbe = 64_000           // RSS/Atom/JSON feed validation
     static let opmlImport = 10_000_000      // remote OPML import
     static let lookupJSON = 1_000_000       // iTunes lookup response — JSON, tiny
 }
@@ -83,7 +82,11 @@ struct ResolveResult: Sendable {
 actor URLResolver {
     private let session: URLSession
 
-    init() {
+    init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+            return
+        }
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = 15
@@ -119,20 +122,7 @@ actor URLResolver {
     /// Resolve a single classified URL.
     func resolve(_ classified: ClassifiedURL) async -> ResolveResult {
         switch classified.kind {
-        case .feed:
-            // Path-based classification (.xml, /feed, /rss, .json) is a guess.
-            // Probe the URL to confirm it actually serves a feed before accepting
-            // it — a regular JSON API or misclassified page could otherwise be
-            // added as a source and fail silently on every fetch.
-            if await probeFeed(classified.url) {
-                return .success(classified, feeds: [
-                    ResolvedFeed(feedURL: classified.url.absoluteString, title: nil,
-                                sourceURL: classified.raw, mediaKind: .text)
-                ])
-            }
-            // Fall through to website discovery — the URL may have feed links
-            return await discoverFeeds(classified)
-        case .website:
+        case .feed, .website:
             return await discoverFeeds(classified)
         case .youtube:
             return await resolveYouTube(classified)
@@ -212,69 +202,19 @@ actor URLResolver {
 
     // MARK: - Feed Probe
 
-    /// Quick validation: is this URL actually serving a feed? A HEAD request
-    /// with a fast timeout confirms HTTP 200 + a feed-like Content-Type before
-    /// we accept the path-based guess. Falls back to a small ranged GET if the
-    /// server rejects HEAD.
-    private func probeFeed(_ url: URL) async -> Bool {
-        var head = URLRequest(url: url)
-        head.httpMethod = "HEAD"
-        head.timeoutInterval = 5
-        do {
-            let (_, response) = try await URLSession.shared.data(for: head)
-            guard let http = response as? HTTPURLResponse else { return false }
-            if http.statusCode == 405 || http.statusCode == 501 {
-                return await probeFeedRanged(url)
-            }
-            return http.statusCode == 200 && isFeedContentType(http)
-        } catch {
-            return await probeFeedRanged(url)
-        }
-    }
-
-    private func probeFeedRanged(_ url: URL) async -> Bool {
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 5
-        req.setValue("bytes=0-511", forHTTPHeaderField: "Range")
-        do {
-            // Stream with bytes(for:) instead of data(for:) — servers that
-            // ignore Range return the full body, and data(for:) would buffer
-            // it entirely before the prefix check. bytes(for:) lets us drain
-            // only the first 256 bytes (review finding).
-            let (asyncBytes, response) = try await URLSession.shared.bytes(for: req)
-            guard let http = response as? HTTPURLResponse else { return false }
-            guard (200...299).contains(http.statusCode) || http.statusCode == 206 else {
-                return false
-            }
-            var data = Data()
-            for try await byte in asyncBytes.prefix(256) {
-                data.append(byte)
-            }
-            let prefix = String(data: data, encoding: .utf8) ?? ""
-            let trimmed = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.hasPrefix("<?xml") || trimmed.hasPrefix("<rss")
-                || trimmed.hasPrefix("<feed") || trimmed.hasPrefix("<atom")
-                || trimmed.hasPrefix("{")
-        } catch {
-            return false
-        }
-    }
-
-    private nonisolated func isFeedContentType(_ response: HTTPURLResponse) -> Bool {
-        let contentType = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-        let feedTypes = ["application/rss+xml", "application/atom+xml",
-                         "application/feed+json", "application/json",
-                         "application/xml", "text/xml"]
-        return feedTypes.contains(where: { contentType.hasPrefix($0) })
-    }
-
     // MARK: - Feed Discovery (Website → Feed URL)
 
     private func discoverFeeds(_ classified: ClassifiedURL) async -> ResolveResult {
         let url = classified.url
 
-        // Strategy 1: Check <link rel="alternate"> in HTML
-        if let htmlFeeds = await parseHTMLForFeeds(url), !htmlFeeds.isEmpty {
+        // Strategy 1: the address itself is a feed, whatever its name says, or a page that names its feeds.
+        let page = await firstPart(of: url)
+        if let page, page.looksLikeFeedData {
+            return .success(classified, feeds: [
+                ResolvedFeed(feedURL: url.absoluteString, title: nil, sourceURL: classified.raw, mediaKind: .text)
+            ])
+        }
+        if let page, let htmlFeeds = parseHTMLForFeeds(page, at: url), !htmlFeeds.isEmpty {
             return .success(classified, feeds: htmlFeeds)
         }
 
@@ -291,17 +231,30 @@ actor URLResolver {
             ])
         }
 
-        return .failure(classified, .noFeedFound)
+        return .failure(classified, page == nil ? .unreachable : .noFeedFound)
+    }
+
+    /// The start of a page: its head names the feeds, and a feed says it is one in its first lines.
+    private func firstPart(of url: URL) async -> Data? {
+        guard let (bytes, response) = try? await session.bytes(from: url),
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
+        else { return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes.prefix(DownloadLimit.feedDiscoveryHTML) {
+                data.append(byte)
+                if data.count == 500, data.looksLikeFeedData { break }
+            }
+        } catch {
+            return data.isEmpty ? nil : data
+        }
+        return data
     }
 
     /// Parse HTML page for <link rel="alternate" type="application/rss+xml">
-    private func parseHTMLForFeeds(_ url: URL) async -> [ResolvedFeed]? {
-        // P1-12: Bound HTML downloads for feed discovery.
-        guard let (data, http) = try? await boundedDownload(
-            from: url, maxBytes: DownloadLimit.feedDiscoveryHTML, session: session
-        ), (200...299).contains(http.statusCode) else { return nil }
-
-        guard let html = String(data: data, encoding: .utf8) else { return nil }
+    private func parseHTMLForFeeds(_ page: Data, at url: URL) -> [ResolvedFeed]? {
+        // Not a strict decode: the page may be cut inside a character.
+        let html = String(decoding: page, as: UTF8.self)
 
         var feeds: [ResolvedFeed] = []
         let pattern = #"<link[^>]+rel\s*=\s*["']alternate["'][^>]*>"#
@@ -526,11 +479,6 @@ actor URLResolver {
     /// Quick check if a URL returns a valid feed (HTTP 200 + XML/JSON feed content).
     private func probeFeedURL(_ urlString: String) async -> Bool {
         guard let url = URL(string: urlString) else { return false }
-        // P1-12: Bound feed probe downloads to prevent memory spikes from
-        // large responses masquerading as feeds.
-        guard let (data, http) = try? await boundedDownload(
-            from: url, maxBytes: DownloadLimit.feedProbe, session: session
-        ), (200...299).contains(http.statusCode) else { return false }
-        return data.looksLikeFeedData
+        return await firstPart(of: url)?.looksLikeFeedData ?? false
     }
 }

@@ -222,6 +222,12 @@ public struct CanonicalSearchRepository: Sendable {
         let audioURL: String?
     }
 
+    /// The addresses of one record's picture and sound.
+    public func media(of record: OriginRecordID, in database: RuntimeDatabase) throws -> (image: String?, audio: String?) {
+        let claim = try database.read { try Self.media(recordIDs: [record.rawValue], in: $0)[record.rawValue] }
+        return (claim?.imageURL, claim?.audioURL)
+    }
+
     static func media(recordIDs: [Int64], in database: Database) throws -> [Int64: MediaClaim] {
         let placeholders = Array(repeating: "?", count: recordIDs.count).joined(separator: ", ")
         let rows = try Row.fetchAll(database, sql: """

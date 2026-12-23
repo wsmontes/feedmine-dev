@@ -94,7 +94,7 @@ final class CanonicalContentSearch {
             sourceTitle: source?.title ?? hit.sourceTitle ?? "",
             sourceURL: source?.url ?? hit.legacySourceURL ?? hit.sourceKey ?? "",
             category: source?.category ?? "",
-            title: hit.headline ?? hit.summary ?? "",
+            title: FeedTextSanitizer.displayExcerpt(hit.headline ?? hit.summary ?? ""),
             excerpt: FeedTextSanitizer.displayExcerpt(hit.summary ?? hit.bodyExcerpt ?? ""),
             url: hit.primaryLink ?? "",
             imageURL: hit.imageURL,

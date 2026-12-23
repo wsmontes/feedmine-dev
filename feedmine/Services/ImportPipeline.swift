@@ -414,7 +414,8 @@ private final class OPMLImportDelegate: NSObject, XMLParserDelegate, @unchecked 
 extension Data {
     var looksLikeFeedData: Bool {
         let prefix = String(prefix(500).compactMap { $0 < 128 ? Character(UnicodeScalar($0)) : nil })
-        return prefix.contains("<rss") || prefix.contains("<feed") || prefix.contains("<RDF")
-            || prefix.trimmingCharacters(in: .whitespaces).hasPrefix("{")
+        let start = prefix.lowercased()
+        return start.contains("<rss") || start.contains("<feed") || start.contains("<rdf")
+            || (start.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") && start.contains("jsonfeed.org"))
     }
 }

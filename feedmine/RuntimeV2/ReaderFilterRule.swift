@@ -48,6 +48,9 @@ struct ReaderFilterRule: Hashable, Sendable {
 
     var isPreset: Bool { preset != nil }
 
+    /// A chosen topic or content type is looked for past category and region switches.
+    var readsWholeCatalogue: Bool { contentType != .all || !taxonomyURLs.isEmpty }
+
     /// Whether an item can only be decided with its source's catalogue entry.
     var needsCatalogue: Bool {
         region != nil || !languages.isEmpty || preset != nil || contentType == .forum
@@ -123,10 +126,9 @@ struct ReaderFilterRule: Hashable, Sendable {
     @MainActor
     private static func scope(of rule: ReaderFilterRule, registry: SourceRegistry) async -> [FeedSource] {
         guard rule.isActive else { return registry.enabledSources }
-        let queriesWholeCatalogue = rule.contentType != .all || !rule.taxonomyURLs.isEmpty
         let sources: [FeedSource]
         let keys: [String]?
-        if queriesWholeCatalogue {
+        if rule.readsWholeCatalogue {
             let inputs = registry.eligibilityInputs()
             sources = inputs.sources
             keys = inputs.normalizedURLs

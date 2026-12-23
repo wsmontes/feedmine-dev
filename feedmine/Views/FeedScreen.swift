@@ -21,6 +21,7 @@ struct FeedScreen: View {
     @State private var selectedSource: SourceReference?
     @State private var sourceToCollect: SourceReference?
     @FocusState private var searchFocused: Bool
+    @State private var showsEverySource = false
     @State private var showSettings = false
     @State private var showSources = false
     @State private var showFilters = false
@@ -89,6 +90,7 @@ struct FeedScreen: View {
         if loader.sources.isEmpty || (!loader.isGlobalFeedsEnabled && !loader.isAnyCountryEnabled) {
             return .noSourcesEnabled
         }
+        if loader.activePreset.isLastClicked, loader.items.isEmpty { return .nothingOpened }
         if loader.hasActiveFilters && loader.items.isEmpty && (loader.loadingState == .refreshing || loader.isUrgentFetching) {
             return .fetching(
                 topic: activeTopic,
@@ -281,6 +283,7 @@ struct FeedScreen: View {
 
     private var searchObservedScreen: some View {
         lifecycleObservedScreen
+        .onChange(of: searchTerms) { _, _ in showsEverySource = false }
         .onChange(of: searchIncludesSources) { _, value in
             loader.searchIncludesSources = value
             if !searchTerms.isEmpty {
@@ -824,6 +827,8 @@ struct FeedScreen: View {
         .accessibilityValue(isOn.wrappedValue ? "selected" : "not selected")
     }
 
+    private static let foldedSources = 5
+
     private var unifiedSearchPanel: some View {
         let results = loader.unifiedSearchResults
         return ScrollView {
@@ -840,7 +845,10 @@ struct FeedScreen: View {
 
                 if !results.sources.isEmpty {
                     searchSectionHeader("Sources", count: results.sources.count, icon: "antenna.radiowaves.left.and.right")
-                    ForEach(results.sources) { source in
+                    // What was found in the texts comes after the sources: a long list would bury it.
+                    let isFolded = !showsEverySource && results.sources.count > Self.foldedSources
+                        && !(results.savedItems.isEmpty && results.localItems.isEmpty)
+                    ForEach(isFolded ? Array(results.sources.prefix(Self.foldedSources)) : results.sources) { source in
                         Button {
                             searchFocused = false
                             selectedSource = source.sourceReference
@@ -860,6 +868,12 @@ struct FeedScreen: View {
                                 Label("Add Source to Collection", systemImage: "rectangle.stack.badge.plus")
                             }
                         }
+                    }
+                    if isFolded {
+                        Button("Show all \(results.sources.count)") { showsEverySource = true }
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .accessibilityIdentifier("search-show-every-source")
                     }
                 }
 
@@ -897,7 +911,7 @@ struct FeedScreen: View {
         .accessibilityIdentifier("unified-search-results")
     }
 
-    private func searchSectionHeader(_ title: String, count: Int, icon: String) -> some View {
+    private func searchSectionHeader(_ title: LocalizedStringKey, count: Int, icon: String) -> some View {
         HStack(spacing: 7) {
             Image(systemName: icon)
             Text(title).fontWeight(.semibold)

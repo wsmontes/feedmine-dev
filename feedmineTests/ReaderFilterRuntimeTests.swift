@@ -379,6 +379,52 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         await fixture.full.teardown()
     }
 
+    /// A post stored from a source the reader does not let in is not shown.
+    func testAStoredPostOfASourceTheReaderTurnedOffIsNotShown() async throws {
+        let plan = try plan()
+        let fixture = try await RunningFixture(plan: plan)
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: [fixture.english.id: fixture.english]) { _ in }
+        let edition = try XCTUnwrap(try fixture.repository.activeEdition(for: plan.context)).editionID
+        XCTAssertEqual(
+            try fixture.repository.cards(in: edition).map(\.payload.title), ["Example post in English"]
+        )
+        await fixture.full.teardown()
+    }
+
+    /// Turning a source off takes its cards off the page at once, and turning it on brings them back.
+    func testASourceTurnedOffLeavesThePageOnScreen() async throws {
+        let plan = try plan()
+        let fixture = try await RunningFixture(plan: plan)
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        for _ in 0..<40 where fixture.delivered.last?.snapshot.cards.count ?? 0 < 2 {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let (snapshot, media) = try XCTUnwrap(fixture.delivered.last)
+        let presentation = MainFeedPresentation(store: FeedScreenStore(intentHandler: { _ in }))
+        presentation.beginSession(contextKey: snapshot.contextKey)
+        presentation.applySnapshot(snapshot, localMedia: media.images, audio: media.audio, sources: media.sources)
+        func titles() -> [String] { presentation.sections.flatMap(\.rows).map(\.item.title).sorted() }
+        XCTAssertEqual(titles().count, 2)
+
+        var off: Set<String> = [fixture.spanish.id]
+        presentation.turnedOff = { off.contains(OPMLParser.normalizeURL($0)) }
+        presentation.sourcesChanged()
+        XCTAssertEqual(titles(), ["Example post in English"])
+        XCTAssertFalse(presentation.hidesEveryCard)
+
+        off.insert(fixture.english.id)
+        presentation.sourcesChanged()
+        XCTAssertEqual(titles(), [])
+        XCTAssertTrue(presentation.hidesEveryCard)
+
+        off = []
+        presentation.sourcesChanged()
+        XCTAssertEqual(titles().count, 2)
+        await fixture.full.teardown()
+    }
+
     /// A feed that ended is asked again when the reader comes back or the network does.
     func testAFeedThatEndedGoesOnWhenTheReaderReturns() async throws {
         let plan = try plan()

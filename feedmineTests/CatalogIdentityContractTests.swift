@@ -223,37 +223,70 @@ final class CatalogIdentityContractTests: XCTestCase {
         XCTAssertEqual(sources.count, 1)
     }
 
-    /// skipValidation path in FeedLoader preserves request URL.
+    /// An import keeps the address that can be fetched.
     @MainActor
-    func testSkipValidationPreservesRequestURL() async throws {
+    func testAnImportKeepsTheRequestURL() async throws {
         let store = try FeedStore(inMemory: true)
         let loader = FeedLoader(store: store)
+        loader.importPipeline = ImportPipeline(probe: { _ in .success(title: "A feed") })
         let signedURL = "https://private.example/feed.xml?temp_url_sig=abc123&expires=999"
         let result = await loader.importFeeds(
-            urls: [signedURL], category: "Test", skipValidation: true
+            urls: [signedURL], category: "Test"
         )
         XCTAssertEqual(result.importedCount, 1)
         let imported = store.registry.sources.filter { $0.region == "imported" }
         XCTAssertEqual(imported.count, 1)
         let source = try XCTUnwrap(imported.first)
         XCTAssertTrue(source.url.contains("temp_url_sig=abc123"),
-                      "skipValidation stripped signed params: \(source.url)")
+                      "the import stripped signed params: \(source.url)")
     }
 
-    /// skipValidation dedups against existing sources by identity.
+    /// An import finds what is already there by identity.
     @MainActor
-    func testSkipValidationDedupAgainstExisting() async throws {
+    func testAnImportFindsWhatIsAlreadyThere() async throws {
         let store = try FeedStore(inMemory: true)
         let loader = FeedLoader(store: store)
+        loader.importPipeline = ImportPipeline(probe: { _ in .success(title: "A feed") })
         // First import with a tracking param
         let url1 = "https://example.com/feed.xml?temp_url_sig=secret123"
-        let r1 = await loader.importFeeds(urls: [url1], skipValidation: true)
+        let r1 = await loader.importFeeds(urls: [url1])
         XCTAssertEqual(r1.importedCount, 1)
         // Second import with different tracking param — same identity
         let url2 = "https://example.com/feed.xml?temp_url_sig=different456"
-        let r2 = await loader.importFeeds(urls: [url2], skipValidation: true)
+        let r2 = await loader.importFeeds(urls: [url2])
         XCTAssertEqual(r2.duplicateCount, 1, "Same-identity URL not deduped")
         XCTAssertEqual(r2.importedCount, 0)
+    }
+
+    /// What an address is, its content says: a feed under any name, a page that names its feed however long
+    /// it is, and nothing at all, which the reader is told.
+    func testAnAddressIsResolvedByWhatItAnswers() async throws {
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.answer { request in
+            switch request.url?.path {
+            case "/history.rss":
+                return (200, [:], Data("<?xml version=\"1.0\"?><rss><channel><title>T</title></channel></rss>".utf8))
+            case "/news":
+                let page = "<html><head><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/all.rss\"></head>"
+                    + String(repeating: "<p>text</p>", count: 60_000)
+                return (200, ["Content-Length": "\(page.utf8.count)"], Data(page.utf8))
+            case "/plain": return (200, [:], Data("<html></html>".utf8))
+            default: return (404, [:], Data())
+            }
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        let resolver = URLResolver(session: URLSession(configuration: configuration))
+        func resolve(_ address: String) async throws -> ResolveResult {
+            await resolver.resolve(try XCTUnwrap(InputParser.parse(address).first))
+        }
+        let feed = try await resolve("https://status.test/history.rss")
+        XCTAssertEqual(feed.feeds.map(\.feedURL), ["https://status.test/history.rss"])
+        let page = try await resolve("https://paper.test/news")
+        XCTAssertEqual(page.feeds.map(\.feedURL), ["https://paper.test/all.rss"])
+        let nothing = try await resolve("https://paper.test/plain")
+        XCTAssertEqual(nothing.feeds.count, 0)
+        XCTAssertEqual(nothing.error, .noFeedFound)
     }
 
     /// OPML validate: true path preserves titles/URLs through probes.
@@ -305,9 +338,10 @@ final class CatalogIdentityContractTests: XCTestCase {
     func testEmptyImportedSourcesClearsSQLiteTable() async throws {
         let store = try FeedStore(inMemory: true)
         let loader = FeedLoader(store: store)
+        loader.importPipeline = ImportPipeline(probe: { _ in .success(title: "A feed") })
 
         // Import a source — should appear in SQLite
-        _ = await loader.importFeeds(urls: ["https://example.com/feed.xml?auth=secret"], skipValidation: true)
+        _ = await loader.importFeeds(urls: ["https://example.com/feed.xml?auth=secret"])
         var imported = try store.userRepo.loadImportedSources()
         XCTAssertEqual(imported.count, 1, "Should have 1 imported source in SQLite")
 

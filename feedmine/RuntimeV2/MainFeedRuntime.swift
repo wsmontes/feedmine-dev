@@ -305,6 +305,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         switch presentation.pageSource {
         case .legacyPage:
             return nil
+        case .sessionSnapshot where presentation.hidesEveryCard && !isTurningPage:
+            return .empty(.generic)
         case .sessionSnapshot:
             return MainFeedSessionSurface.forSession(
                 snapshot: presentation.snapshot,
@@ -517,14 +519,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         let surface = surfaceContexts.mainFeed(loader: loader)
         claimedSelection = surface.contextKeyText
         // The launch's own selection is the session's from the start, so the session's surface says "not
-        // yet" rather than materializing the cached legacy page it is about to replace. A box the reader
-        // has *opened* is not that: it is a selection whose legacy page is already theirs, and an attach
-        // that runs again while it is open (the box picker's own sheet dismissing re-runs it, measured
-        // 2026-09-18 - baseline §8.62) must not take that page away before the session can replace it.
-        presentation.beginSession(
-            contextKey: surface.contextKeyText,
-            drawingLegacyUntilSnapshot: loader.selectedBookmarkListID != nil
-        )
+        // yet" rather than materializing the cached legacy page it is about to replace.
+        presentation.beginSession(contextKey: surface.contextKeyText)
         presentation.attach(loader)
         startSession(full: full, surface: surface, loader: loader)
     }
@@ -532,11 +528,12 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// The selection the session currently owns, mirrored here because this is what decides whether a
     /// move is one the runtime serves.
     private var claimedSelection: String?
-    /// Whether the runtime composes the selection on screen. A Smart Feed's and the click history's cards are
-    /// stored posts: a session for one would draw the whole supply under a title that promised those.
+    private let boxes = BookmarkBoxes()
+    /// Whether the runtime composes the selection on screen. A box's, a Smart Feed's and the click history's
+    /// cards are stored posts: a session for one would draw the whole supply under a title that promised those.
     private static func composes(_ loader: FeedLoader) -> Bool {
-        loader.selectedBookmarkListID != nil
-            || !(loader.activePreset.isSmartFeed || loader.activePreset.isLastClicked)
+        loader.selectedBookmarkListID == nil
+            && !loader.activePreset.isSmartFeed && !loader.activePreset.isLastClicked
     }
 
     /// The current source-catalogue snapshot registered with the one acquisition owner.
@@ -548,12 +545,16 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     ///
     /// It belongs to one set of reader filters: a filter narrows what is worth fetching.
     private var launchDescriptors: LaunchSources?
+    /// The sources last worked out, kept while the next ones are.
+    private var letIn: LaunchSources?
 
     private struct LaunchSources {
         let rule: ReaderFilterRule
         let descriptors: [V2AcquisitionSourceDescriptor]
-        /// What the runtime may know a source by: the whole catalogue, or only a preset's own.
+        /// The sources the reader lets in: what is not here is not shown, however it was stored.
         let facts: [String: FeedSource]
+        /// Whether `facts` is a list the reader made, where being absent means being taken out.
+        let isCollection: Bool
     }
     private var editorialTask: Task<Void, Never>?
     private var isCatalogueObservationAttached = false
@@ -691,41 +692,43 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             Log.feed.error("runtime-v2 preset-sources-unreadable error=\(String(describing: error))")
         }
         let sources = await ReaderFilterRule.scope(for: plan, registry: loader.sourceRegistry, preset: preset)
-        let catalogue = loader.sourceRegistry.lookupSnapshot().sourcesByNormalizedURL
+        let lookup = loader.sourceRegistry.lookupSnapshot()
+        let enabled = loader.sourceRegistry.enabledSources
         let narrows = rule.isPreset && preset != nil
+        var isCollection = false
+        if narrows, case .members = preset { isCollection = true }
         let launch = await Task.detached(priority: .userInitiated) {
-            LaunchSources(
+            let facts = !narrows && rule.readsWholeCatalogue
+                ? lookup.sourcesByNormalizedURL.filter { !lookup.explicitlyDisabledURLs.contains($0.key) }
+                : Dictionary((narrows ? sources : enabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return LaunchSources(
                 rule: rule,
                 descriptors: V2AcquisitionSourceDescriptor.descriptors(for: sources),
-                facts: narrows ? Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) : catalogue
+                facts: facts,
+                isCollection: isCollection
             )
         }.value
         if presetRevision == loader.presetSourcesRevision,
            revision == loader.sourceRegistry.sourceRevision,
            enablement == loader.sourceRegistry.enablementRevision {
             launchDescriptors = launch
+            letIn = launch
         }
         return launch
     }
 
     /// Adopts a selection the reader moved to, when its cards are ones the runtime can compose.
     ///
-    /// The presentation reports every move off the session's selection and this decides. A bookmark box is
-    /// a selection whose cards are the reader's saved subjects (baseline §8.59, §8.60), and a preset is one
-    /// whose cards come from its own sources: each gets a session of its own. A Smart Feed and the click
-    /// history do not (`composes`), and keep the page read from what is stored.
+    /// The presentation reports every move off the session's selection and this decides: a preset gets a
+    /// session of its own, and what is only stored (`composes`) keeps the page read from there.
     private func adoptSelectionIfNeeded(_ contextKey: String) {
         guard ownsAcquisition, let full = composition?.full, let loader else { return }
         guard contextKey != claimedSelection else { return }
         guard Self.composes(loader) else { return }
         let surface = surfaceContexts.mainFeed(loader: loader)
         claimedSelection = surface.contextKeyText
-        // A box's saved cards are already on screen. A preset's stored page is the old engine's, with whatever
-        // it last fetched: the reader waits for the real one instead.
-        presentation.beginSession(
-            contextKey: surface.contextKeyText,
-            drawingLegacyUntilSnapshot: loader.selectedBookmarkListID != nil
-        )
+        // The stored page is the old engine's, with whatever it last fetched: the reader waits for the real one.
+        presentation.beginSession(contextKey: surface.contextKeyText)
         startSession(full: full, surface: surface, loader: loader)
     }
 
@@ -742,7 +745,17 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         loader.useCanonicalContentSearch(
             CanonicalContentSearch(database: full.database, registry: loader.sourceRegistry)
         )
+        presentation.isSaved = { [weak loader] in loader?.savedIDs.contains($0) ?? false }
+        boxes.preferred = { [weak loader] in loader?.preferredBookmarkListID }
         presentation.catalogued = { [weak loader] in loader?.source(forURL: $0) }
+        presentation.turnedOff = { [weak self, weak loader] url in
+            guard let self, let loader, let letIn = self.letIn,
+                  letIn.facts[OPMLParser.normalizeURL(url)] == nil
+            else { return false }
+            // A source the catalogue has not named yet was not turned off by anyone.
+            return letIn.isCollection
+                || (loader.source(forURL: url) != nil && !loader.sourceRegistry.isSourceEnabled(url))
+        }
         loader.clearRuntimeHistory = { Task { await full.clearHistory() } }
         loader.runtimePage = { [weak presentation] in presentation?.sections.flatMap(\.rows) ?? [] }
         sessionTask?.cancel()
@@ -767,7 +780,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             await full.start(
                 plan: surface,
                 renderEnvironment: MainFeedPresentation.renderEnvironment(),
-                userActions: Self.durableUserActions(full: full, loader: loader),
+                userActions: Self.durableUserActions(full: full, loader: loader, boxes: self.boxes),
                 onSnapshot: { [weak self] snapshot, media in
                     self?.presentation.applySnapshot(
                         snapshot, localMedia: media.images, audio: media.audio, sources: media.sources
@@ -823,6 +836,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             await full.reportArrivals { [weak self] arrival in
                 Task { @MainActor in self?.arrivals.add(arrival) }
             }
+            self.presentation.sourcesChanged()
             await full.watch(
                 descriptors: launch.descriptors,
                 sources: launch.facts
@@ -837,14 +851,6 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 self.catalogueKinds = launch.descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
-            // A session the runtime *adopts* composes on its own: opening one whose context has no stored
-            // edition asks the reducer for a `.cold` composition, and one whose context has one restores
-            // it (`FeedSession.start` -> `.opened` -> `.restore`). What was measured here on 2026-09-18
-            // (baseline §8.62) is that an *extra* refresh is worse than useless on a bookmark box: a
-            // successor edition composes under the repetition policy and excludes the cards the box has
-            // already presented - which is the whole saved set - so `decision=empty` replaced the box's
-            // four cards with none. The refresh the Main Feed gets from its viewport is not a mechanism a
-            // local selection wants.
         }
     }
 
@@ -860,7 +866,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     @MainActor
     private static func durableUserActions(
         full: V2FullRuntime,
-        loader: FeedLoader
+        loader: FeedLoader,
+        boxes: BookmarkBoxes
     ) -> RuntimeCardUserActions {
         let bookmarks = loader.bookmarkStore
         let bridge = UserStateBridge(
@@ -880,7 +887,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 bookmarks: bookmarks,
                 mappings: LegacyMappingStore(),
                 database: full.database
-            )
+            ),
+            boxes: boxes
         )
     }
 
@@ -1027,23 +1035,36 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             cardID: card.id,
             operationID: UUID().uuidString
         )
-        if presentation.send(intent) { return }
+        if presentation.send(intent) {
+            if presentation.pageSource == .sessionSnapshot, !card.isRead, let item = presentation.item(itemID) {
+                Task { await loader?.learn(fromOpening: item) }
+            }
+            return
+        }
         loader?.markAsClicked(itemID)
     }
 
-    func toggleBookmark(itemID: String) {
-        guard let card = presentation.cardByItemID[itemID] else {
-            loader?.toggleBookmark(itemID)
+    /// The bookmark control of a card. With a box, the card goes into that one, or out of it.
+    func toggleBookmark(itemID: String, in box: Int64? = nil) {
+        // The player keeps the episode of a card whose page is gone, and the card is still in the database.
+        let cardID = presentation.pageSource == .sessionSnapshot ? presentation.cardByItemID[itemID]?.id : nil
+        guard let cardID = cardID ?? Self.sessionCard(itemID) else {
+            loader?.toggleBookmark(itemID, listID: box)
             return
         }
-        let wanted = !card.isBookmarked
+        let operationID = UUID().uuidString
+        if let box { boxes.choose(box, for: operationID) }
+        let isSaved = presentation.cardByItemID[itemID]?.isBookmarked ?? false
         let intent = FeedSessionIntent.toggleBookmark(
-            cardID: card.id,
-            wanted: wanted,
-            operationID: UUID().uuidString
+            cardID: cardID, wanted: box != nil || !isSaved, operationID: operationID
         )
         if presentation.send(intent) { return }
-        loader?.toggleBookmark(itemID)
+        loader?.toggleBookmark(itemID, listID: box)
+    }
+
+    private static func sessionCard(_ itemID: String) -> PublicationCardID? {
+        guard itemID.hasPrefix("card:card:") else { return nil }
+        return Int64(itemID.dropFirst("card:card:".count)).flatMap { try? PublicationCardID($0) }
     }
 
     /// One bounded background demand, served by the live runtime (contract I-9, P1.1).
@@ -1169,6 +1190,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                         wanted: wanted,
                         operationID: operationID
                     )
+                    await self?.loader?.refreshBookmarkState()
                 }
                 return
             }

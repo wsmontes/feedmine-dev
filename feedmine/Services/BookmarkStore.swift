@@ -88,6 +88,21 @@ final class BookmarkStore {
         )
     }
 
+    /// The bookmark control of a card: with a box, in or out of that one. Without, a saved post leaves every
+    /// box and any other goes to the reader's own.
+    func toggleBookmark(itemID: String, in box: Int64?, savingTo preferred: Int64?) async throws {
+        if let box { return try await toggleBookmark(itemID: itemID, listID: box) }
+        let holding = try await boxes(holding: itemID)
+        guard !holding.isEmpty else { return try await toggleBookmark(itemID: itemID, listID: preferred) }
+        for box in holding { try await toggleBookmark(itemID: itemID, listID: box) }
+    }
+
+    func boxes(holding itemID: String) async throws -> [Int64] {
+        try await userDB.read { db in
+            try Int64.fetchAll(db, sql: "SELECT list_id FROM bookmark_item WHERE item_id = ?", arguments: [itemID])
+        }
+    }
+
     func isBookmarked(itemID: String, listID: Int64? = nil) async throws -> Bool {
         let targetListID = listID ?? defaultListID()
         return try await userDB.read { db in

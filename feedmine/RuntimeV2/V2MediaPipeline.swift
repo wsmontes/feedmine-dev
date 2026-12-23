@@ -171,6 +171,8 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     private static let timeAllowed: TimeInterval = 6
     /// A guess may land on a photographer's original, too heavy to be worth a card's time.
     private static let largerPictureByteLimit = 3 * 1024 * 1024
+    /// Narrower than this is an icon, not a photo.
+    private static let smallestPhotoWidth = 100
     /// The width taken for a picture whose feed does not say it.
     private static let usualWidth = 640
 
@@ -253,6 +255,11 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
 
             do {
                 let prepared = try await prepare(candidate, declaredAt: url, deadline: deadline)
+                if let width = prepared.descriptor.pixelWidth, width < Self.smallestPhotoWidth {
+                    // A logo or an icon: the card reads better as text than with it stretched across.
+                    entries.append(.noMedia(candidateKey: candidate.candidateKey, role: candidate.role))
+                    continue
+                }
                 guard let bytes = try assets.storedBytes(for: prepared.descriptor.assetVersionID) else {
                     entries.append(placeholder(candidate))
                     continue
@@ -309,6 +316,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                   contentDigest: digestText,
                   recipeVersion: recipeValue
               ),
+              (asset.pixelWidth ?? Self.smallestPhotoWidth) >= Self.smallestPhotoWidth,
               let digest = try? LocalAssetStore.digest(hex: digestText),
               let recipe = try? MediaRecipeVersion(recipeValue),
               let bytes = try? assets.storedBytes(

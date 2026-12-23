@@ -14,13 +14,15 @@ struct MainFeedRow: Identifiable {
     let card: CardPresentation
     let mediaSlot: CardMediaSlot
     let item: FeedItem
+    /// The post's durable identity, for a card whose own id lasts as long as its page.
+    var savedID: String? = nil
 
     var id: String { item.id }
 
     /// The same row, the same height, without the decoded image: what a card outside the window costs.
     var withoutPixels: MainFeedRow {
         guard mediaSlot.localImage != nil else { return self }
-        return MainFeedRow(card: card, mediaSlot: .empty, item: item)
+        return MainFeedRow(card: card, mediaSlot: .empty, item: item, savedID: savedID)
     }
 }
 
@@ -120,6 +122,12 @@ final class MainFeedPresentation {
     private var sessionMedia = SnapshotMedia()
     /// The catalogue's entry for a feed address: a card's language and category are its source's.
     @ObservationIgnored var catalogued: (String) -> FeedSource? = { _ in nil }
+    /// Whether the reader took a source out. Its cards leave the page at once, and the others stay put.
+    @ObservationIgnored var turnedOff: (String) -> Bool = { _ in false }
+    /// Whether the post with this durable id is in one of the reader's boxes.
+    @ObservationIgnored var isSaved: (String) -> Bool = { _ in false }
+    /// The page has cards, and all of them are from sources the reader took out.
+    private(set) var hidesEveryCard = false
     private(set) var sections: [MainFeedSection] = []
     /// Every card of the edition the reader went through, in order. The session's window bounds what is
     /// decoded; the list itself never loses a row above the reader, because a height that vanishes there
@@ -163,6 +171,10 @@ final class MainFeedPresentation {
     /// The reverse of `cardByItemID`: an intent that carries a card identity is resolved back to the
     /// legacy item the effect still needs.
     private(set) var itemIDByCardID: [PublicationCardID: String] = [:]
+    func item(_ id: String) -> FeedItem? {
+        sections.lazy.flatMap(\.rows).first { $0.item.id == id }?.item
+    }
+
     /// The item at one published ordinal, for the center-crossing observation.
     private(set) var itemIDByOrdinal: [Int: String] = [:]
     /// The published ordinal of one card, for the direction of a center crossing.
@@ -213,11 +225,10 @@ final class MainFeedPresentation {
     /// selectors, so the key it owns is known before the catalogue arrives, and claiming it first is
     /// what keeps the cached legacy page from being drawn for a surface the session is about to own.
     /// The store is told the key it must expect, which is the statement `expectContext` used to make.
-    func beginSession(contextKey: String, drawingLegacyUntilSnapshot: Bool = false) {
+    func beginSession(contextKey: String) {
         store?.expect(contextKey: contextKey)
         sessionContextKey = contextKey
         selectionContextKey = contextKey
-        drawsLegacyUntilSnapshot = drawingLegacyUntilSnapshot
         // A selection the runtime adopts gets a session of its own, and a session of its own gets a
         // stamp of its own: the store accepts a snapshot only when its stamp is newer than the last
         // one's, and the sequence only breaks ties *inside* one stamp. Without this, an adopted
@@ -237,15 +248,6 @@ final class MainFeedPresentation {
         restoreSessionPage()
     }
 
-    /// Whether a selection the session has claimed but not yet served keeps drawing its legacy page.
-    ///
-    /// At launch it does not: the session's own surface shows "not yet" rather than the cached legacy
-    /// page it is about to replace, which is what claiming before the catalogue arrives is for. On a
-    /// selection the *reader* moved to it does: that selection's legacy page is the screen the reader
-    /// already had, and taking it away before the session can replace it shows them nothing. Measured
-    /// on 2026-09-18 (baseline §8.62): a bookmark box opened while the session could not start (no
-    /// catalogue within the session's own bound) drew zero cards, already blanked, and stayed blank.
-    private var drawsLegacyUntilSnapshot = false
 
     private func armObservation() {
         guard let loader else { return }
@@ -257,9 +259,11 @@ final class MainFeedPresentation {
             _ = loader.layout
             _ = loader.activePreset
             _ = loader.selectedBookmarkListID
+            _ = loader.savedIDs
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isAttached, let loader = self.loader else { return }
+                self.bookmarksChanged()
                 self.followLegacyPage(loader)
                 self.armObservation()
             }
@@ -288,14 +292,6 @@ final class MainFeedPresentation {
         let page = MainFeedPage(loader: loader, contexts: contexts)
         selectionContextKey = page.contextKey
         if let sessionContextKey, page.contextKey == sessionContextKey {
-            // A session that has claimed this selection but has no page for it yet falls back to the
-            // selection's own legacy page — the only case a claim does not blank the screen. Without
-            // this, a box opened while the session cannot start (the catalogue gate) showed nothing at
-            // all, because the legacy page for a claimed selection is never drawn by the branch above.
-            if snapshot == nil, drawsLegacyUntilSnapshot {
-                publish(page)
-                return
-            }
             restoreSessionPage()
             return
         }
@@ -304,7 +300,7 @@ final class MainFeedPresentation {
         // what the reader sees while the session for the new selection is being built.
         onSelectionChanged?(page.contextKey)
         // Adopted: the session's surface is the page now, and the old engine's would cover it.
-        if sessionContextKey == page.contextKey, !drawsLegacyUntilSnapshot { return }
+        if sessionContextKey == page.contextKey { return }
         publish(page)
     }
 
@@ -457,17 +453,69 @@ final class MainFeedPresentation {
                 catalogued: sessionMedia.sources[card.id].flatMap(catalogued)
             )
         }
+        .map { marked($0) ?? $0 }
         let isNewEdition = snapshot.editionID == nil || sessionRowsEdition != snapshot.editionID
         sessionRowsEdition = snapshot.editionID
         let released = isNewEdition ? [] : release(outside: window)
         let rows = isNewEdition ? window : Self.merge(window, into: sessionRows)
         sessionRows = rows
+        applySessionRows()
+        FeedHealth.shared.pageChanged((released + window).map(Self.healthCard), isNewEdition: healthEdition != snapshot.editionID)
+        healthEdition = snapshot.editionID
+    }
+
+    private func applySessionRows() {
+        let rows = sessionRows.filter { $0.item.sourceURL.isEmpty || !turnedOff($0.item.sourceURL) }
         let sections = rows.isEmpty
             ? []
             : [MainFeedSection(id: "runtime-snapshot", title: "", showsHeader: false, rows: rows)]
         apply(rows: rows, sections: sections, from: .sessionSnapshot)
-        FeedHealth.shared.pageChanged((released + window).map(Self.healthCard), isNewEdition: healthEdition != snapshot.editionID)
-        healthEdition = snapshot.editionID
+        hidesEveryCard = rows.isEmpty && !sessionRows.isEmpty
+    }
+
+    /// The reader's boxes changed: the cards on screen follow.
+    func bookmarksChanged() {
+        guard sessionRows.contains(where: { marked($0) != nil }) else { return }
+        sessionRows = sessionRows.map { marked($0) ?? $0 }
+        if pageSource == .sessionSnapshot { applySessionRows() }
+    }
+
+    /// The row as the reader's boxes have it, or nothing when it already says so.
+    private func marked(_ row: MainFeedRow) -> MainFeedRow? {
+        guard let id = row.savedID, isSaved(id) != row.card.isBookmarked else { return nil }
+        return MainFeedRow(
+            card: Self.restated(row.card, isBookmarked: isSaved(id)),
+            mediaSlot: row.mediaSlot, item: row.item, savedID: id
+        )
+    }
+
+    private static func restated(
+        _ card: CardPresentation,
+        isBookmarked: Bool,
+        affordances: CardPresentation.Affordances? = nil
+    ) -> CardPresentation {
+        CardPresentation(
+            id: card.id,
+            absoluteOrdinal: card.absoluteOrdinal,
+            title: FeedTextSanitizer.displayExcerpt(card.title, limit: .max),
+            subtitle: card.subtitle,
+            media: card.media,
+            layout: card.layout,
+            isBookmarked: isBookmarked,
+            isRead: card.isRead,
+            affordances: affordances ?? card.affordances,
+            publishedAt: card.publishedAt,
+            sourceTitle: card.sourceTitle,
+            link: card.link
+        )
+    }
+
+    /// The reader turned sources on or off: the page on screen follows.
+    func sourcesChanged() {
+        guard pageSource == .sessionSnapshot,
+              sessionRows.contains(where: { turnedOff($0.item.sourceURL) == (cardByItemID[$0.item.id] != nil) })
+        else { return }
+        applySessionRows()
     }
 
     /// Lets go of the pixels of the rows the window no longer holds, and answers which rows those were.
@@ -502,7 +550,9 @@ final class MainFeedPresentation {
         return FeedHealth.Card(
             id: row.item.id,
             ordinal: row.card.absoluteOrdinal,
-            content: row.item.sourceTitle + "\n" + row.item.title,
+            content: FeedHealth.content(
+                source: row.item.sourceTitle, title: row.item.title, published: row.item.publishedAt
+            ),
             source: row.item.sourceTitle,
             hasPublishedImage: hasPublishedImage,
             drawsImage: row.mediaSlot.localImage != nil,
@@ -561,24 +611,18 @@ final class MainFeedPresentation {
     ) -> MainFeedRow {
         // The kind of a card is decided where every other surface's is: from what the item declares.
         let item = displayItem(for: card, audio: audio, source: source, catalogued: catalogued)
-        let card = CardPresentation(
-            id: card.id,
-            absoluteOrdinal: card.absoluteOrdinal,
-            title: card.title,
-            subtitle: card.subtitle,
-            media: card.media,
-            layout: card.layout,
-            isBookmarked: card.isBookmarked,
-            isRead: card.isRead,
-            affordances: MainFeedCardBridge.affordances(for: item),
-            publishedAt: card.publishedAt,
-            sourceTitle: card.sourceTitle,
-            link: card.link
+        let savedID = FeedItem.generateID(
+            sourceURL: source ?? "", guid: nil, link: card.link?.absoluteString,
+            title: card.title.isEmpty ? nil : card.title, publishedAt: card.publishedAt
+        )
+        let card = restated(
+            card, isBookmarked: card.isBookmarked, affordances: MainFeedCardBridge.affordances(for: item)
         )
         return MainFeedRow(
             card: card,
             mediaSlot: mediaSlot(for: card, localMedia: image.map { [card.id: $0] } ?? [:]),
-            item: item
+            item: item,
+            savedID: savedID
         )
     }
 
@@ -598,7 +642,7 @@ final class MainFeedPresentation {
             sourceTitle: card.sourceTitle ?? "",
             sourceURL: source ?? "",
             category: catalogued?.category ?? "",
-            title: card.title,
+            title: FeedTextSanitizer.displayExcerpt(card.title, limit: .max),
             excerpt: FeedTextSanitizer.displayExcerpt(card.subtitle ?? ""),
             url: card.link?.absoluteString ?? "",
             imageURL: nil,

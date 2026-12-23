@@ -6427,482 +6427,6 @@
         }
       }
     },
-    "Add .opml files to Resources/Feeds/ to populate sources.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add .opml files to Resources/Feeds/ to populate sources."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أضف .opml إلى Resources/Feeds/."
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añade archivos .opml en Resources/Feeds/ para poblar las fuentes."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Přidejte .opml do Resources/Feeds/."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-filer zu Resources/feeds/ hizu, um kilder zu füllen."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-Dateien zu Resources/Feeds/ hinzu, um Quellen zu füllen."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Προσθήκη .opml σε Resources/Feeds/ για πηγές."
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add .opml files to Resources/Feeds/ to populate sources."
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add .opml files to Resources/Feeds/ to populate sources."
-          }
-        },
-        "en-IN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add .opml files to Resources/Feeds/ to populate sources."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añade archivos .opml en Resources/Feeds/ para poblar las fuentes."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añade archivos .opml en Resources/Feeds/ para poblar las fuentes."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-tiedostoa zu Resources/syötteet/ hinzu, um lähdettä zu füllen."
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajoutez des fichiers .opml dans Resources/Feeds/ pour peupler les sources."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajoutez des fichiers .opml dans Resources/Feeds/ pour peupler les sources."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הוסף .opml אל Resources/Feeds/."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ".opml फ़ाइलें Resources/Feeds/ में जोड़ें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dodajte .opml u Resources/Feeds/."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-fájl zu Resources/források/ hinzu, um forrás zu füllen."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ".opml file Resources/Feeds/ dalam"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aggiungi .opml in Resources/Feeds/ per fonti."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resources/Feeds/に.opmlを追加。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resources/Feeds/에 .opml 추가."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ".opml fail Resources/Feeds/ dalam"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-filer zu Resources/feeds/ hizu, um kilder zu füllen."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-bestanden zu Resources/feeds/ hinzu, um bronnen zu füllen."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dodaj .opml do Resources/Feeds/."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicione arquivos .opml em Resources/Feeds/ para popular as fontes."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicione arquivos .opml em Resources/Feeds/ para popular as fontes."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adaugă .opml în Resources/Feeds/ pentru fonti."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Добавьте .opml в Resources/Feeds/."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pridajte .opml do Resources/Feeds/."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-filer zu Resources/flöden/ hizu, um källor zu füllen."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ".opml ไฟล์ Resources/Feeds/ ใน"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kaynakları doldurmak için Resources/Feeds/ klasörüne .opml dosyaları ekleyin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Додайте .opml у Resources/Feeds/."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ".opml tệp Resources/Feeds/ trong"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将.opml添加到Resources/Feeds/。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将.opml添加到Resources/Feeds/。"
-          }
-        }
-      }
-    },
-    "Add .opml files to the Resources/Feeds folder in Xcode and rebuild the app.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add .opml files to the Resources/Feeds folder in Xcode and rebuild the app."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أضف .opml إلى Resources/Feeds في Xcode وأعد البناء."
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añade archivos .opml en la carpeta Resources/Feeds en Xcode y recompila la app."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Přidejte .opml do Resources/Feeds v Xcode a znovu sestavte."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-filer zum Resources/feeds-Ordner i Xcode hizu og kompiliere die App ny."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-Dateien zum Resources/Feeds-Ordner in Xcode hinzu und kompiliere die App neu."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Προσθήκη .opml σε Resources/Feeds και ricompila."
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add .opml files to the Resources/Feeds folder in Xcode and rebuild the app."
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add .opml files to the Resources/Feeds folder in Xcode and rebuild the app."
-          }
-        },
-        "en-IN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add .opml files to the Resources/Feeds folder in Xcode and rebuild the app."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añade archivos .opml en la carpeta Resources/Feeds en Xcode y recompila la app."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añade archivos .opml en la carpeta Resources/Feeds en Xcode y recompila la app."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-tiedostoa zum Resources/syötteet-Ordner in Xcode hinzu ja kompiliere die App uusi."
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajoutez des fichiers .opml dans le dossier Resources/Feeds dans Xcode et recompilez l'app."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajoutez des fichiers .opml dans le dossier Resources/Feeds dans Xcode et recompilez l'app."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הוסף קבצי .opml לתיקיית Resources/Feeds ב-Xcode ובנה מחדש את האפליקציה."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xcode में .opml फ़ाइलें Resources/Feeds में जोड़ें और ऐप रीबिल्ड करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dodajte .opml u Resources/Feeds u Xcodeu i ponovno izgradite."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-fájl zum Resources/források-Ordner in Xcode hinzu és kompiliere die App új."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xcode dalam .opml file Resources/Feeds dalam tambah dan bangun ulang"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aggiungi .opml a Resources/Feeds e ricompila."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xcodeで.opmlをResources/Feedsに追加して再ビルド。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xcode에서 .opml을 Resources/Feeds에 추가하고 다시 빌드."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xcode dalam .opml fail Resources/Feeds dalam tambah dan bina semula"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-filer zum Resources/feeds-Ordner i Xcode hizu og kompiliere die App ny."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-bestanden zum Resources/feeds-Ordner in Xcode hinzu en kompiliere die App nieuw."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dodaj .opml do Resources/Feeds w Xcode i przebuduj."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicione arquivos .opml na pasta Resources/Feeds no Xcode e recompile o app."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicione arquivos .opml na pasta Resources/Feeds no Xcode e recompile o app."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adaugă .opml la Resources/Feeds și ricompila."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Добавьте .opml в Resources/Feeds в Xcode и пересоберите."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pridajte .opml do Resources/Feeds v Xcode a znova zostavte."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge .opml-filer zum Resources/flöden-Ordner i Xcode hizu och kompiliere die App ny."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xcode ใน .opml ไฟล์ Resources/Feeds ใน เพิ่ม และ สร้างใหม่"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resources/Feeds klasörüne .opml dosyalarını ekleyin ve Xcode\"da uygulamayı yeniden derleyin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Добавьте .opml в Resources/Feeds в Xcode и пересоберите."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xcode trong .opml tệp Resources/Feeds trong Thêm và xây dựng lại"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将.opml添加到Xcode的Resources/Feeds并重新编译。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将.opml添加到Xcode的Resources/Feeds并重新编译。"
-          }
-        }
-      }
-    },
     "Afternoon": {
       "localizations": {
         "en": {
@@ -15710,244 +15234,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已禁用"
-          }
-        }
-      }
-    },
-    "Disabled sources are skipped during feed fetching. Changes take effect on next refresh.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disabled sources are skipped during feed fetching. Changes take effect on next refresh."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "المصادر المعطلة تُتخطى. التغييرات عند التحديث التالي."
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las fuentes desactivadas se omiten durante la búsqueda. Los cambios surten efecto en la próxima actualización."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vypnuté zdroje jsou přeskočeny. Změny při dalším obnovení."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deaktiverede kilder springes over under feed-hentning. Ændringer træder i kraft ved næste opdatering."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deaktivierte Quellen werden beim Abrufen übersprungen. Änderungen werden bei der nächsten Aktualisierung wirksam."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Οι απενεργοποιημένες πηγές παραλείπονται κατά τη φόρτωση. Οι αλλαγές ισχύουν στην επόμενη ενημέρωση."
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disabled sources are skipped during feed fetching. Changes take effect on next refresh."
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disabled sources are skipped during feed fetching. Changes take effect on next refresh."
-          }
-        },
-        "en-IN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disabled sources are skipped during feed fetching. Changes take effect on next refresh."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las fuentes desactivadas se omiten durante la búsqueda. Los cambios surten efecto en la próxima actualización."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las fuentes desactivadas se omiten durante la búsqueda. Los cambios surten efecto en la próxima actualización."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Poistetut lähteet ohitetaan syötteiden haussa. Muutokset tulevat voimaan seuraavassa päivityksessä."
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les sources désactivées sont ignorées lors de la récupération. Les changements prennent effet à la prochaine actualisation."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les sources désactivées sont ignorées lors de la récupération. Les changements prennent effet à la prochaine actualisation."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מקורות מושבתים מדולגים בזמן משיכת הזנות. השינויים ייכנסו לתוקף ברענון הבא."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "अक्षम स्रोत छोड़ दिए जाएंगे। अगले रिफ्रेश पर बदलाव लागू होंगे।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Onemogućeni izvori se preskaču. Promjene pri sljedećem osvježavanju."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A letiltott források kihagyásra kerülnek a feed letöltésekor. A változások a következő frissítéskor lépnek életbe."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dinonaktifkan sumber pada"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fonti disattivate saltate. Modifiche effettive al prossimo aggiornamento."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無効ソースはスキップ。次回更新時に変更適用。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "비활성 소스는 건너뜁니다. 다음 새로고침에 적용."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dilumpuhkan sumber pada"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deaktiverte kilder hoppes over under feed-henting. Endringer trer i kraft ved neste oppdatering."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uitgeschakelde bronnen worden overgeslagen bij het ophalen van feeds. Wijzigingen worden actief bij de volgende vernieuwing."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wyłączone źródła są pomijane. Zmiany przy następnym odświeżeniu."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fontes desativadas são ignoradas durante a busca. Mudanças entram em vigor na próxima atualização."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fontes desativadas são ignoradas durante a busca. Mudanças entram em vigor na próxima atualização."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fonti disattivate saltate. Modifiche effettive al prossimo aggiornamento."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отключённые источники пропущены. Изменения при следующем обновлении."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vypnuté zdroje sú preskočené. Zmeny pri ďalšom obnovení."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inaktiverade källor hoppas över vid flödeshämtning. Ändringar träder i kraft vid nästa uppdatering."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ปิดใช้งาน แหล่ง บน"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Devre dışı kaynaklar besleme alımında atlanır. Değişiklikler sonraki yenilemede etkili olur."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вимкнені джерела пропускаються. Зміни при наступному оновленні."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã tắt nguồn trên"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已禁用源将被跳过。更改在下次刷新时生效。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已禁用源将被跳过。更改在下次刷新时生效。"
           }
         }
       }
@@ -70691,6 +69977,318 @@
           "stringUnit": {
             "state": "translated",
             "value": "canali video"
+          }
+        }
+      }
+    },
+    "Nothing opened yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nichts geöffnet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no has abierto nada"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no has abierto nada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien d’ouvert pour l’instant"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien d’ouvert pour l’instant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non hai ancora aperto nulla"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada aberto ainda"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não abriu nada"
+          }
+        }
+      }
+    },
+    "The posts you open are kept here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beiträge, die du öffnest, findest du hier wieder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquí se guardan las publicaciones que abres."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquí se guardan las publicaciones que abres."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les articles que vous ouvrez restent ici."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les articles que vous ouvrez restent ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I contenuti che apri restano qui."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que você abrir fica guardado aqui."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que abrir fica guardado aqui."
+          }
+        }
+      }
+    },
+    "When you turn a source off, its posts leave the feed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du eine Quelle ausschaltest, verschwinden ihre Beiträge aus dem Feed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al desactivar una fuente, sus publicaciones salen del feed."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al desactivar una fuente, sus publicaciones salen del feed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand vous désactivez une source, ses articles quittent le fil."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand vous désactivez une source, ses articles quittent le fil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se disattivi una fonte, i suoi contenuti escono dal feed."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao desligar uma fonte, os conteúdos dela saem do feed."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao desligar uma fonte, os conteúdos dela saem do feed."
+          }
+        }
+      }
+    },
+    "History & local content": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlauf & lokale Inhalte"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historial y contenido local"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historial y contenido local"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique et contenu local"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique et contenu local"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cronologia e contenuti locali"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Histórico e conteúdo local"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Histórico e conteúdo local"
+          }
+        }
+      }
+    },
+    "Could not import feed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feed konnte nicht importiert werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo importar el feed"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo importar el feed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’importer le flux"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’importer le flux"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile importare il feed"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível importar o feed"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível importar o feed"
+          }
+        }
+      }
+    },
+    "Show all %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle %lld anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar los %lld"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar los %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout afficher (%lld)"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout afficher (%lld)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra tutti (%lld)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar todas (%lld)"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar todas (%lld)"
           }
         }
       }

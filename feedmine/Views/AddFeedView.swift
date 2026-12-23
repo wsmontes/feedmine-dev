@@ -74,47 +74,7 @@ struct AddFeedView: View {
                     Text("Paste any link — websites, YouTube channels, GitHub repos, podcasts, or direct feed URLs. We'll find the feeds automatically.")
                 }
 
-                // MARK: - Personal Collection Picker
-                Section {
-                    Picker("Add to", selection: $selectedCollectionID) {
-                        Text("No Collection").tag(nil as Int64?)
-                        ForEach(collections) { collection in
-                            Text(collection.name).tag(collection.id as Int64?)
-                        }
-                    }
-                    .accessibilityIdentifier("add-feed-collection-picker")
-
-                    Button {
-                        showNewCollection = true
-                    } label: {
-                        Label("New Collection…", systemImage: "folder.badge.plus")
-                            .foregroundStyle(engine.ink)
-                    }
-                    .accessibilityIdentifier("add-feed-new-collection")
-                } header: {
-                    Text("Personal Collection")
-                } footer: {
-                    if isCollectionsLoading {
-                        HStack(spacing: 4) {
-                            ProgressView().scaleEffect(0.7)
-                            Text("Loading collections…").font(.caption)
-                        }
-                    } else {
-                        Text("Personal collections are the folders shown under Source Collections. Catalog categories are kept separate.")
-                    }
-                }
-
-                // MARK: - Clipboard
-                Section {
-                    Button {
-                        pasteFromClipboard()
-                    } label: {
-                        Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
-                    }
-                }
-
-                // MARK: - Result
-                // MARK: - Preview (after resolution, before import)
+                // Under the field, where the reader is looking: further down the sheet does not show it.
                 if !resolvedFeeds.isEmpty && result == nil {
                     Section("Preview (\(resolvedFeeds.count) feeds)") {
                         ForEach(resolvedFeeds.prefix(20), id: \.feedURL) { feed in
@@ -168,6 +128,45 @@ struct AddFeedView: View {
                                 .foregroundStyle(.red)
                                 .font(.caption)
                         }
+                    }
+                }
+
+                // MARK: - Personal Collection Picker
+                Section {
+                    Picker("Add to", selection: $selectedCollectionID) {
+                        Text("No Collection").tag(nil as Int64?)
+                        ForEach(collections) { collection in
+                            Text(collection.name).tag(collection.id as Int64?)
+                        }
+                    }
+                    .accessibilityIdentifier("add-feed-collection-picker")
+
+                    Button {
+                        showNewCollection = true
+                    } label: {
+                        Label("New Collection…", systemImage: "folder.badge.plus")
+                            .foregroundStyle(engine.ink)
+                    }
+                    .accessibilityIdentifier("add-feed-new-collection")
+                } header: {
+                    Text("Personal Collection")
+                } footer: {
+                    if isCollectionsLoading {
+                        HStack(spacing: 4) {
+                            ProgressView().scaleEffect(0.7)
+                            Text("Loading collections…").font(.caption)
+                        }
+                    } else {
+                        Text("Personal collections are the folders shown under Source Collections. Catalog categories are kept separate.")
+                    }
+                }
+
+                // MARK: - Clipboard
+                Section {
+                    Button {
+                        pasteFromClipboard()
+                    } label: {
+                        Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
                     }
                 }
             }
@@ -252,6 +251,8 @@ struct AddFeedView: View {
     }
 
     // MARK: - State for preview/confirm step
+    /// The addresses no feed was found at.
+    @State private var notFound: [ImportItemResult] = []
     @State private var resolvedFeeds: [ResolvedFeed] = []
     @State private var showConfirmation = false
     @State private var pendingOPMLs: [ClassifiedURL] = []
@@ -269,6 +270,8 @@ struct AddFeedView: View {
     }
 
     private func importFeeds() async {
+        // The result is shown below the field, where the keyboard was.
+        inputFocused = false
         isResolving = true
         defer { isResolving = false }
         result = nil
@@ -301,6 +304,12 @@ struct AddFeedView: View {
             }
         }
         resolvedFeeds = feeds
+        notFound = resolved.filter { $0.feeds.isEmpty }.map { result in
+            ImportItemResult(
+                url: result.source.raw, title: nil,
+                status: result.error == .unreachable ? .unreachable : .invalid("No feed found")
+            )
+        }
         guard !Task.isCancelled else { return }
 
         // 5. If >5 feeds, show confirmation. Otherwise import directly.
@@ -321,8 +330,7 @@ struct AddFeedView: View {
         // Import resolved feeds
         let importResult = await loader.importFeeds(
             urls: feedURLs,
-            category: "Imported",
-            skipValidation: true
+            category: "Imported"
         )
         guard !Task.isCancelled else { return }
 
@@ -339,7 +347,7 @@ struct AddFeedView: View {
         guard !Task.isCancelled else { return }
 
         // Combine results
-        let allItems = importResult.items + opmlItems
+        let allItems = importResult.items + opmlItems + notFound
         result = ImportResult(items: allItems)
 
         if let selectedCollectionID {
@@ -360,7 +368,9 @@ struct AddFeedView: View {
             }
         }
 
-        input = ""
+        // An address that gave nothing stays in the field, to be corrected.
+        input = notFound.map(\.url).joined(separator: "\n")
+        notFound = []
         resolvedFeeds = []
         pendingOPMLs = []
 
@@ -368,12 +378,12 @@ struct AddFeedView: View {
         if let r = result, r.importedCount > 0 || filedSourceCount > 0 {
             var message: String
             if filedSourceCount > 0, let selectedCollectionName {
-                message = "\(filedSourceCount) feed\(filedSourceCount == 1 ? "" : "s") saved to \(selectedCollectionName)"
+                message = String(localized: "\(filedSourceCount) saved to \(selectedCollectionName)")
             } else {
-                message = "\(r.importedCount) feed\(r.importedCount == 1 ? "" : "s") imported"
+                message = String(localized: "\(r.importedCount) imported")
             }
             if opmlErrors > 0 {
-                message += ", \(opmlErrors) OPML\(opmlErrors == 1 ? "" : "s") failed"
+                message += " · " + String(localized: "\(opmlErrors) unreachable")
             }
             NotificationCenter.default.post(
                 name: .feedImportCompleted,

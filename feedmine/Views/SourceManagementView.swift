@@ -50,7 +50,7 @@ struct SourceManagementView: View {
                     ContentUnavailableView(
                         "No Sources",
                         systemImage: "antenna.radiowaves.left.and.right",
-                        description: Text("Add .opml files to Resources/Feeds/ to populate sources.")
+                        description: Text("Enable some countries or topics in Filters to start seeing content.")
                     )
                 }
 
@@ -132,7 +132,7 @@ struct SourceManagementView: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Disabled sources are skipped during feed fetching. Changes take effect on next refresh.")
+                    Text("When you turn a source off, its posts leave the feed.")
                 }
 
                 Section {

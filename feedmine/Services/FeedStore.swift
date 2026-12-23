@@ -232,7 +232,9 @@ final class FeedStore {
     /// When set, the feed shows only items from this bookmark list.
     var selectedBookmarkListID: Int64?
     /// Preferred box for saving bookmarks. Defaults to the "Favorites" list.
-    var preferredBookmarkListID: Int64?
+    var preferredBookmarkListID: Int64? = Settings.preferredBookmarkListID {
+        didSet { Settings.preferredBookmarkListID = preferredBookmarkListID }
+    }
     private(set) var isBookmarkFeed = false
 
     /// Load a fixed bookmark feed — all items from the box, ordered by save date.
@@ -246,7 +248,8 @@ final class FeedStore {
         progressiveFetchTask?.cancel()
         coverageMiningTask?.cancel()
         backgroundRefreshTask?.cancel()
-        setVisibleItems(items)
+        // The reader opened the box or changed what is in it: the list replaces the one on screen.
+        setVisibleItems(items, isUserInitiated: true)
         reservoirCount = 0
         reservoir.clear()
     }
@@ -4238,8 +4241,12 @@ final class FeedStore {
         guard !Task.isCancelled,
               isSearching,
               generation == searchGeneration else { return }
+        // The search reads the catalogue, which does not know the sources the reader added.
+        let added = includeSources ? addedSources(matching: expression) : []
+        let addedURLs = Set(added.map { OPMLParser.normalizeURL($0.feedURL) })
+        let listed = rawResults.sources.filter { !addedURLs.contains(OPMLParser.normalizeURL($0.feedURL)) }
         unifiedSearchResults = UnifiedSearchResults(
-            sources: rawResults.sources.filter(sourceMatchesActiveSearchFilters),
+            sources: (added + listed).filter(sourceMatchesActiveSearchFilters),
             savedItems: applyFilters(rawResults.savedItems, includeConsumed: true),
             localItems: applyFilters(
                 Self.merging(searchFindings, into: rawResults.localItems, besides: rawResults.savedItems),
@@ -4247,6 +4254,22 @@ final class FeedStore {
             )
         )
         isSearchLoading = false
+    }
+
+    private func addedSources(matching expression: SearchExpression) -> [SourceSearchResult] {
+        registry.sources.lazy.filter { $0.region == "imported" }
+            .filter { expression.matches($0.title + " " + $0.url) }
+            .enumerated()
+            // Below zero: the catalogue numbers its own from one.
+            .map { index, source in
+                SourceSearchResult(
+                    id: -Int64(index) - 1, title: source.title, feedURL: source.url, siteURL: nil,
+                    displayHost: URL(string: source.url)?.host, mediaKind: source.mediaKind,
+                    language: source.language, sourceDescription: source.sourceDescription, tags: source.tags,
+                    nature: source.nature, activity: source.activity, qualityScore: source.qualityScore,
+                    defaultEnabled: source.defaultEnabled
+                )
+            }
     }
 
     /// Away from the main actor: a group can bring thousands of texts.
@@ -4656,7 +4679,8 @@ final class FeedStore {
         }
     }
 
-    private func learnCuratedPreference(from item: FeedItem) async {
+    /// A curated feed that adjusts itself takes each opened post as a sign of what the reader likes.
+    func learnCuratedPreference(from item: FeedItem) async {
         guard let curatedID = activePreset.curatedFeedID,
               let source = registry.source(forURL: item.sourceURL),
               let feed = try? await curatedFeedStore.curatedFeed(id: curatedID),
@@ -5024,6 +5048,9 @@ final class FeedStore {
                 """)
         }) ?? []
         guard activePreset.isLastClicked else { return }
+        // The feed's runtime records its opens in the database alone.
+        clickedItemIDs.formUnion(records.map(\.id))
+        clickedSourceURLs.formUnion(records.map { OPMLParser.normalizeURL($0.sourceURL) })
         currentMode = .lastClicked
         reservoir.clear()
         reservoirCount = 0
@@ -8509,7 +8536,11 @@ final class FeedStore {
     }
 
     func toggleBookmark(itemID: String, listID: Int64? = nil) async throws {
-        try await bookmarkStore.toggleBookmark(itemID: itemID, listID: listID)
+        try await bookmarkStore.toggleBookmark(itemID: itemID, in: listID, savingTo: preferredBookmarkListID)
+        await reloadBookmarks()
+    }
+
+    func reloadBookmarks() async {
         // The projection is "saved in *any* list" and the toggle touched one: another list can still hold the
         // item, and inverting the verdict of the single list that was toggled cleared the indicator while the
         // storage still had the bookmark (the next reload then restored it). Re-read the aggregate instead.

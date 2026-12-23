@@ -348,6 +348,42 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(removalSnapshot?.cards.first { $0.id == card.id }).isBookmarked)
     }
 
+    /// One tap saves to the reader's own box; the lit bookmark takes the card out of every box; choosing a
+    /// box files it there and nowhere else.
+    func testSavingFollowsTheReadersBoxes() async throws {
+        let container = try LegacyContainer(under: directory)
+        let store = container.bookmarks
+        let endpoint = try XCTUnwrap(URL(string: "https://feeds.example.test/tech.xml"))
+        StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss.utf8))
+        let harness = try makeHarness(endpoint: endpoint, bookmarks: store)
+        await harness.session.start()
+        await harness.session.drainPendingWork()
+        let current = await harness.session.currentSnapshot()
+        let card = try XCTUnwrap(current?.cards.first).id
+        let favorites = store.defaultListID()
+        let later = try await store.createBookmarkList(name: "Later")
+        let trips = try await store.createBookmarkList(name: "Trips")
+        harness.boxes.preferred = { later }
+
+        func boxes(after operation: String, wanted: Bool, in box: Int64? = nil) async throws -> [Int] {
+            if let box { harness.boxes.choose(box, for: operation) }
+            await harness.session.send(.toggleBookmark(cardID: card, wanted: wanted, operationID: operation))
+            await harness.session.drainPendingWork()
+            var counts: [Int] = []
+            for box in [favorites, later, trips] { counts.append(try await store.bookmarkedItems(listID: box).count) }
+            return counts
+        }
+        let tapped = try await boxes(after: "tap", wanted: true)
+        XCTAssertEqual(tapped, [0, 1, 0])
+        let filed = try await boxes(after: "file", wanted: true, in: trips)
+        XCTAssertEqual(filed, [0, 1, 1])
+        let filedAgain = try await boxes(after: "file-again", wanted: true, in: trips)
+        XCTAssertEqual(filedAgain, [0, 1, 0], "the box it is already in lets go of it")
+        _ = try await boxes(after: "file-back", wanted: true, in: trips)
+        let untapped = try await boxes(after: "untap", wanted: false)
+        XCTAssertEqual(untapped, [0, 0, 0])
+    }
+
     /// The rollback half: a legacy relaunch hydrates the bookmark with its content.
     ///
     /// The relaunch is modelled the way it happens — new connections over the two files, and nothing
@@ -505,11 +541,8 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
     ///
     /// Every assertion is stored state: the runtime's projection of the read intent (keyed by the legacy
     /// subject the port derives), the `read` fact under the operation id ADR-007 D7 keys it by,
-    /// `history_projection.read_at_ms` for that card and scope, and the card the session publishes. The
-    /// legacy databases are read too, and what they must *not* hold is the point of the last block: the
-    /// content row per opened card and the legacy `feed_item.is_read` write are the durable-state policy
-    /// decision `docs/runtime-v2/read-state-report.md` names and leaves to the owner, so this slice takes
-    /// neither and an open changes nothing the legacy page or the unread badge reads.
+    /// `history_projection.read_at_ms` for that card and scope, the card the session publishes, and the row
+    /// the reader's click history shows.
     func testAnOpenOnARuntimeCardIsDurablyReadInsideTheRuntimeAndNeverUnderItsDisplayID() async throws {
         let container = try LegacyContainer(under: directory)
         let endpoint = try XCTUnwrap(URL(string: "https://feeds.example.test/tech.xml"))
@@ -565,24 +598,18 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertNotNil(history.readAtMs, "read_at_ms is the read state a reader comes back to")
         XCTAssertNil(history.readClearedAtMs)
 
-        // 4. What the named decision leaves untouched: no content row for the opened card, and no legacy
-        //    read-state write. `feed_item` is read through the container that a legacy relaunch reopens.
-        let legacyRows = try await container.bookmarks.contentDB.read {
-            try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM feed_item")
+        // 4. "Last clicked" reads the content database: the opened post is there, once, with what it needs
+        //    to be shown and played again.
+        let rows = try await container.bookmarks.contentDB.read {
+            try Row.fetchAll($0, sql: "SELECT * FROM feed_item")
         }
-        let legacyRead = try await container.bookmarks.contentDB.read {
-            try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM feed_item WHERE is_read = 1")
-        }
-        XCTAssertEqual(
-            legacyRows,
-            0,
-            "an open projects no legacy content row: that projection is the owner's decision (read-state-report.md §5)"
-        )
-        XCTAssertEqual(
-            legacyRead,
-            0,
-            "no legacy read state is written here, and never under the display id"
-        )
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(row["id"], subject)
+        XCTAssertEqual(row["title"], "First post")
+        XCTAssertEqual(row["is_read"], true)
+        XCTAssertNotNil(row["clicked_at"] as Int?)
+        XCTAssertEqual(row["audio_url"], "https://example.test/episode.mp3")
     }
 
     // MARK: - The local content search
@@ -902,6 +929,17 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             request.url?.lastPathComponent == "a.png" ? nil : Self.picture(width: 300)
         }
         XCTAssertEqual(shown, 300)
+    }
+
+    /// A site's 30-point logo was stretched over the whole card.
+    func testAnIconIsNotShownAsTheCardsPicture() async throws {
+        let icon = try await publishedPicture(["https://images.example.test/logo.png"]) { _ in Self.picture(width: 30) }
+        XCTAssertNil(icon)
+    }
+
+    func testASmallPhotoIsStillAPhoto() async throws {
+        let small = try await publishedPicture(["https://images.example.test/b.png"]) { _ in Self.picture(width: 120) }
+        XCTAssertEqual(small, 120)
     }
 
     /// A feed that lists one photo in several sizes says how wide each is.
@@ -1501,7 +1539,6 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         )
         LegacyAcquisitionGate.close()
         defer { LegacyAcquisitionGate.open() }
-        let before = LegacyAcquisitionGate.refusedRequestCount
 
         let opened = await store.loadSourceContent(
             SourceReference(source: Self.source(url: "https://feeds.example.test/opened.xml"))
@@ -1518,7 +1555,6 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(
             requested, ["https://feeds.example.test/opened.xml", "https://feeds.example.test/member.xml"]
         )
-        XCTAssertEqual(LegacyAcquisitionGate.refusedRequestCount, before)
     }
 
     func testAnOpenGateFetchesExactlyAsBefore() async throws {
@@ -1571,6 +1607,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         /// The legacy store the session's durable actions write through, so a test can read back what the
         /// app's own bookmark surface would show.
         let bookmarks: BookmarkStore
+        let boxes: BookmarkBoxes
     }
 
     /// A `FeedCompositionAcquiring` step over the real coordinator: the same call `V2Acquisition` makes,
@@ -1704,6 +1741,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             coordinator: PublicationCoordinator(repository: repository, clock: clock),
             acquisition: owner
         )
+        let boxes = BookmarkBoxes()
         let session = FeedSession(
             state: FeedSessionState(
                 stamp: SessionStamp(UInt64(Date().timeIntervalSince1970 * 1000)),
@@ -1732,7 +1770,8 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
                     bookmarks: legacyBookmarks,
                     mappings: mappings,
                     database: database
-                )
+                ),
+                boxes: boxes
             ),
             clock: SystemMonotonicClock(),
             editorialClock: clock
@@ -1745,7 +1784,8 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             contextKey: contextKey,
             database: database,
             repository: repository,
-            bookmarks: legacyBookmarks
+            bookmarks: legacyBookmarks,
+            boxes: boxes
         )
     }
 

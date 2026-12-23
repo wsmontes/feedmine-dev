@@ -391,7 +391,9 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         presentation.beginSession(contextKey: key)
 
         let card = MainFeedCardBridge.value(
-            item: makeItem(id: "a", excerpt: "<p>Raw <em>markup</em> from the publisher &amp; more</p>"),
+            item: makeItem(
+                id: "a", title: "\n        A <b>title</b>\n    ", excerpt: "<p>Raw <em>markup</em> from the publisher &amp; more</p>"
+            ),
             ordinal: 0,
             presentation: nil,
             band: .card
@@ -399,6 +401,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertNotNil(presentation.applySnapshot(makeSnapshot(contextKey: key, sequence: 1, cards: [card])))
 
         let drawn = presentation.sections.flatMap(\.rows)
+        XCTAssertEqual(drawn.first?.item.title, "A title")
         XCTAssertEqual(
             drawn.first?.item.excerpt,
             "Raw markup from the publisher & more",
@@ -951,7 +954,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertEqual(runtime.sessionStartCount, 1, "leaving it opens the runtime's own feed")
     }
 
-    private func launchOn(_ preset: PresetSelector) throws -> (MainFeedRuntime, FeedLoader, () -> Void) {
+    private func launchOn(_ preset: PresetSelector, store: FeedStore = .empty()) throws -> (MainFeedRuntime, FeedLoader, () -> Void) {
         let previous = Settings.activePreset
         Settings.activePreset = preset
         let directory = temporaryDirectory()
@@ -960,7 +963,6 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
             defaults: makeDefaults(name: "preset-session"),
             arguments: [RuntimeModeLaunch.v2UIArgument, RuntimeModeLaunch.v2NetworkArgument]
         )
-        let store = FeedStore.empty()
         store.setPreset(preset)
         let loader = FeedLoader(store: store)
         runtime.attach(loader: loader)
@@ -971,43 +973,68 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         })
     }
 
-    /// A secondary selection may keep its own legacy rows only while the adopted session has not
-    /// published. As soon as that context's snapshot arrives, the surface handoff is complete and the
-    /// legacy rows must disappear. This is the Bookmark Box failure measured in baseline §8.62.
-    func testAdoptedBookmarkContextHandsTheSurfaceToItsSessionSnapshot() throws {
-        let presentation = makePresentation()
-        let mainKey = "main-feed|preset=everything|box=-"
-        let boxKey = "main-feed|preset=everything|box=7"
+    /// A box is the reader's own list and has one owner, the bookmark store. It had a session of its own as
+    /// well, which repeated its cards and went on showing the page of the first visit.
+    func testABoxIsTheReadersListAndOpensNoSession() async throws {
+        let store = try FeedStore(inMemory: true)
+        let (runtime, loader, close) = try launchOn(.everything, store: store)
+        defer { close() }
+        let saved = [makeItem(id: "first"), makeItem(id: "second")]
+        _ = await store.persistFetchedItems(saved)
+        let box = store.bookmarkStore.defaultListID()
 
-        presentation.beginSession(contextKey: mainKey)
-        _ = presentation.publish(makePage(items: [makeItem(id: "legacy-main")], contextKey: mainKey))
-
-        presentation.beginSession(contextKey: boxKey, drawingLegacyUntilSnapshot: true)
-        _ = presentation.publish(makePage(items: [makeItem(id: "legacy-box")], contextKey: boxKey))
-        XCTAssertEqual(presentation.pageSource, .legacyPage)
-        XCTAssertEqual(presentation.sections.flatMap(\.rows).map(\.item.id), ["legacy-box"])
-
-        let card = MainFeedCardBridge.value(
-            item: makeItem(id: "runtime-box"),
-            ordinal: 0,
-            presentation: nil,
-            band: .card
-        ).card
-        XCTAssertNotNil(
-            presentation.applySnapshot(
-                makeSnapshot(contextKey: boxKey, sequence: 1, cards: [card])
+        for (index, item) in saved.enumerated() {
+            try await store.bookmarkStore.setBookmarked(
+                itemID: item.id, wanted: true, operationID: item.id, listID: box,
+                at: Date(timeIntervalSince1970: Double(index + 1))
             )
-        )
+            loader.selectedBookmarkListID = box
+            await waitForDrawnItem(item.id, in: runtime.presentation)
+            XCTAssertEqual(
+                runtime.presentation.sections.flatMap(\.rows).map(\.item.id),
+                saved.prefix(index + 1).reversed().map(\.id), "each saved card once, the last one first"
+            )
+            XCTAssertNil(runtime.sessionSurface)
+            loader.selectedBookmarkListID = nil
+        }
+        // Out of the box that is open, and not out of the reader's favourite one.
+        let other = try await store.createBookmarkList(name: "Later")
+        for item in saved { try await store.toggleBookmark(itemID: item.id, listID: other) }
+        loader.selectedBookmarkListID = other
+        await waitForDrawnItem("first", in: runtime.presentation)
+        runtime.toggleBookmark(itemID: "first")
+        for _ in 0..<200 where runtime.presentation.sections.flatMap(\.rows).count > 1 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(runtime.presentation.sections.flatMap(\.rows).map(\.item.id), ["second"])
+        let kept = try await store.bookmarkedItems(listID: box).map(\.id)
+        XCTAssertEqual(kept, ["second", "first"])
+        loader.selectedBookmarkListID = nil
+        XCTAssertEqual(runtime.sessionStartCount, 1, "the feed's session is still there to come back to")
+    }
 
-        XCTAssertEqual(presentation.pageSource, .sessionSnapshot)
-        XCTAssertEqual(
-            presentation.sections.flatMap(\.rows).map(\.item.id),
-            ["card:\(card.id)"]
+    /// Whether a card is saved is the bookmark store's answer, also for a page drawn after a relaunch.
+    func testACardSavedBeforeIsDrawnAsSaved() {
+        let presentation = makePresentation()
+        let key = "main-feed|preset=everything|box=-"
+        presentation.beginSession(contextKey: key)
+        let item = makeItem(id: "a")
+        let card = MainFeedCardBridge.value(item: item, ordinal: 0, presentation: nil, band: .card).card
+        let durable = FeedItem.generateID(
+            sourceURL: "https://example.test/feed", guid: nil, link: card.link?.absoluteString,
+            title: card.title, publishedAt: card.publishedAt
         )
-        XCTAssertFalse(
-            presentation.sections.flatMap(\.rows).contains { $0.item.id == "legacy-box" },
-            "the box's compatibility page is only a bridge until its adopted session publishes"
+        var saved: Set<String> = [durable]
+        presentation.isSaved = { saved.contains($0) }
+        presentation.applySnapshot(
+            makeSnapshot(contextKey: key, sequence: 1, cards: [card]),
+            sources: [card.id: "https://example.test/feed"]
         )
+        XCTAssertEqual(presentation.sections.flatMap(\.rows).map(\.card.isBookmarked), [true])
+
+        saved = []
+        presentation.bookmarksChanged()
+        XCTAssertEqual(presentation.sections.flatMap(\.rows).map(\.card.isBookmarked), [false])
     }
 
     /// In every other mode the legacy page is still the page, unchanged, including `v2Presentation`,
@@ -2110,6 +2137,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
 
     private func makeItem(
         id: String,
+        title: String? = nil,
         url: String = "https://example.com/a",
         imageURL: String? = nil,
         audioURL: String? = nil,
@@ -2122,7 +2150,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
             sourceTitle: "Test Source",
             sourceURL: sourceURL,
             category: "News",
-            title: "Title \(id)",
+            title: title ?? "Title \(id)",
             excerpt: excerpt,
             url: url,
             imageURL: imageURL,
