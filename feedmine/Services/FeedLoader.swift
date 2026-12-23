@@ -324,7 +324,7 @@ final class FeedLoader {
     var searchQuery: String = ""
     private(set) var submittedSearchTerms: [SearchTerm] = []
     var searchIncludesSources = true
-    var searchIncludesContents = false
+    var searchIncludesContents = true
     /// The reader's explicit online-content demand. The local FTS query and the network sweep are
     /// separate decisions: this is what asks `FeedStore` for the sweep, at the reader's request.
     var searchDemandsOnlineContent = false

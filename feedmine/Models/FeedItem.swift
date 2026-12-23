@@ -11,6 +11,8 @@ struct FeedItem: Identifiable, Sendable, Codable, Equatable {
     let url: String
     var imageURL: String?
     let publishedAt: Date
+    /// The date a card may show. A source that states none arrives as the epoch.
+    var statedDate: Date? { publishedAt.timeIntervalSince1970 > 366 * 86_400 ? publishedAt : nil }
     let audioURL: String?
     let duration: TimeInterval?
     let region: String   // "global" | "countries/brazil/sao-paulo"

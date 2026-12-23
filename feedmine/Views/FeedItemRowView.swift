@@ -82,7 +82,7 @@ struct FeedItemRowView: View {
                     .lineLimit(2)
                     .foregroundStyle(isRead ? .secondary : .primary)
 
-                Text(formattedDate(item.publishedAt))
+                Text(item.statedDate.map(formattedDate) ?? "")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

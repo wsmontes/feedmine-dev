@@ -187,7 +187,7 @@ struct FeedItemCardView: View, Equatable {
 
             // Meta row — date only
             HStack {
-                Text(formattedDate(item.publishedAt))
+                Text(item.statedDate.map(formattedDate) ?? "")
                     .font(.caption2)
                     .foregroundStyle(Self.quiet)
                 Spacer()
@@ -270,7 +270,7 @@ struct FeedItemCardView: View, Equatable {
                     .padding(.top, 3)
 
                 HStack {
-                    Text(formattedDate(item.publishedAt))
+                    Text(item.statedDate.map(formattedDate) ?? "")
                         .font(.caption2)
                         .foregroundStyle(Self.quiet)
                     Spacer()

@@ -415,7 +415,7 @@ final class V2FullRuntime {
     /// `EndpointPolicy`.
     static func open(applicationSupportDirectory: URL) throws -> V2FullRuntime {
         let location = RuntimeDatabaseLocation.applicationSupport(applicationSupportDirectory)
-        let database = try RuntimeDatabase(location: location)
+        let database = try RuntimeDatabase.openRepairing(location, at: Date())
         let transport = PolicyEnforcingHTTPTransport()
         let clock = SystemEditorialClock()
         return V2FullRuntime(

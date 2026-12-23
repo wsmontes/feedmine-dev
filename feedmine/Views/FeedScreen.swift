@@ -67,7 +67,7 @@ struct FeedScreen: View {
     @AppStorage("lastScrollItemID") private var lastScrollItemID = ""
     @AppStorage("filterLensDismissedSignature") private var filterLensDismissedSignature = ""
     @AppStorage("searchIncludesSources") private var searchIncludesSources = true
-    @AppStorage("searchIncludesContents") private var searchIncludesContents = false
+    @AppStorage("searchIncludesContents") private var searchIncludesContents = true
     @State private var scrollTargetID: String? = nil
     /// True once the user has actually scrolled the feed. Gates the one-shot
     /// cold-start position restore so it can never yank a user who already

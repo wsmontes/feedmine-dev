@@ -4172,6 +4172,13 @@ final class FeedStore {
         }
     }
 
+    /// How many sources one search asks online: the ones on the subject, up to 500, and at least 200 so that a
+    /// word no source is named after still finds something. The words of the rest are found once the feed has
+    /// fetched them.
+    nonisolated static func searchReach(of eligible: Int, onSubject: Int) -> Int {
+        min(eligible, min(max(onSubject, 200), 500))
+    }
+
     private func runRemoteSearchSweep(
         expression: SearchExpression,
         includeSources: Bool,
@@ -4208,6 +4215,8 @@ final class FeedStore {
             .map { ($0, rank[OPMLParser.normalizeURL($0.url)] ?? .max, scheduler.lastFetchedAt[$0.url] ?? .distantPast) }
             .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
             .map(\.0)
+        let onSubjectCount = sources.prefix { rank[OPMLParser.normalizeURL($0.url)] != nil }.count
+        sources = Array(sources.prefix(Self.searchReach(of: sources.count, onSubject: onSubjectCount)))
         searchTotalSourceCount = sources.count
         guard !sources.isEmpty else {
             searchScanCompleted = true
@@ -4216,7 +4225,7 @@ final class FeedStore {
 
         // Small groups in parallel: a source that never answers holds its own group, not the search. A group
         // shows what it found when its slowest source is done, so the promising ones go four at a time.
-        let promisingCount = sources.prefix { rank[OPMLParser.normalizeURL($0.url)] != nil }.count
+        let promisingCount = min(onSubjectCount, sources.count)
         let chunks = Self.groups(of: 4, in: sources.prefix(promisingCount))
             + Self.groups(of: 16, in: sources.dropFirst(promisingCount))
         await Self.sweep(chunks, lanes: 4) { [weak self] chunk in

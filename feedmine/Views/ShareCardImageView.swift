@@ -57,9 +57,11 @@ struct ShareCardImageView: View {
                     .lineLimit(4)
 
                 HStack {
-                    Text(item.publishedAt, style: .date)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                    if let date = item.statedDate {
+                        Text(date, style: .date)
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
                     Spacer()
                     Text("via Feedmine")
                         .font(.caption2)

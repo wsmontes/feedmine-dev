@@ -26,6 +26,9 @@ public struct RuntimeDatabaseLocation: Sendable, Hashable {
     public var databaseURL: URL {
         directory.appendingPathComponent("runtime-v2.sqlite", isDirectory: false)
     }
+
+    /// Present when a query met damage in the file.
+    var damageMark: URL { directory.appendingPathComponent("damaged", isDirectory: false) }
 }
 
 public enum RuntimeDatabaseError: Error, Equatable, Sendable {
@@ -82,6 +85,8 @@ public final class RuntimeDatabase: Sendable {
             var migrator = migrator
             migrator.eraseDatabaseOnSchemaChange = false
             try migrator.migrate(pool)
+        } catch let error as DatabaseError {
+            throw RuntimeDatabaseError.storage(code: Int(error.resultCode.rawValue), message: "\(error)")
         } catch {
             throw RuntimeDatabaseError.open("\(error)")
         }
@@ -95,6 +100,7 @@ public final class RuntimeDatabase: Sendable {
         } catch let error as RuntimeDatabaseError {
             throw error
         } catch let error as DatabaseError {
+            noteDamage(error)
             // A database failure is wrapped so callers can tell storage problems from their own
             // errors, and SQLite's result code travels with it so the disk-full path is reachable
             // (ADR-004 D9). Any other error was thrown by the body on purpose and keeps its type: the
@@ -107,7 +113,37 @@ public final class RuntimeDatabase: Sendable {
 
     /// Read access. Reads may run concurrently with the writer under WAL.
     public func read<T>(_ body: (Database) throws -> T) throws -> T {
-        try pool.read(body)
+        do {
+            return try pool.read(body)
+        } catch let error as DatabaseError {
+            noteDamage(error)
+            throw error
+        }
+    }
+
+    /// Leaves word that the file is damaged, for `openRepairing` to act on when nothing is using it.
+    private func noteDamage(_ error: DatabaseError) {
+        guard case .corruption = RuntimeRecovery.reason(for: error) else { return }
+        FileManager.default.createFile(atPath: location.damageMark.path, contents: nil)
+    }
+
+    /// Opens the database the app runs on. A damaged one is set aside, whole, and replaced: what it held is
+    /// fetched again, and the reader's bookmarks live elsewhere. Any other failure is the caller's.
+    public static func openRepairing(_ location: RuntimeDatabaseLocation, at date: Date) throws -> RuntimeDatabase {
+        let marked = FileManager.default.fileExists(atPath: location.damageMark.path)
+        do {
+            if marked, case let .readOnly(reason, _) = try RuntimeRecovery().inspect(location).outcome,
+               case .corruption = reason {
+                try RuntimeRecovery().rebuild(location, reason: reason, at: date)
+            }
+            let database = try RuntimeDatabase(location: location)
+            if marked { try? FileManager.default.removeItem(at: location.damageMark) }
+            return database
+        } catch {
+            guard let reason = RuntimeRecovery.reason(for: error), case .corruption = reason else { throw error }
+            try RuntimeRecovery().rebuild(location, reason: reason, at: date)
+            return try RuntimeDatabase(location: location)
+        }
     }
 
     /// Flushes the write-ahead log into the database file.

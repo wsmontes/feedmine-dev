@@ -177,6 +177,51 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
         _ = row
     }
 
+    /// A file that is no longer a database is set aside at launch, and the feed opens on a new one.
+    func testADestroyedDatabaseIsReplacedWhenTheAppOpens() throws {
+        try database.pool.close()
+        let location = RuntimeDatabaseLocation(directory: directory)
+        try Data(repeating: 0xFF, count: 8_192).write(to: location.databaseURL)
+
+        let opened = try RuntimeDatabase.openRepairing(location, at: TestInstant.seconds(60))
+        XCTAssertEqual(try rowCount("origin_record", in: opened), 0)
+        let kept = RuntimeRecovery().quarantineDirectory(for: location, at: TestInstant.seconds(60))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path), "the damaged file is kept")
+    }
+
+    /// Damage inside a file that still opens is met by a query, so the query leaves word for the next launch.
+    func testDamageMetByAQueryIsRepairedAtTheNextLaunch() throws {
+        _ = try insertSupplyRow(objectKey: "one", sourceIDs: [try ensureSource("catalog:alpha")], observedAt: 0)
+        try database.checkpointWAL()
+        try database.pool.close()
+        let location = RuntimeDatabaseLocation(directory: directory)
+        var bytes = try Data(contentsOf: location.databaseURL)
+        for offset in 4_096..<bytes.count { bytes[offset] = 0xFF }
+        try bytes.write(to: location.databaseURL)
+
+        // Met while migrating or by the first query: either way it ends in a database that answers.
+        if let damaged = try? RuntimeDatabase(location: location) {
+            XCTAssertThrowsError(try damaged.read { try Row.fetchAll($0, sql: "SELECT * FROM origin_record") })
+            try damaged.pool.close()
+        }
+        let opened = try RuntimeDatabase.openRepairing(location, at: TestInstant.seconds(60))
+        XCTAssertEqual(try rowCount("origin_record", in: opened), 0)
+        XCTAssertEqual(try RuntimeRecovery().inspect(location).outcome, .healthy)
+    }
+
+    /// A file the system will not let us read yet, as before the first unlock, is not damage.
+    func testAnUnreadableDatabaseIsLeftWhereItIs() throws {
+        _ = try insertSupplyRow(objectKey: "one", sourceIDs: [try ensureSource("catalog:alpha")], observedAt: 0)
+        try database.checkpointWAL()
+        try database.pool.close()
+        let location = RuntimeDatabaseLocation(directory: directory)
+        let path = location.databaseURL.path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+        XCTAssertThrowsError(try RuntimeDatabase.openRepairing(location, at: TestInstant.seconds(60)))
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
+        XCTAssertEqual(try rowCount("origin_record", in: try RuntimeDatabase(location: location)), 1)
+    }
+
     // MARK: - Incompatible edition
 
     /// The edition's publication schema is not the database's version: D9's controlled refusal applies

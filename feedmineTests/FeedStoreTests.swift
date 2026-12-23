@@ -4147,6 +4147,26 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(registry.activeCount(for: "region:countries/brazil/sao-paulo"), 1)
     }
 
+    /// A feed that dates its posts with nothing, or with zero, must not put "1969" on a card.
+    func testAPostWithoutADateStatesNone() {
+        func item(_ date: Date) -> FeedItem {
+            FeedItem(id: "d", sourceTitle: "s", sourceURL: "https://s.example/feed", category: "", title: "t",
+                     excerpt: "", url: "", imageURL: nil, publishedAt: date, region: "global", language: nil)
+        }
+        XCTAssertNil(item(Date(timeIntervalSince1970: 0)).statedDate)
+        XCTAssertNil(item(Date(timeIntervalSince1970: -3_600)).statedDate)
+        let real = Date(timeIntervalSince1970: 800_000_000)
+        XCTAssertEqual(item(real).statedDate, real)
+    }
+
+    /// A search asks the sources on its subject, not all 17,000 a reader may have on.
+    func testASearchAsksABoundedNumberOfSources() {
+        XCTAssertEqual(FeedStore.searchReach(of: 50, onSubject: 3), 50)
+        XCTAssertEqual(FeedStore.searchReach(of: 17_000, onSubject: 3), 200)
+        XCTAssertEqual(FeedStore.searchReach(of: 17_000, onSubject: 320), 320)
+        XCTAssertEqual(FeedStore.searchReach(of: 17_000, onSubject: 9_000), 500)
+    }
+
     /// S22: the operation payload decoder must round-trip listID for both wanted
     /// values (the substring scan returned 0).
     func testBookmarkOperationPayloadRoundTripsListID() async throws {
