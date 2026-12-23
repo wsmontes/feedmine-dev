@@ -27,8 +27,8 @@ def problems(language: str, strings: dict) -> list[str]:
             found.append(f"missing: {key}")
             continue
         wanted, stated = PLACEHOLDER.findall(key), PLACEHOLDER.findall(value)
-        # The second placeholder of the tip is the English plural "s", which no other language should print.
-        if len(wanted) != len(stated) and not (key.startswith("Tip: ") and stated == ["%1$lld"]):
+        # The second placeholder of the tip is a plural "s": Portuguese uses it twice, most languages must not print it.
+        if len(wanted) != len(stated) and not (key.startswith("Tip: ") and stated[0] == "%1$lld"):
             found.append(f"placeholders: {key} -> {value}")
         words = re.search(r"[A-Za-z]{3}", SAME.sub("", PLACEHOLDER.sub("", key)))
         symbol = re.fullmatch(r"[a-z0-9]+(\.[a-z0-9]+)*", key)
