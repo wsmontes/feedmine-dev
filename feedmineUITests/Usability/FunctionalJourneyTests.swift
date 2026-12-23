@@ -143,7 +143,12 @@ final class FunctionalJourneyTests: XCTestCase {
                       "\(source) was turned off and is still in the feed")
         for _ in 0..<12 {
             app.swipeUp()
-            XCTAssertFalse(sourcesOnScreen().contains(source), "\(source) was turned off and came back")
+            guard sourcesOnScreen().contains(source) else { continue }
+            // One source in ten shares its name with another ("BBC News" has twelve): only its page says which it is.
+            let named = cards.allElementsBoundByIndex.first { $0.exists && self.source(of: $0) == source }
+            openMenu(of: try XCTUnwrap(named), "View Source")
+            XCTAssertTrue(app.buttons["Disable"].waitForExistence(timeout: 20), "\(source) was turned off and came back")
+            return
         }
     }
 
