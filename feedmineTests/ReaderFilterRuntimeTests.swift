@@ -142,6 +142,28 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertEqual(Set(enough.map(\.url)), Set(many.map(\.url)), "with enough of its own it takes nothing else")
     }
 
+    /// A source that does not say its language is taken to speak its country's, or English when it has no country.
+    /// Fetched under every language, thousands of them held the places of the ones the reader can read.
+    func testASourceWithoutALanguageIsFetchedForTheOneItLikelySpeaks() async throws {
+        func many(_ n: Int, _ name: String, _ region: String, _ language: String?) -> [FeedSource] {
+            (0..<n).map { source("https://a.test/\(name)-\($0).xml", region: region, language: language) }
+        }
+        let brazil = many(250, "br", "countries/brazil", "pt-BR") + many(30, "br-en", "countries/brazil", "en")
+        let brazilUnsaid = many(100, "br-unsaid", "countries/brazil", nil)
+        let globalUnsaid = many(500, "unsaid", "global", nil)
+        let mine = many(1, "mine", "imported", nil)
+        let registry = FeedStore.empty().registry
+        registry.sources = globalUnsaid + brazil + brazilUnsaid + mine
+        let portuguese = await ReaderFilterRule.scope(for: try plan(languages: ["pt"]).plan, registry: registry)
+        XCTAssertEqual(Set(portuguese.map(\.url)), Set((brazil.prefix(250) + brazilUnsaid + mine).map(\.url)))
+        let english = await ReaderFilterRule.scope(for: try plan(languages: ["en"]).plan, registry: registry)
+        XCTAssertEqual(english.count, 30 + 500 + 1)
+
+        registry.sources = globalUnsaid + Array(brazil.prefix(50))
+        let few = await ReaderFilterRule.scope(for: try plan(languages: ["pt"]).plan, registry: registry)
+        XCTAssertEqual(few.count, 550, "with few sources that surely speak it, the others are tried too")
+    }
+
     /// "Start with everything" prefers nothing, so it must leave nothing out.
     func testACuratedFeedThatPrefersNothingHasEverySource() {
         let sources = (0..<900).map { source("https://a.test/plain-\($0).xml", category: "Science", language: "en") }
@@ -320,8 +342,11 @@ final class ReaderFilterRuntimeTests: XCTestCase {
             return nil
         }
         let first = try await watched { _ in true }
-        let portuguese = loader.enabledSources.filter { ["pt", nil].contains(FeedStore.normalizedLanguageCode($0.language)) }
-        XCTAssertEqual(first, portuguese.count, "of \(loader.enabledSources.count) enabled sources")
+        let saying = loader.enabledSources.filter { FeedStore.normalizedLanguageCode($0.language) == "pt" }.count
+        let mayBe = loader.enabledSources.filter { ["pt", nil].contains(FeedStore.normalizedLanguageCode($0.language)) }.count
+        let count = try XCTUnwrap(first)
+        XCTAssertGreaterThanOrEqual(count, saying)
+        XCTAssertLessThan(count, mayBe, "of \(loader.enabledSources.count) enabled sources")
 
         await starting.value
         store.activeLanguages = []

@@ -126,6 +126,7 @@ struct ReaderFilterRule: Hashable, Sendable {
     @MainActor
     private static func scope(of rule: ReaderFilterRule, registry: SourceRegistry) async -> [FeedSource] {
         guard rule.isActive else { return registry.enabledSources }
+        let catalogue = registry.sources
         let sources: [FeedSource]
         let keys: [String]?
         if rule.readsWholeCatalogue {
@@ -138,7 +139,7 @@ struct ReaderFilterRule: Hashable, Sendable {
         }
         let optedOut = registry.lookupSnapshot().explicitlyDisabledURLs
         return await Task.detached(priority: .userInitiated) {
-            sources.enumerated().compactMap { index, source in
+            let scoped: [FeedSource] = sources.enumerated().compactMap { index, source in
                 if let keys {
                     guard !optedOut.contains(keys[index]),
                           rule.taxonomyURLs.isEmpty || rule.taxonomyURLs.contains(keys[index])
@@ -146,6 +147,35 @@ struct ReaderFilterRule: Hashable, Sendable {
                 }
                 return rule.fetches(source) ? source : nil
             }
+            return rule.languages.isEmpty ? scoped : likely(scoped, toSpeak: rule.languages, catalogue: catalogue)
         }.value
+    }
+
+    /// The sources that say they speak one of the languages, and those that say nothing but likely do: a source
+    /// of a country speaks its country's languages, and one of no country, English. The reader's own always stay.
+    /// When these are few, every source that says nothing is worth trying.
+    nonisolated private static func likely(
+        _ scoped: [FeedSource], toSpeak languages: Set<String>, catalogue: [FeedSource]
+    ) -> [FeedSource] {
+        func country(_ source: FeedSource) -> String? {
+            let parts = source.region.split(separator: "/", maxSplits: 2)
+            return parts.count > 1 && parts[0] == "countries" ? String(parts[1]) : nil
+        }
+        var speakers: [String: [String: Int]] = [:]
+        var codes: [String: String] = [:]
+        for source in catalogue {
+            guard let raw = source.language, let country = country(source) else { continue }
+            let code = codes[raw] ?? FeedStore.normalizedLanguageCode(raw) ?? raw
+            codes[raw] = code
+            speakers[country, default: [:]][code, default: 0] += 1
+        }
+        let matching = Set(speakers.filter { _, counts in
+            counts.contains { languages.contains($0.key) && $0.value * 5 >= counts.values.reduce(0, +) }
+        }.keys)
+        let likely = scoped.filter { source in
+            if source.language != nil || source.region == "imported" { return true }
+            return country(source).map(matching.contains) ?? languages.contains("en")
+        }
+        return likely.count < 200 ? scoped : likely
     }
 }
