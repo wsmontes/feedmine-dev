@@ -186,21 +186,26 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertTrue(curated(recipe, from: Array(videos.prefix(50))).isEmpty, "even when there is little else")
     }
 
-    /// High Quality in Portuguese was 200 sources of 2,150, with 582 rated 85 or more.
-    func testHighQualityIsTheBestQuarterOfALanguage() {
+    /// High Quality in Portuguese was 200 sources, with 582 graded 85 or more.
+    func testHighQualityIsEverySourceGraded85OrMore() {
         func source(_ index: Int, _ language: String, quality: Int) -> FeedSource {
             FeedSource(title: "\(index)", url: "https://\(language)\(index).example/feed", category: "News",
                        region: "global", language: language, qualityScore: quality)
         }
-        let portuguese = (0..<2_000).map { source($0, "pt", quality: 60 + $0 % 40) }
+        let portuguese = (0..<4_000).map { source($0, "pt", quality: 60 + $0 % 40) }
         let english = (0..<8_000).map { source($0, "en", quality: 97) }
         func best(_ sources: [FeedSource], _ preset: FeedPreset) -> [FeedSource] {
             PresetScorer.preferred(sources, of: portuguese + english, by: .editorial(preset), profile: nil)
         }
-        let chosen = best(portuguese, .highQuality)
-        XCTAssertEqual(chosen.count, 500)
-        XCTAssertTrue(chosen.allSatisfy { ($0.qualityScore ?? 0) >= 89 })
-        XCTAssertEqual(best(Array(portuguese.prefix(300)), .highQuality).count, 200)
+        XCTAssertEqual(
+            Set(best(portuguese, .highQuality).map(\.url)),
+            Set(portuguese.filter { $0.qualityScore! >= 85 }.map(\.url)), "all 1,500 of them, and no other"
+        )
+        XCTAssertEqual(best(english, .highQuality).count, 8_000)
+
+        let few = best(Array(portuguese.prefix(300)), .highQuality)
+        XCTAssertEqual(few.count, 200, "a small language is filled with its next best")
+        XCTAssertEqual(few.filter { $0.qualityScore! >= 85 }.count, 105)
         XCTAssertEqual(best(portuguese, .evergreen).count, 200)
     }
 

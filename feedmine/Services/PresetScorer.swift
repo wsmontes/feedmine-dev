@@ -6,6 +6,8 @@ import Foundation
 /// The resulting `[String: Double]` dictionary is then passed to SourceScheduler,
 /// Reservoir, coverage mining, progressive fetch, and cold start — all O(1) lookups.
 enum PresetScorer {
+    static let highQualityGrade = 85
+
     /// The sources a scoring preset stands for: the best of the catalogue by its own multiplier.
     ///
     /// The bar is set over every candidate, so a small language does not lower it; when few of the scoped
@@ -24,9 +26,7 @@ enum PresetScorer {
                 return scoped.filter { CuratedPreferenceEngine.preference(for: $0, profile: profile) >= 0 }
             }
         }
-        // The best quarter of what a language has, up to 600: 200 left out most of Portuguese's good sources. The other
-        // presets have a subject, and a longer list would only leave it.
-        let atLeast = preset == .editorial(.highQuality) ? max(200, min(600, scoped.count / 4)) : 200
+        let atLeast = 200
         guard scoped.count > atLeast else { return scoped }
         let scores = buildMultipliers(preset: preset, sources: candidates, curatedProfile: profile)
         let share = preset == .editorial(.globalMix) ? 0.5 : 0.05
@@ -37,9 +37,14 @@ enum PresetScorer {
             preset: preset, sources: scoped.filter { scores[$0.url] == nil }, curatedProfile: profile
         )
         func score(_ source: FeedSource) -> Double { scores[source.url] ?? missing[source.url] ?? 1 }
-        let best = scoped.filter { score($0) > bar }
+        // High Quality is a grade, not a share of the catalogue: every source that has it is in, however many.
+        let isBest: (FeedSource) -> Bool = preset == .editorial(.highQuality)
+            ? { ($0.qualityScore ?? 0) >= highQualityGrade }
+            : { score($0) > bar }
+        let best = scoped.filter(isBest)
         guard best.count < atLeast else { return best }
-        return Array(scoped.sorted { score($0) > score($1) }.prefix(atLeast))
+        let next = scoped.filter { !isBest($0) }.sorted { score($0) > score($1) }
+        return best + next.prefix(atLeast - best.count)
     }
 
     /// Build a dictionary mapping source URL → scoring multiplier for the given preset.
