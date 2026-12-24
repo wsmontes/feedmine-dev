@@ -36,6 +36,12 @@ domains and spam blogs. `scripts/apply_policy_exclusions.py` removed them from t
 about sex work, poker news and sports betting shows were read and kept.
 `scripts/test_apply_policy_exclusions.py` fails if a listed source, or an unmistakable one, comes back.
 
+### Explicit sexual content, 2026-12-23 (catalog revision 10)
+
+Eighteen podcasts and blogs whose subject is explicit sexual content (explicit confessions, the adult industry,
+swinging) were added to `policy-exclusions.csv`: one stood among the first cards of a new reader's feed. That leaves
+77,236 sources. Sex education, sexual health, relationships, research, journalism and queer culture were kept.
+
 ### Sources filed under the wrong country, 2026-12-22 (catalog revision 7)
 
 `country-misplacements.csv` lists 4,333 sources that were found by the name of a place and had nothing to do with

@@ -65,7 +65,9 @@ class MoveMisplacedSourcesTests(unittest.TestCase):
             for source in re.findall(r'feedmineSourceId="([^"]+)"', path.read_text(encoding="utf-8")):
                 placed.setdefault(source, []).append(path.relative_to(feeds).parts)
         self.assertEqual([x for x in listed if any(p[:2] == ("90_countries", x[0]) for p in placed.get(x[1], []))], [])
-        self.assertEqual([source for _, source in listed if source not in placed], [])
+        with (repository / "editorial/feed-curation/policy-exclusions.csv").open(encoding="utf-8") as handle:
+            excluded = {row["source_id"] for row in csv.DictReader(handle)}
+        self.assertEqual([source for _, source in listed if source not in placed and source not in excluded], [])
         self.assertEqual([source for source, places in placed.items() if len(places) > 1], [])
 
 

@@ -34,7 +34,7 @@ Data Not Collected, no tracking. `PrivacyInfo.xcprivacy` declares UserDefaults (
 
 ## Age rating
 
-Answer the questionnaire for what the catalogue can show, not for the app's own text: the 77,254 sources are
+Answer the questionnaire for what the catalogue can show, not for the app's own text: the 77,236 sources are
 third-party news, video and podcasts, some of which discuss sex, violence, drugs or gambling. Pornography, sexual
 services and gambling promotion were removed on 2026-12-22 (`editorial/feed-curation/README.md`). The app opens
 publishers' pages in a web view with no address bar, but links inside a page can be followed anywhere, so
