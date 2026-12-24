@@ -506,7 +506,8 @@ def compile_catalog(occurrences: list[Occurrence], output: Path, file_count: int
             ancestor_ids.append(nid)
 
         placements.append({
-            "id": len(placements) + 1,
+            # In file order, with room in every file for a later revision to add rows on the device.
+            "id": occurrence.sort_order + 1,
             "source_id": sid,
             "node_id": parent_id,
             "node_name": occurrence.node_path[-1].name,

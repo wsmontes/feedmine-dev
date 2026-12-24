@@ -1,6 +1,9 @@
 import Foundation
 
 struct OPMLCatalogScanner: Sendable {
+    /// A row's order is its file's place times this, plus its place in the file.
+    static let rowsPerFile = 1_000_000
+
     let rootURL: URL
 
     /// Hands over the sources one file at a time, so that reading the whole tree holds one file in memory, not all.
@@ -8,6 +11,15 @@ struct OPMLCatalogScanner: Sendable {
         for (fileIndex, fileURL) in try opmlFiles().enumerated() {
             try autoreleasepool { try body(occurrences(in: fileURL, at: fileIndex)) }
         }
+    }
+
+    /// Every file, in the order the catalogue has them.
+    func relativePaths() throws -> [String] {
+        try opmlFiles().map { Self.relativePath(for: $0, rootURL: rootURL) }
+    }
+
+    func occurrences(inFile relativePath: String, at fileIndex: Int) throws -> [CatalogSourceOccurrence] {
+        try occurrences(in: rootURL.appendingPathComponent(relativePath), at: fileIndex)
     }
 
     private func occurrences(in fileURL: URL, at fileIndex: Int) throws -> [CatalogSourceOccurrence] {
@@ -248,7 +260,7 @@ private final class CatalogOPMLDelegate: NSObject, XMLParserDelegate {
             language: language,
             nodePath: nodePath,
             opmlFile: opmlFile,
-            sortOrder: fileIndex * 1_000_000 + order,
+            sortOrder: fileIndex * OPMLCatalogScanner.rowsPerFile + order,
             titleOverride: title,
             languageOverride: language,
             mediaKindOverride: mediaKind,

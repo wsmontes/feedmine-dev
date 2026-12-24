@@ -63,7 +63,7 @@ protocol CatalogCompiler: Sendable {
     /// Full rebuild from the complete OPML corpus.
     func compileFull() async throws -> CatalogCompileReport
 
-    /// Incremental update from changed OPML files.
+    /// Brings the database already there up to date with the OPML files that changed.
     func compileIncremental(
         changes: [CatalogFileChange]
     ) async throws -> CatalogCompileReport
@@ -116,7 +116,6 @@ struct CatalogCompileReport: Equatable, Sendable {
     let changedFileCount: Int
     let deletedFileCount: Int
     let failedFileCount: Int
-    let logicalDigest: String
     let elapsed: TimeInterval
 }
 

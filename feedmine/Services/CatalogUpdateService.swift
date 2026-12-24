@@ -16,25 +16,17 @@ private extension Data {
     }
 }
 
-/// Release 1.0 deliberately ships a single catalog authority: the snapshot
-/// compiled into the application bundle. The managed/remote update channel is
-/// kept available in Debug so it can continue to be developed and tested, but
-/// a production build neither loads a previously-installed managed snapshot nor
-/// performs a network update.
-enum CatalogReleasePolicy {
-    #if DEBUG
-    static let remoteUpdatesEnabled = true
-    static let managedSnapshotsEnabled = true
-    #else
-    static let remoteUpdatesEnabled = false
-    static let managedSnapshotsEnabled = false
-    #endif
-}
-
 struct CatalogUpdateFile: Codable, Equatable, Sendable {
     let path: String
     let sha256: String
     let bytes: Int
+}
+
+private extension CatalogFileChange {
+    /// A manifest names files from the folder above the lists.
+    init(path: String, change: FileChangeKind) {
+        self.init(relativePath: String(path.dropFirst("Feeds/".count)), change: change)
+    }
 }
 
 struct CatalogUpdateManifest: Codable, Equatable, Sendable {
@@ -217,7 +209,7 @@ struct CatalogRuntimePaths: Sendable {
 
     func activeSnapshot(
         fileManager: FileManager = .default,
-        includeManagedSnapshot: Bool = CatalogReleasePolicy.managedSnapshotsEnabled
+        includeManagedSnapshot: Bool = true
     ) -> CatalogSnapshot? {
         let bundled = snapshot(
             feedsURL: bundledFeedsURL,
@@ -373,38 +365,22 @@ actor CatalogUpdateService {
     private let remoteRootURL: URL
     private let transport: any CatalogUpdateTransport
     private let fileManager: FileManager
-    private let remoteUpdatesEnabled: Bool
-    private let managedSnapshotsEnabled: Bool
 
     init(
         paths: CatalogRuntimePaths = .live,
         remoteRootURL: URL = CatalogUpdateService.defaultRemoteRoot,
         transport: any CatalogUpdateTransport = URLSessionCatalogUpdateTransport(),
-        fileManager: FileManager = .default,
-        remoteUpdatesEnabled: Bool = CatalogReleasePolicy.remoteUpdatesEnabled,
-        managedSnapshotsEnabled: Bool = CatalogReleasePolicy.managedSnapshotsEnabled
+        fileManager: FileManager = .default
     ) {
         self.paths = paths
         self.remoteRootURL = remoteRootURL
         self.transport = transport
         self.fileManager = fileManager
-        self.remoteUpdatesEnabled = remoteUpdatesEnabled
-        self.managedSnapshotsEnabled = managedSnapshotsEnabled
     }
 
     func updateIfAvailable() async throws -> CatalogUpdateOutcome {
-        guard let active = paths.activeSnapshot(
-            fileManager: fileManager,
-            includeManagedSnapshot: managedSnapshotsEnabled
-        ) else {
+        guard let active = paths.activeSnapshot(fileManager: fileManager) else {
             throw CatalogUpdateError.noLocalSnapshot
-        }
-
-        // Release 1.0 is bundled-only. Returning the bundled revision here is
-        // intentionally a successful no-op: callers do not need a separate
-        // release-only control path and, critically, no request leaves the app.
-        guard remoteUpdatesEnabled else {
-            return .current(revision: active.manifest.revision)
         }
 
         let manifestData = try await transport.data(from: remoteRootURL.appendingPathComponent("manifest.json"))
@@ -444,10 +420,12 @@ actor CatalogUpdateService {
         let expectedPaths = Set(remote.files.map(\.path))
         try removeFilesNotPresent(in: expectedPaths, stagingURL: stagingURL)
 
-        var changedFileCount = 0
+        let known = Dictionary(uniqueKeysWithValues: active.manifest.files.map { ($0.path, $0) })
+        var changes = Set(known.keys).subtracting(expectedPaths).map { CatalogFileChange(path: $0, change: .deleted) }
         for entry in remote.files.sorted(by: { $0.path < $1.path }) {
             let destination = Self.appending(relativePath: entry.path, to: stagingURL)
-            if try fileMatches(entry, at: destination) {
+            // The files here are the active manifest's, checked against it when they came.
+            if known[entry.path] == entry, fileManager.fileExists(atPath: destination.path) {
                 continue
             }
 
@@ -463,21 +441,15 @@ actor CatalogUpdateService {
                 withIntermediateDirectories: true
             )
             try data.write(to: destination, options: .atomic)
-            changedFileCount += 1
-        }
-
-        for entry in remote.files {
-            let fileURL = Self.appending(relativePath: entry.path, to: stagingURL)
-            guard try fileMatches(entry, at: fileURL) else {
-                throw CatalogUpdateError.checksumMismatch(entry.path)
-            }
+            changes.append(CatalogFileChange(path: entry.path, change: known[entry.path] == nil ? .added : .modified))
         }
 
         let catalogURL = stagingURL.appendingPathComponent("catalog.sqlite")
+        try fileManager.copyItem(at: active.catalogURL, to: catalogURL)
         let report = try await SQLiteCatalogCompiler(
             input: .opmlRoot(stagedFeedsURL),
             databaseURL: catalogURL
-        ).compileFull()
+        ).compileIncremental(changes: changes)
         guard report.sourceCount == remote.sourceCount else {
             throw CatalogUpdateError.compiledSourceCount(
                 expected: remote.sourceCount,
@@ -498,7 +470,7 @@ actor CatalogUpdateService {
         return .updated(
             fromRevision: active.manifest.revision,
             toRevision: remote.revision,
-            changedFiles: changedFileCount,
+            changedFiles: changes.filter { $0.change != .deleted }.count,
             deletedFiles: deletedFileCount
         )
     }
@@ -523,13 +495,6 @@ actor CatalogUpdateService {
         for fileURL in obsolete {
             try fileManager.removeItem(at: fileURL)
         }
-    }
-
-    private func fileMatches(_ entry: CatalogUpdateFile, at url: URL) throws -> Bool {
-        guard fileManager.fileExists(atPath: url.path) else { return false }
-        let values = try url.resourceValues(forKeys: [.fileSizeKey])
-        guard values.fileSize == entry.bytes else { return false }
-        return try Self.sha256(Data(contentsOf: url)) == entry.sha256.lowercased()
     }
 
     private func activate(stagingURL: URL) throws {
