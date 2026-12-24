@@ -219,6 +219,9 @@ final class CircadianEngine {
     }
 
     private(set) var period: CircadianPeriod = .morning
+    /// The period sizes and weights follow: the one the app opened in. Colours change with the hour, but a card
+    /// that changes height moves all the others while they are being read.
+    @ObservationIgnored private var layoutPeriod: CircadianPeriod = .morning
     private var lastHour: Int = -1
 
     private init() {
@@ -230,6 +233,7 @@ final class CircadianEngine {
         isCircadianTypographyOn = d.bool(forKey: "circadianTypographyOn")
         fontStyleRaw = d.string(forKey: "fontStyle") ?? FontStyle.system.rawValue
         refresh()
+        layoutPeriod = period
     }
 
     var paletteFamily: PaletteFamily {
@@ -258,13 +262,13 @@ final class CircadianEngine {
     /// Active font weight (nil = don't override, use system default)
     var activeFontWeight: Font.Weight? {
         guard isCircadianTypographyOn else { return nil }
-        return period.fontWeight
+        return layoutPeriod.fontWeight
     }
 
     // Convenience pass-throughs for current period
-    var cardPadding: CGFloat { period.cardPadding }
-    var cardGap: CGFloat { period.cardGap }
-    var cardRadius: CGFloat { period.cardRadius }
+    var cardPadding: CGFloat { layoutPeriod.cardPadding }
+    var cardGap: CGFloat { layoutPeriod.cardGap }
+    var cardRadius: CGFloat { layoutPeriod.cardRadius }
 
     private var transitionTask: Task<Void, Never>?
 
@@ -302,7 +306,7 @@ final class CircadianEngine {
     func font(for role: FontRole, size: CGFloat? = nil, textSize: DynamicTypeSize) -> Font {
         let baseSize = size ?? role.defaultSize
         let systemSize = Self.scaled(baseSize, for: textSize)
-        let weight = isCircadianTypographyOn ? period.fontWeight : role.defaultWeight
+        let weight = isCircadianTypographyOn ? layoutPeriod.fontWeight : role.defaultWeight
         switch fontStyle {
         case .system:
             return .system(size: systemSize, weight: weight)

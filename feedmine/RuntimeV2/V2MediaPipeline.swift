@@ -17,6 +17,7 @@ struct V2MediaPipeline: Sendable {
     let broker: ImageBroker
     let governor: ResourceGovernor
     let preparer: V2MediaPreparer
+    private let drawn = DrawnImages()
 
     /// The widest a card draws, in pixels: a cover published at 3000 is never decoded at 3000.
     static let targetWidth = 1200
@@ -96,6 +97,8 @@ struct V2MediaPipeline: Sendable {
     /// placeholder remains the renderer's deterministic fallback.
     func prewarm(card: PublishedCardRecord) async -> RenderImage? {
         guard let media = card.payload.media.shown else { return nil }
+        // The very instance on screen: another one with the same pixels would redraw the card.
+        if let image = drawn[media.reference] { return RenderImage(cacheKey: media.reference, image: image) }
         guard let digest = try? LocalAssetStore.digest(hex: media.contentDigest),
               let recipe = try? MediaRecipeVersion(media.recipeVersion)
         else { return nil }
@@ -108,13 +111,16 @@ struct V2MediaPipeline: Sendable {
         )
         let materialized = await broker.prewarmLocal(identity, targetWidth: Self.targetWidth)
         guard let decoded = materialized.decodedImage,
-              let image = Self.uiImage(decoded)
+              let bitmap = Self.uiImage(decoded)
         else { return nil }
+        // In the screen's own format already: the conversion would otherwise wait for the main thread to draw it.
+        let image = drawn.keep(bitmap.preparingForDisplay() ?? bitmap, for: media.reference)
 
         await broker.markPublished(
             identity.assetVersionID,
             pinnedBy: MediaPinOwner(kind: .edition, ownerID: card.payload.editionID.description)
         )
+        await cache.releaseDecoded(identity.assetVersionID)
         return RenderImage(cacheKey: media.reference, image: image)
     }
 
@@ -135,6 +141,25 @@ struct V2MediaPipeline: Sendable {
             intent: .defaultIntent
         ) else { return nil }
         return UIImage(cgImage: image)
+    }
+}
+
+/// The photos the cards on screen hold, each for as long as a card holds it.
+private final class DrawnImages: @unchecked Sendable {
+    private let lock = NSLock()
+    private let images = NSMapTable<NSString, UIImage>.strongToWeakObjects()
+
+    subscript(reference: String) -> UIImage? {
+        lock.withLock { images.object(forKey: reference as NSString) }
+    }
+
+    /// The first one kept stays: two cards may show the same photo.
+    func keep(_ image: UIImage, for reference: String) -> UIImage {
+        lock.withLock {
+            if let kept = images.object(forKey: reference as NSString) { return kept }
+            images.setObject(image, forKey: reference as NSString)
+            return image
+        }
     }
 }
 

@@ -39,7 +39,6 @@ struct RuntimeCardUserActions: FeedSessionUserActions {
     let legacy: LegacyContentProjection
     let boxes: BookmarkBoxes
 
-    @MainActor
     func setBookmarked(
         cardID: PublicationCardID,
         wanted: Bool,
@@ -49,17 +48,17 @@ struct RuntimeCardUserActions: FeedSessionUserActions {
             throw RuntimeCardUserActionError.cardUnavailable(cardID)
         }
         let at = Date()
-        let subject = try LegacyUserSubject(card: card, legacy: legacy, at: at)
+        let subject = try await LegacyUserSubject(card: card, legacy: legacy, at: at)
 
         // A box the reader picked takes the card, or lets go of it. A plain tap saves to their own box, and
         // on a saved card takes it out of every one: the mark it clears means "in some box".
         var wanted = wanted
         let targets: [Int64?]
-        if let box = boxes.take(operationID) {
+        if let box = await boxes.take(operationID) {
             wanted = try await !legacy.bookmarks.isBookmarked(itemID: subject.itemID, listID: box)
             targets = [box]
         } else if wanted {
-            targets = [boxes.preferred()]
+            targets = [await boxes.usual()]
         } else {
             let holding = try await legacy.bookmarks.boxes(holding: subject.itemID)
             targets = holding.isEmpty ? [nil] : holding
@@ -115,7 +114,6 @@ struct RuntimeCardUserActions: FeedSessionUserActions {
     ///
     /// The card becomes the same durable subject as a bookmark's, never the card id this runtime allocated.
     /// The runtime's own projection of the read is written first, then the content row "Last clicked" shows.
-    @MainActor
     func setRead(
         cardID: PublicationCardID,
         operationID: String
@@ -124,7 +122,7 @@ struct RuntimeCardUserActions: FeedSessionUserActions {
             throw RuntimeCardUserActionError.cardUnavailable(cardID)
         }
         let at = Date()
-        let subject = try LegacyUserSubject(card: card, legacy: legacy, at: at)
+        let subject = try await LegacyUserSubject(card: card, legacy: legacy, at: at)
 
         let outcome = userState.setRead(
             itemID: subject.itemID,
@@ -182,6 +180,7 @@ final class BookmarkBoxes {
     private var chosen: [String: Int64] = [:]
 
     func choose(_ box: Int64, for operationID: String) { chosen[operationID] = box }
+    func usual() -> Int64? { preferred() }
     func take(_ operationID: String) -> Int64? { chosen.removeValue(forKey: operationID) }
 }
 
@@ -196,8 +195,7 @@ struct LegacyUserSubject {
     let content: LegacyCardContent
     let alias: LegacyItemMapping
 
-    @MainActor
-    init(card: PublishedCardRecord, legacy: LegacyContentProjection, at: Date) throws {
+    init(card: PublishedCardRecord, legacy: LegacyContentProjection, at: Date) async throws {
         let payload = card.payload
         // The source URL is the one durable evidence of it (ADR-003 D18); a card's payload carries no
         // source URL, and D2 forbids deriving one.
@@ -220,7 +218,7 @@ struct LegacyUserSubject {
         )
         let snapshot = BookmarkSnapshot(
             itemID: itemID,
-            listID: legacy.bookmarks.defaultListID(),
+            listID: await legacy.bookmarks.defaultListID(),
             title: FeedTextSanitizer.displayExcerpt(payload.title ?? "", limit: .max),
             url: link,
             sourceTitle: payload.origin.sourceDisplayName,
@@ -487,7 +485,7 @@ final class V2FullRuntime {
         onSnapshot: @escaping @MainActor (
             FeedPresentationSnapshot,
             SnapshotMedia
-        ) -> Void
+        ) async -> Void
     ) async {
         contextKey = surface.plan.context
 
@@ -623,11 +621,17 @@ final class V2FullRuntime {
         startupReport = await session.currentStartupReport()
     }
 
+    /// Read away from the main actor: the database may be busy storing what just arrived.
+    private func storedEdition(for context: ContextKey) async -> EditionSnapshot? {
+        let repository = self.repository
+        return await Task.detached(priority: .userInitiated) { try? repository.activeEdition(for: context) }.value
+    }
+
     /// Lets the page the session restored go on. Only the clock moved: it keeps its own. More than that
     /// moved, as a filter: the page is of another view, and one under this plan is owed.
     /// - Returns: false when the stored page is not the one to show.
     private func continueStoredPage(under resolved: ResolvedFeedPlan) async -> Bool {
-        guard let stored = try? repository.activeEdition(for: resolved.context),
+        guard let stored = await storedEdition(for: resolved.context),
               stored.editorialRevision != resolved.editorialRevision
         else { return true }
         let continued = await Self.plan(resolved, continuing: stored)
@@ -754,7 +758,7 @@ final class V2FullRuntime {
         onSnapshot: @escaping @MainActor (
             FeedPresentationSnapshot,
             SnapshotMedia
-        ) -> Void
+        ) async -> Void
     ) {
         snapshotTask?.cancel()
         snapshotTask = Task { @MainActor in
@@ -765,7 +769,8 @@ final class V2FullRuntime {
                 )
                 let media = await self.media(for: snapshot)
                 guard !Task.isCancelled else { return }
-                onSnapshot(snapshot, media)
+                await onSnapshot(snapshot, media)
+                guard !Task.isCancelled else { return }
                 self.delivered = snapshot
             }
         }
@@ -866,7 +871,7 @@ final class V2FullRuntime {
         planChanges += 1
         let change = planChanges
         var plan = plan
-        if let stored = try? repository.activeEdition(for: plan.context),
+        if let stored = await storedEdition(for: plan.context),
            stored.editorialRevision != plan.editorialRevision,
            let continued = await Self.plan(plan, continuing: stored) {
             plan = continued

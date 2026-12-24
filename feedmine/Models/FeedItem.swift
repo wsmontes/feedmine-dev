@@ -414,7 +414,9 @@ struct FeedItem: Identifiable, Sendable, Codable, Equatable {
         }()
         let raw = "\(sourceURL)|\(token)"
         let data = Data(raw.utf8)
-        return SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
+        let digits = Array("0123456789abcdef".utf8)
+        let hex = SHA256.hash(data: data).flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] }
+        return String(decoding: hex, as: UTF8.self)
     }
 }
 

@@ -124,8 +124,13 @@ struct FeedScreen: View {
     ///
     /// It is the subject of the "first useful content" metric.
     private var surfaceContentCount: Int {
-        guard let surface = runtime.sessionSurface else { return loader.items.count }
-        return surface == .content ? runtime.presentation.ordinalCount : 0
+        guard runtime.sessionSurface != nil else { return loader.items.count }
+        return runtime.presentation.ordinalCount
+    }
+
+    private var surfaceHasContent: Bool {
+        guard let surface = runtime.sessionSurface else { return !loader.items.isEmpty }
+        return surface == .content
     }
 
     var body: some View {
@@ -271,7 +276,9 @@ struct FeedScreen: View {
             await startScreen()
         }
         .onAppear { recordFirstScreenMetric() }
-        .onChange(of: surfaceContentCount) { _, count in recordFirstUsefulContentMetric(count: count) }
+        .onChange(of: surfaceHasContent) { _, has in
+            if has { recordFirstUsefulContentMetric(count: surfaceContentCount) }
+        }
         .onChange(of: scenePhase) { _, phase in handleScenePhase(phase) }
         .onReceive(NotificationCenter.default.publisher(for: .onboardingDidSaveCuratedFeed)) { notification in
             let name = notification.userInfo?["feedName"] as? String ?? String(localized: "Your mix")
@@ -494,11 +501,15 @@ struct FeedScreen: View {
             + (isSearching ? searchControlsHeight : filterLensInset)
     }
 
-    /// The bar comes and goes with the scroll's direction. Its room changes only while the page is at the
-    /// top: anywhere else, giving or taking it moved every card under the reader's finger.
+    /// How far down the page still counts as its top, where the bar always shows in the room kept for it.
+    private static let topOfPage: CGFloat = 24
+
+    /// The bar comes and goes with the scroll's direction, over the cards. Its room at the top does not: it lasts
+    /// as long as there are filters to show, because giving or taking it moves every card under the reader's finger.
     private func fitFilterLens() {
-        guard lastScrollOffset <= 24 else { return }
-        let inset = isFilterLensVisible ? filterLensHeight : 0
+        guard lastScrollOffset <= Self.topOfPage else { return }
+        let hasRoom = !isSearching && hasFilterLensContent && !isFilterLensDismissedForCurrentSelection
+        let inset = hasRoom ? filterLensHeight : 0
         guard inset != filterLensInset else { return }
         withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.9)) {
             filterLensInset = inset
@@ -533,9 +544,7 @@ struct FeedScreen: View {
                     if debugBarEnabled {
                         CompactDebugInfo()
                     } else {
-                        // The chip is drawn for the whole screen, so on the page the session owns it is the
-                        // session's in every state of that surface — preparing, content and empty.
-                        CompactFeedStatus(session: runtime.sessionChipStatement)
+                        FeedStatusChip()
                     }
 
                     Spacer()
@@ -926,105 +935,22 @@ struct FeedScreen: View {
         ScrollViewReader { proxy in
             ZStack(alignment: .bottom) {
                 ScrollView {
-                    LazyVStack(spacing: engine.cardGap) {
-                        Color.clear.frame(height: 0).id("top")
-                        // Bookmark box header
-                        if loader.selectedBookmarkListID != nil {
-                            HStack {
-                                Image(systemName: "bookmark.fill")
-                                    .foregroundStyle(engine.ink)
-                                Text(loader.selectedBookmarkListName ?? "Bookmarks".shown)
-                                    .font(.headline)
-                                    .fontWeight(.semibold)
-                                Spacer()
+                    FeedList(
+                        topPadding: feedTopPadding,
+                        legacyPageFallback: legacyPageFallback,
+                        onOpen: { item in
+                            guard !searchFocused else {
+                                searchFocused = false
+                                return
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 8)
-                        }
-                        ForEach(runtime.presentation.sections) { section in
-                            Section {
-                                // Rows are the runtime's presentation, already ordered: the card
-                                // carries identity, media and chrome, and the media slot the current
-                                // band draws. Nothing here inspects the item to decide either.
-                                ForEach(section.rows) { row in
-                                    FeedItemView(item: row.item,
-                                        card: row.card,
-                                        mediaSlot: row.mediaSlot,
-                                        onOpen: {
-                                            guard !searchFocused else {
-                                                searchFocused = false
-                                                return
-                                            }
-                                            articleItem = row.item
-                                        },
-                                        onCopy: { toastMessage = String(localized: "Link copied"); toastIcon = "doc.on.doc"; withAnimation { showToast = true } },
-                                        onPlaybackFailed: {
-                                            toastMessage = String(localized: "Audio unavailable")
-                                            toastIcon = "exclamationmark.triangle"
-                                            withAnimation { showToast = true }
-                                        },
-                                        onViewSource: { selectedSource = loader.sourceReference(for: row.item) },
-                                        onAddSourceToCollection: { sourceToCollect = loader.sourceReference(for: row.item) }
-                                    )
-                                    .id(row.id)
-                                    .padding(.horizontal, 6)
-                                    .contentShape(Rectangle())
-                                    .onScrollVisibilityChange(
-                                        threshold: MainFeedRuntime.cardVisibilityThreshold
-                                    ) { visible in
-                                        // The visibility transition, in the vocabulary this file already
-                                        // uses for the scroll surface: `true` is the row crossing above the
-                                        // threshold, and the callback fires on that transition rather than on
-                                        // a render. The view states the crossing and no fraction — it has
-                                        // none — so the runtime declares the policy's own number, which is
-                                        // the one this callback fires under.
-                                        //
-                                        // Who hears it is the runtime's decision, per page: on the surface
-                                        // the session owns the row's visibility is an exposure observation
-                                        // (`FeedSessionIntent.cardVisibility`), and on the legacy page — and
-                                        // in every other mode — it is the read-state write it always was. A
-                                        // runtime row's id is the bridge's display id, which names no
-                                        // `feed_item` row, so it is never the id that write receives.
-                                        //
-                                        // `false` writes nothing, as it wrote nothing before: the read state
-                                        // records that a card was shown, never that it scrolled away.
-                                        if visible {
-                                            runtime.cardBecameVisible(itemID: row.item.id)
-                                        }
-                                    }
-                                }
-                            } header: {
-                                if section.showsHeader {
-                                    sectionHeader(section.title)
-                                }
-                            }
-                        }
-
-                        // Filters/search matched nothing, but the feed itself
-                        // has content — show guidance instead of a blank screen.
-                        if legacyPageFallback && runtime.presentation.sections.isEmpty {
-                            EmptyFilterView(category: loader.selectedNodeNames.joined(separator: ", "))
-                        }
-
-                        // A feed that ends in silence reads as a broken feed. When the page really is at
-                        // the end — nothing more to publish, nothing left in the reservoir, no source
-                        // eligible — say so, once, at the bottom.
-                        if runtime.showsEndOfFeed(legacyReachedEnd: loader.hasReachedTheEnd), !runtime.presentation.sections.isEmpty {
-                            EndOfFeedFooterView(accent: engine.ink)
-                        }
-                    }
-                    // Cards that arrive after the first page — the cold start's starter slice, the runway
-                    // that lands behind it, a load-more — *enter* instead of appearing. Without a transaction
-                    // the list jumped from N to N+20 in a single frame, which reads as a flicker rather than
-                    // as a feed filling up. The value is the published page itself, so the animation is
-                    // exactly "how much is on screen changed" — and only while the page fits on it: cards added
-                    // far below move nothing the reader sees, and animating them costs frames of a scroll.
-                    .animation(
-                        reduceMotion ? nil : .easeOut(duration: 0.28),
-                        value: min(8, runtime.presentation.sections.reduce(0) { $0 + $1.rows.count })
+                            articleItem = item
+                        },
+                        onCopy: { presentToast("Link copied", icon: "doc.on.doc") },
+                        onPlaybackFailed: { presentToast("Audio unavailable", icon: "exclamationmark.triangle") },
+                        onViewSource: { selectedSource = loader.sourceReference(for: $0) },
+                        onAddSourceToCollection: { sourceToCollect = loader.sourceReference(for: $0) }
                     )
-                    .padding(.top, feedTopPadding)
-                    .scrollTargetLayout()
+                    .equatable()
                 }
                 .refreshable {
                     await runtime.refresh()
@@ -1057,17 +983,10 @@ struct FeedScreen: View {
         }
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        HStack {
-            Text(LocalizedStringKey(title))
-                .font(.caption)
-                .fontWeight(.medium)
-                .foregroundStyle(.quiet)
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
+    private func presentToast(_ message: LocalizedStringResource, icon: String) {
+        toastMessage = String(localized: message)
+        toastIcon = icon
+        withAnimation { showToast = true }
     }
 
     // MARK: - Floating Buttons
@@ -1369,7 +1288,7 @@ struct FeedScreen: View {
     /// the same signal the session's window wants (`viewportChanged`), and the runtime turns it into
     /// ordinals plus the anchor it currently holds.
     private func handleViewportChanged(_ visibleIDs: [String]) {
-        FeedHealth.shared.viewportChanged(visibleIDs)
+        if FeedHealth.shared.isListening { FeedHealth.shared.viewportChanged(visibleIDs) }
         guard !visibleIDs.isEmpty else { return }
         runtime.viewportChanged(visibleItemIDs: visibleIDs)
         var last: (id: String, ordinal: Int)?
@@ -1384,19 +1303,18 @@ struct FeedScreen: View {
 
     /// Scroll offset (points) beyond which the scroll-to-top button appears.
     private func handleScrollOffset(_ newOffset: CGFloat) {
-        FeedHealth.shared.scrolled(to: newOffset)
-        if newOffset > 40 { userHasScrolled = true }
+        if FeedHealth.shared.isListening { FeedHealth.shared.scrolled(to: newOffset) }
+        if newOffset > 40, !userHasScrolled { userHasScrolled = true }
         let delta = newOffset - lastScrollOffset
         lastScrollOffset = newOffset
         fitFilterLens()
 
-        guard hasFilterLensContent, !isSearching, !isFilterLensDismissedForCurrentSelection else { return }
-
-        if delta > 8 && newOffset > 24 {
-            collapseFilterLens()
-        } else if delta < -8 {
-            revealFilterLens()
-        }
+        // The cheap questions first: this runs at every frame, and most of them change nothing.
+        let isAtTop = newOffset <= Self.topOfPage
+        let hides = delta > 8 && !isAtTop && filterLensExpanded
+        let shows = (delta < -8 || isAtTop) && !filterLensExpanded
+        guard hides || shows, hasFilterLensContent, !isSearching, !isFilterLensDismissedForCurrentSelection else { return }
+        if hides { collapseFilterLens() } else { revealFilterLens() }
     }
 
     private func revealFilterLens(scheduleAutoCollapse: Bool = false) {
@@ -1415,6 +1333,7 @@ struct FeedScreen: View {
     }
 
     private func handleFilterLensContentChange() {
+        defer { fitFilterLens() }
         guard hasFilterLensContent else {
             filterLensCollapseTask?.cancel()
             filterLensExpanded = true
@@ -1451,7 +1370,8 @@ struct FeedScreen: View {
         filterLensCollapseTask?.cancel()
         filterLensCollapseTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, hasFilterLensContent, !isSearching else { return }
+            // At the top it has room of its own, and hiding it would leave a hole or move the cards.
+            guard !Task.isCancelled, hasFilterLensContent, !isSearching, lastScrollOffset > Self.topOfPage else { return }
             if filterLensExpanded {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
                     filterLensExpanded = false
@@ -2563,5 +2483,145 @@ extension View {
         self.frame(width: 44, height: 44)
             .background(accent.opacity(0.1))
             .clipShape(Circle())
+    }
+}
+
+/// The feed's cards, apart from the screen around them: a card passed changes the list, and used to redraw the
+/// header, the sheets and every card on screen with it.
+private struct FeedList: View, Equatable {
+    let topPadding: CGFloat
+    let legacyPageFallback: Bool
+    let onOpen: (FeedItem) -> Void
+    let onCopy: () -> Void
+    let onPlaybackFailed: () -> Void
+    let onViewSource: (FeedItem) -> Void
+    let onAddSourceToCollection: (FeedItem) -> Void
+
+    @Environment(FeedLoader.self) private var loader
+    @Environment(MainFeedRuntime.self) private var runtime
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var engine = CircadianEngine.shared
+
+    /// The actions only write the screen's state, so an older copy of one does the same.
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.topPadding == rhs.topPadding && lhs.legacyPageFallback == rhs.legacyPageFallback
+    }
+
+    var body: some View {
+        let sections = runtime.presentation.sections
+        LazyVStack(spacing: engine.cardGap) {
+            Color.clear.frame(height: 0).id("top")
+            // Bookmark box header
+            if loader.selectedBookmarkListID != nil {
+                HStack {
+                    Image(systemName: "bookmark.fill")
+                        .foregroundStyle(engine.ink)
+                    Text(loader.selectedBookmarkListName ?? "Bookmarks".shown)
+                        .font(.headline)
+                        .fontWeight(.semibold)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+            }
+            ForEach(sections) { section in
+                Section {
+                    // Rows are the runtime's presentation, already ordered: the card carries identity, media and
+                    // chrome. Nothing here inspects the item to decide any of them.
+                    ForEach(section.rows) { row in
+                        FeedListRow(
+                            row: row, onOpen: onOpen, onCopy: onCopy, onPlaybackFailed: onPlaybackFailed,
+                            onViewSource: onViewSource, onAddSourceToCollection: onAddSourceToCollection
+                        )
+                        .equatable()
+                        .id(row.id)
+                    }
+                } header: {
+                    if section.showsHeader {
+                        sectionHeader(section.title)
+                    }
+                }
+            }
+
+            // Filters/search matched nothing, but the feed itself
+            // has content — show guidance instead of a blank screen.
+            if legacyPageFallback && sections.isEmpty {
+                EmptyFilterView(category: loader.selectedNodeNames.joined(separator: ", "))
+            }
+
+            // A feed that ends in silence reads as a broken feed. When the page really is at
+            // the end — nothing more to publish, nothing left in the reservoir, no source
+            // eligible — say so, once, at the bottom.
+            if runtime.showsEndOfFeed(legacyReachedEnd: loader.hasReachedTheEnd), !sections.isEmpty {
+                EndOfFeedFooterView(accent: engine.ink)
+            }
+        }
+        // Cards that arrive after the first page *enter* instead of appearing, and only while the page fits on
+        // the screen: cards added far below move nothing the reader sees, and animating them costs frames of a
+        // scroll.
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.28),
+            value: min(8, sections.reduce(0) { $0 + $1.rows.count })
+        )
+        .padding(.top, topPadding)
+        .scrollTargetLayout()
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        HStack {
+            Text(LocalizedStringKey(title))
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundStyle(.quiet)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+}
+
+/// One card of the feed. The same row draws the same card: only the ones that changed are drawn again.
+private struct FeedListRow: View, Equatable {
+    let row: MainFeedRow
+    let onOpen: (FeedItem) -> Void
+    let onCopy: () -> Void
+    let onPlaybackFailed: () -> Void
+    let onViewSource: (FeedItem) -> Void
+    let onAddSourceToCollection: (FeedItem) -> Void
+
+    @Environment(MainFeedRuntime.self) private var runtime
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.row === rhs.row }
+
+    var body: some View {
+        FeedItemView(
+            item: row.item,
+            card: row.card,
+            mediaSlot: row.mediaSlot,
+            onOpen: { onOpen(row.item) },
+            onCopy: onCopy,
+            onPlaybackFailed: onPlaybackFailed,
+            onViewSource: { onViewSource(row.item) },
+            onAddSourceToCollection: { onAddSourceToCollection(row.item) }
+        )
+        .padding(.horizontal, 6)
+        .contentShape(Rectangle())
+        // The callback fires as the row crosses the threshold, never on a render, and leaving says nothing: what is
+        // recorded is that a card was shown. Who hears it is the runtime's decision, per page.
+        .onScrollVisibilityChange(threshold: MainFeedRuntime.cardVisibilityThreshold) { visible in
+            if visible { runtime.cardBecameVisible(itemID: row.item.id) }
+        }
+    }
+}
+
+/// The header's chip, by itself: the numbers it shows move all the time and nothing else on the screen reads them.
+private struct FeedStatusChip: View {
+    @Environment(MainFeedRuntime.self) private var runtime
+
+    var body: some View {
+        // The chip is drawn for the whole screen, so on the page the session owns it is the session's in every
+        // state of that surface: preparing, content and empty.
+        CompactFeedStatus(session: runtime.sessionChipStatement)
     }
 }

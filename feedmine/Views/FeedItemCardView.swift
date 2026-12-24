@@ -118,9 +118,6 @@ struct FeedItemCardView: View, Equatable {
                 // square placeholder's intrinsic ratio drive the proposed size.
                 GeometryReader { geometry in
                     ZStack {
-                        heroBase
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-
                         // Render resolved image directly from the presentation.
                         // Zero async work — the pipeline already resolved it.
                         if let local = mediaSlot.localImage {
@@ -128,7 +125,11 @@ struct FeedItemCardView: View, Equatable {
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: geometry.size.width, height: geometry.size.height)
+                                .background(Color(.secondarySystemFill))  // Behind a logo with no background.
                                 .overlay(isRead ? Color.black.opacity(0.15) : nil)
+                        } else {
+                            heroBase
+                                .frame(width: geometry.size.width, height: geometry.size.height)
                         }
                     }
                 }
@@ -437,8 +438,8 @@ struct FeedItemCardView: View, Equatable {
                     .font(.system(size: 20))  // the circle around it does not grow
                     .foregroundStyle(.yellow)
                     .frame(width: 36, height: 36)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .shadow(color: .black.opacity(0.15), radius: 4)
+                    // Not a live blur: that is computed again at every frame of a scroll, once per card.
+                    .background(.black.opacity(0.35), in: Circle())
                     .padding(12)
             }
             .buttonStyle(.plain)
@@ -455,8 +456,8 @@ struct FeedItemCardView: View, Equatable {
                     .font(.system(size: 20))  // the circle around it does not grow
                     .foregroundStyle(isBookmarked ? .yellow : .white)
                     .frame(width: 36, height: 36)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .shadow(color: .black.opacity(0.15), radius: 4)
+                    // Not a live blur: that is computed again at every frame of a scroll, once per card.
+                    .background(.black.opacity(0.35), in: Circle())
                     .padding(12)
                     .contentTransition(.symbolEffect(.replace))
             }

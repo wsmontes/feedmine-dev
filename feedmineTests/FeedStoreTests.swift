@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 import GRDB
 import OSLog
@@ -2295,6 +2296,32 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertFalse(registry.isAnyCountryEnabled)
         XCTAssertEqual(registry.status(of: SourceRegistry.regionKey("countries/brazil")), .off)
         XCTAssertFalse(registry.isSourceEnabled("https://example.com/br"))
+    }
+
+    /// The catalogue is walked away from the main thread, and gives what walking it there gives.
+    @MainActor
+    func testSettlingTheEnabledSourcesMatchesReadingThem() async {
+        func registry() -> SourceRegistry {
+            let registry = SourceRegistry()
+            registry.sources = [("countries/brazil", "News"), ("countries/chile", "News"), ("topic/art", "Art")].map {
+                FeedSource(title: $0.0, url: "https://example.test/\($0.0)", category: $0.1, region: $0.0)
+            }
+            registry.disabled = [SourceRegistry.regionKey("countries/brazil")]
+            registry.enabledOverrides = []
+            return registry
+        }
+        let settled = registry(), read = registry()
+        await settled.settleActiveCounts()
+        XCTAssertEqual(settled.enabledSources.map(\.region), ["countries/chile", "topic/art"])
+        XCTAssertEqual(settled.enabledSources, read.enabledSources)
+        XCTAssertEqual(settled.availableCategories, read.availableCategories)
+        XCTAssertEqual(settled.activeCount(for: SourceRegistry.categoryKey("News")), 1)
+    }
+
+    func testAnItemIDIsTheHexOfItsDigest() {
+        let id = FeedItem.generateID(sourceURL: "https://example.test/feed", guid: "a", link: nil)
+        let digest = SHA256.hash(data: Data("https://example.test/feed|a".utf8))
+        XCTAssertEqual(id, digest.map { String(format: "%02x", $0) }.joined())
     }
 
     func testRegionSetterAppliesTheLatestRequestedState() {

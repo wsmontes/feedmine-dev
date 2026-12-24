@@ -42,11 +42,23 @@ final class SurfaceContextAdapters {
         }
     }
 
+    func scopeKey(loader: FeedLoader) -> String {
+        "preset=\(loader.activePreset.cacheKey)|box=\(loader.selectedBookmarkListID.map(String.init) ?? "-")"
+    }
+
+    /// The key of the selection the screen is on, without resolving the plan: it is asked for at every change of
+    /// the old engine's page.
+    func contextKeyText(loader: FeedLoader) -> String {
+        do {
+            return try MainFeedPlan.context(scopeKey: scopeKey(loader: loader)).canonicalSerialization
+        } catch {
+            preconditionFailure("the Main Feed's context is stateable by construction: \(error)")
+        }
+    }
+
     func mainFeedInputs(loader: FeedLoader) -> MainFeedPlan.Inputs {
         let box = loader.selectedBookmarkListID
-        var inputs = MainFeedPlan.Inputs(
-            scopeKey: "preset=\(loader.activePreset.cacheKey)|box=\(box.map(String.init) ?? "-")"
-        )
+        var inputs = MainFeedPlan.Inputs(scopeKey: scopeKey(loader: loader))
         inputs.presetIdentity = loader.activePreset.cacheKey
         inputs.region = loader.selectedRegion ?? ""
         inputs.contentType = loader.selectedContentType.rawValue

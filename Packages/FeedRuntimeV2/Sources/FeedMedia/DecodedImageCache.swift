@@ -311,6 +311,16 @@ public actor DecodedImageCache {
         return MediaEvictionReport(freedBytes: freed, evicted: evicted, protectedByPin: protected)
     }
 
+    /// Lets go of one bitmap whose pixels the renderer now holds in its own form. A pin protects bytes, and
+    /// these can be decoded from them again: kept for every card passed, they only fill the memory.
+    @discardableResult
+    public func releaseDecoded(_ id: AssetVersionID) -> Int {
+        guard var entry = entries[id], let image = entry.decoded else { return 0 }
+        entry.decoded = nil
+        entries[id] = entry.evictionClass == .decoded && entry.pins.isEmpty ? nil : entry
+        return image.byteCount
+    }
+
     /// Evicts unpublished downloads, least recently used first, until the quota is met. Published
     /// bytes and pinned entries are never touched.
     @discardableResult

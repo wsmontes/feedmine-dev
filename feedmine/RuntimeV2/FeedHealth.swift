@@ -48,6 +48,8 @@ final class FeedHealth {
     private struct Gesture { var from: Int, to: Int, points: Double, last: Date }
 
     private let file: URL?
+    /// Nobody reads the report of a published build, and keeping it costs at every frame of a scroll.
+    var isListening: Bool { file != nil }
     private let clock: () -> Date
     private var cards: [Int: Card] = [:]
     private var ordinals: [String: Int] = [:]

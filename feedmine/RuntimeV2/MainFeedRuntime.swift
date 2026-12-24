@@ -298,6 +298,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         case .sessionSnapshot where presentation.hidesEveryCard && !isTurningPage:
             return .empty(.generic)
         case .sessionSnapshot:
+            _ = presentation.holdsCards  // What the screen follows of the snapshot.
             return MainFeedSessionSurface.forSession(
                 snapshot: presentation.snapshot,
                 state: sessionState,
@@ -613,7 +614,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     private func pageArrived(_ page: FeedPresentationSnapshot, full: V2FullRuntime) {
         if let refreshing, refreshing.from != page.editionID { refreshEnded() }
         guard let current = full.currentPlan(), page.editorialRevision == current.editorialRevision else { return }
-        opensOnAnotherPage = false
+        if opensOnAnotherPage { opensOnAnotherPage = false }
         if let turningTo, ReaderFilterRule(plan: current.plan) == turningTo { self.turningTo = nil }
     }
 
@@ -637,6 +638,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             Log.feed.error("runtime-v2 preset-sources-unreadable error=\(String(describing: error))")
         }
         let sources = await ReaderFilterRule.scope(for: plan, registry: loader.sourceRegistry, preset: preset)
+        await loader.sourceRegistry.settleActiveCounts()
         let lookup = loader.sourceRegistry.lookupSnapshot()
         let enabled = loader.sourceRegistry.enabledSources
         let narrows = rule.isPreset && preset != nil
@@ -733,10 +735,12 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 userActions: Self.durableUserActions(full: full, loader: loader, boxes: self.boxes),
                 onPageOwed: { self.opensOnAnotherPage = true },
                 onSnapshot: { [weak self] snapshot, media in
-                    self?.presentation.applySnapshot(
+                    await self?.presentation.prepareRows(for: snapshot, media: media)
+                    guard !Task.isCancelled, let self else { return }
+                    self.presentation.applySnapshot(
                         snapshot, localMedia: media.images, audio: media.audio, sources: media.sources
                     )
-                    self?.pageArrived(snapshot, full: full)
+                    self.pageArrived(snapshot, full: full)
                 }
             )
         }
@@ -983,7 +987,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// mode, that call is the one that runs — the same call, with the same id, that the screen made
     /// before this entry point existed.
     func cardBecameVisible(itemID: String) {
-        FeedHealth.shared.cardBecameVisible(itemID)
+        if FeedHealth.shared.isListening { FeedHealth.shared.cardBecameVisible(itemID) }
         if presentation.pageSource == .sessionSnapshot, let card = presentation.cardByItemID[itemID] {
             // Both halves of the observation are validated values: the policy's own `minVisibleFraction`
             // and a direction this statement does not carry (it is not a movement across the viewport).

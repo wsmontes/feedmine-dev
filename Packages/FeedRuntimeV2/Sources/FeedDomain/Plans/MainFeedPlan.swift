@@ -20,12 +20,17 @@ public enum MainFeedPlan {
         public init(scopeKey: String) { self.scopeKey = scopeKey }
     }
 
+    /// The identity a selection has, whatever the filters on it.
+    public static func context(scopeKey: String) throws -> ContextKey {
+        try ContextKey(surface: .main, scopeKey: scopeKey, planIdentity: "MainFeedPlan")
+    }
+
     public static func plan(_ inputs: Inputs) throws -> FeedPlan {
         let historyPolicy = try HistoryPolicy(
             scope: .main, applySeen: true, showOverlay: true, autoExclude: true, version: 1
         )
         return FeedPlan(
-            context: try ContextKey(surface: .main, scopeKey: inputs.scopeKey, planIdentity: "MainFeedPlan"),
+            context: try context(scopeKey: inputs.scopeKey),
             policies: try [
                 PolicyVersion(policyID: .budget, version: SelectionBudget.initial.version),
                 PolicyVersion(

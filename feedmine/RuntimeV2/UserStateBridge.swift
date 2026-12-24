@@ -144,7 +144,6 @@ struct LegacyContentProjection: Sendable {
     /// content — the runtime's own retention root reads it, and so does a reader with these two databases
     /// and no card id. It is written after the row and is not itself user state: losing it leaves the
     /// bookmark intact and resolvable through the snapshot (ADR-004 invariant 11).
-    @MainActor
     func write(_ content: LegacyCardContent, alias: LegacyItemMapping) async throws {
         try await bookmarks.contentDB.write { try Self.insert(content, in: $0) }
         try await bookmarks.synchronizeRetentionPin(itemID: content.itemID)
@@ -152,7 +151,6 @@ struct LegacyContentProjection: Sendable {
     }
 
     /// Puts an opened card in the click history, which "Last clicked" reads from the content database.
-    @MainActor
     func recordOpened(_ content: LegacyCardContent, alias: LegacyItemMapping, at: Date) async throws {
         try await bookmarks.contentDB.write { db in
             try Self.insert(content, in: db)
@@ -185,7 +183,6 @@ struct LegacyContentProjection: Sendable {
     /// The session's confirmed user state carries read state, and a hard `false` would claim something
     /// this build cannot know: a row the legacy lane wrote may already be read. Reading it back is the
     /// only honest answer, and it is the row the reader sees either way.
-    @MainActor
     func isRead(itemID: String) async throws -> Bool {
         try await bookmarks.contentDB.read { db in
             try Bool.fetchOne(

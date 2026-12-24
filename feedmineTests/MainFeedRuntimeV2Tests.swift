@@ -224,6 +224,46 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertEqual(affordances(try card("https://example.test/a", published: nil)).badges, [])
     }
 
+    /// A card passed is not a reason to draw the others again: the rows of the cards that stay are the same ones,
+    /// and what a row is made from is only worked out for a card that is new or changed.
+    func testMovingTheWindowKeepsTheRowsThatDidNotChange() async throws {
+        let presentation = makePresentation()
+        let key = "main-feed|preset=everything|box=-"
+        presentation.beginSession(contextKey: key)
+        var images: [PublicationCardID: RenderImage] = [:]
+        func state(_ ordinals: Range<Int>, sequence: UInt64, read: Int? = nil) async throws {
+            let cards = try ordinals.map { ordinal in
+                CardPresentation(
+                    id: try PublicationCardID(1_000 + Int64(ordinal)), absoluteOrdinal: ordinal,
+                    title: "<b>\(ordinal)</b>", subtitle: nil, media: .local(assetDigest: "d\(ordinal)"),
+                    layout: .hero, isBookmarked: false, isRead: ordinal == read
+                )
+            }
+            for card in cards where images[card.id] == nil {
+                images[card.id] = RenderImage(cacheKey: card.title, image: UIImage())
+            }
+            let snapshot = makeSnapshot(contextKey: key, sequence: sequence, cards: cards, edition: try EditionID(1))
+            await presentation.prepareRows(for: snapshot, media: SnapshotMedia(images: images))
+            XCTAssertNotNil(presentation.applySnapshot(snapshot, localMedia: images))
+        }
+        func rows() -> [MainFeedRow] { presentation.sections.flatMap(\.rows) }
+
+        try await state(0..<10, sequence: 1)
+        let before = rows()
+        try await state(1..<11, sequence: 2)
+        XCTAssertEqual(rows().map(\.card.absoluteOrdinal), Array(0..<11))
+        XCTAssertEqual(rows().last?.card.title, "10", "the text is clean")
+        XCTAssertTrue(zip(before[1...], rows()[1...]).allSatisfy { $0 === $1 })
+        XCTAssertEqual(presentation.ordinalByItemID["card:\(try PublicationCardID(1_010))"], 10)
+        XCTAssertEqual(presentation.ordinalCount, 11)
+
+        let second = rows()
+        try await state(1..<11, sequence: 3, read: 4)
+        let changed = zip(second, rows()).filter { $0 !== $1 }.map(\.1.card.absoluteOrdinal)
+        XCTAssertEqual(changed, [4], "only the card that was read")
+        XCTAssertEqual(presentation.cardByItemID["card:\(try PublicationCardID(1_004))"]?.isRead, true)
+    }
+
     /// Rows that leave the list above the reader change the height above them, and a fast scroll then lands
     /// many cards away. Passed cards stay as light rows; only their pixels go.
     func testPassedCardsStayInTheListWithoutTheirPixels() throws {

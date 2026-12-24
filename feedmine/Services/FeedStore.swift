@@ -1358,20 +1358,20 @@ final class FeedStore {
         }
     }
 
-    private func saveSourceHealth(for sourceURL: String) {
+    private func saveSourceHealth(for sourceURL: String) async {
         // Single-source write — used for one-off toggles. Bulk paths use
         // saveSourceHealthBatch for efficiency.
-        saveSourceHealthBatch([(sourceURL, nil)])
+        await saveSourceHealthBatch([(sourceURL, nil)])
     }
 
     /// Batch-save source health for multiple URLs in a single transaction.
     /// Dramatically faster than N individual writes for 800+ sources.
-    private func saveSourceHealthBatch(_ entries: [(url: String, itemCount: Int?)]) {
+    private func saveSourceHealthBatch(_ entries: [(url: String, itemCount: Int?)]) async {
         guard !entries.isEmpty else { return }
+        let states = entries.map { ($0.url, scheduler.healthSnapshot(for: $0.url, itemCount: $0.itemCount)) }
         do {
-            try db.write { db in
-                for (sourceURL, itemCount) in entries {
-                    let health = scheduler.healthSnapshot(for: sourceURL, itemCount: itemCount)
+            try await db.write { db in
+                for (sourceURL, health) in states {
                     let v = health.validators
                     let e = health.estimator
                     try db.execute(sql: """
@@ -4340,10 +4340,13 @@ final class FeedStore {
         isSearchScanning = false
         searchScanCompleted = true
         searchCanContinue = searchPlan.map { $0.asked.count < $0.sources.count } ?? false
-        // Once, not two hundred times: it is written on the main thread.
-        saveSourceHealthBatch(searchHealth)
+        let health = searchHealth
+        let readMany = searchScannedSourceCount > Self.searchStep
         searchHealth = []
-        if searchScannedSourceCount > Self.searchStep { Task { await performLightExpurgo() } }
+        Task {
+            await saveSourceHealthBatch(health)
+            if readMany { await performLightExpurgo() }
+        }
     }
 
     private func runRemoteSearchSweep(
@@ -5274,7 +5277,7 @@ final class FeedStore {
 
     /// Merge incoming items with existing ones by ID.
     /// When an Atom entry has the same id but newer updated date, replace the old.
-    func mergeItems(_ incoming: [FeedItem], into existing: [FeedItem]) -> [FeedItem] {
+    nonisolated static func mergeItems(_ incoming: [FeedItem], into existing: [FeedItem]) -> [FeedItem] {
         var merged = Dictionary(grouping: existing + incoming, by: \.id)
             .compactMapValues { items in
                 items.max { a, b in
@@ -5325,9 +5328,8 @@ final class FeedStore {
         // Existing IDs are normally skipped, but a newer parser may recover
         // artwork that an older build missed. Repair only empty image fields so
         // read state, bookmarks, and other persisted metadata stay untouched.
-        let knownIDs = loadedIDs.union(persistedIDs)
         let imageRepairs = items.compactMap { item -> (id: String, imageURL: String)? in
-            guard knownIDs.contains(item.id),
+            guard loadedIDs.contains(item.id) || persistedIDs.contains(item.id),
                   let imageURL = item.bestImageURL else { return nil }
             return (item.id, imageURL)
         }
@@ -5339,29 +5341,26 @@ final class FeedStore {
         if !updateCandidates.isEmpty {
             let candidates = updateCandidates  // let copy for Sendable closure
             do {
-                let existingRecords: [FeedItemRecord] = try await db.read { db in
-                    try FeedItemRecord.fetchAll(db, keys: candidates.map(\.id))
-                }
-                let existingItems = existingRecords.map { $0.toFeedItem() }
-                let existingByID = Dictionary(uniqueKeysWithValues: existingItems.map { ($0.id, $0) })
-                let merged = mergeItems(candidates, into: existingItems)
-                for mergedItem in merged {
-                    if let existing = existingByID[mergedItem.id] {
+                // Compared where they are read: a search does this for thousands of sources.
+                let compared = try await db.read { db in
+                    let existingItems = try FeedItemRecord.fetchAll(db, keys: candidates.map(\.id)).map { $0.toFeedItem() }
+                    let existingByID = Dictionary(uniqueKeysWithValues: existingItems.map { ($0.id, $0) })
+                    var newer: [FeedItem] = [], absent: [FeedItem] = []
+                    for mergedItem in Self.mergeItems(candidates, into: existingItems) {
+                        // Not actually in DB despite being in loadedIDs — treat as new
+                        guard let existing = existingByID[mergedItem.id] else { absent.append(mergedItem); continue }
+                        // Whole seconds: the DB stores Int(epoch), so sub-second differences are truncation
+                        // artifacts, not real content updates (e.g. Atom entry refresh).
                         let mergedDate = mergedItem.updatedAt ?? mergedItem.publishedAt
                         let existingDate = existing.updatedAt ?? existing.publishedAt
-                        // Round to whole seconds — the DB stores Int(epoch), so
-                        // sub-second differences are truncation artifacts, not
-                        // real content updates (e.g. Atom entry refresh).
-                        let mergedSec = Int(mergedDate.timeIntervalSince1970)
-                        let existingSec = Int(existingDate.timeIntervalSince1970)
-                        if mergedSec > existingSec {
-                            itemsToUpdate.append(mergedItem)
+                        if Int(mergedDate.timeIntervalSince1970) > Int(existingDate.timeIntervalSince1970) {
+                            newer.append(mergedItem)
                         }
-                    } else {
-                        // Not actually in DB despite being in loadedIDs — treat as new
-                        actualNew.append(mergedItem)
                     }
+                    return (newer: newer, absent: absent)
                 }
+                itemsToUpdate = compared.newer
+                actualNew += compared.absent
             } catch {
                 Log.db.warning("persistFetchedItems: merge error: \(error.localizedDescription)")
                 actualNew.append(contentsOf: updateCandidates)
@@ -5404,35 +5403,23 @@ final class FeedStore {
                 explicitLanguage: itemLang ?? sourceLang
             )
         }
-        let resolvedLanguages: [String?] = await Task.detached(priority: .utility) {
-            Self.detectLanguages(detectionInputs)
+        // Each item with its region, its language, the normalized address of its source and how many days ago it is
+        // from, so that what is in memory matches exactly what is written to SQLite.
+        let enriched: [FeedItem] = await Task.detached(priority: .utility) {
+            let languages = Self.detectLanguages(detectionInputs)
+            guard languages.count == allItems.count else { return [] }
+            let todayStart = Calendar.current.startOfDay(for: Date())
+            return allItems.indices.map { i in
+                let itemStart = Calendar.current.startOfDay(for: allItems[i].publishedAt)
+                return allItems[i]
+                    .replacingMetadata(region: regions[i], language: languages[i])
+                    .withNormalizedSourceURL
+                    .withSectionDayOffset(Int(todayStart.timeIntervalSince(itemStart) / 86400))
+            }
         }.value
-
-        // Safety: all three arrays must have identical counts before we merge.
-        guard allItems.count == regions.count,
-              allItems.count == resolvedLanguages.count else {
-            Log.db.error("persistFetchedItems: count mismatch — items=\(allItems.count) regions=\(regions.count) languages=\(resolvedLanguages.count)")
+        guard enriched.count == allItems.count else {
+            Log.db.error("persistFetchedItems: count mismatch — items=\(allItems.count) enriched=\(enriched.count)")
             return []
-        }
-
-        // Pre-compute section day offsets once so dateSections doesn't run
-        // expensive Calendar operations on every scroll-driven cache miss.
-        let now = Date()
-        let todayStart = Calendar.current.startOfDay(for: now)
-        let sectionOffsets: [Int] = allItems.map { item in
-            let itemStart = Calendar.current.startOfDay(for: item.publishedAt)
-            let diff = todayStart.timeIntervalSince(itemStart)
-            return Int(diff / 86400)  // days
-        }
-
-        // Enrich each item with the resolved region, language, normalized
-        // sourceURL, and pre-computed section offset so the in-memory
-        // representation matches exactly what is written to SQLite.
-        let enriched: [FeedItem] = (0..<allItems.count).map { i in
-            allItems[i]
-                .replacingMetadata(region: regions[i], language: resolvedLanguages[i])
-                .withNormalizedSourceURL
-                .withSectionDayOffset(sectionOffsets[i])
         }
         let newEnriched = Array(enriched.prefix(newCount))
         let updateEnriched = Array(enriched.suffix(itemsToUpdate.count))
@@ -5697,7 +5684,7 @@ final class FeedStore {
             let count = sourceItemCounts[source.url]
             healthEntries.append((source.url, count))
         }
-        saveSourceHealthBatch(healthEntries)
+        await saveSourceHealthBatch(healthEntries)
 
         let itemsToPersist: [FeedItem]
         if needsInitialRunway {
@@ -6116,7 +6103,7 @@ final class FeedStore {
             scheduler.recordFetch(sourceURL: source.url, outcome: status)
             healthEntries.append((source.url, sourceItemCounts[source.url]))
         }
-        saveSourceHealthBatch(healthEntries)
+        await saveSourceHealthBatch(healthEntries)
 
         totalFetched += result.items.count
         fetchErrorCount += result.failedSourceCount
@@ -6280,7 +6267,7 @@ final class FeedStore {
             for (url, ms) in responseTimes {
                 scheduler.recordResponseTime(sourceURL: url, milliseconds: ms)
             }
-            saveSourceHealthBatch(healthEntries)
+            await saveSourceHealthBatch(healthEntries)
             let actualNew = await persistFetchedItems(result.items)
             admittedOutcomes = result.sourceOutcomes
             throttledReservoirAppend(actualNew)
@@ -7292,7 +7279,7 @@ final class FeedStore {
         // items turn out to be new.
         for source in batch {
             scheduler.recordFetch(sourceURL: source.url, outcome: result.sourceOutcomes[source.url] ?? .failed(URLError(.unknown)))
-            saveSourceHealth(for: source.url)
+            await saveSourceHealth(for: source.url)
         }
         let actualNew = await persistFetchedItems(result.items, regionOverride: region)
         guard !actualNew.isEmpty else { return [] }
@@ -8460,10 +8447,9 @@ final class FeedStore {
              try String.fetchAll(db, sql: "SELECT DISTINCT source_url FROM feed_item WHERE clicked_at IS NOT NULL"))
         }
         for url in opened { interest[url, default: 0] += 5 }
-        let byURL = registry.lookupSnapshot().sourcesByNormalizedURL
-        return await Self.addingFilterUse(filters, to: interest, sources: stored.compactMap { url in
-            byURL[OPMLParser.normalizeURL(url)].map { (url, $0) }
-        })
+        return await Self.addingFilterUse(
+            filters, to: interest, stored: stored, catalogue: registry.lookupSnapshot().sourcesByNormalizedURL
+        )
     }
 
     /// Away from the main actor: it can be every source of the catalogue against twenty filters.
@@ -8471,10 +8457,12 @@ final class FeedStore {
     private nonisolated static func addingFilterUse(
         _ filters: [(filter: UsedFilter, weight: Double, topicURLs: Set<String>?)],
         to interest: [String: Double],
-        sources: [(url: String, source: FeedSource)]
+        stored: Set<String>,
+        catalogue: [String: FeedSource]
     ) async -> [String: Double] {
         var interest = interest
-        for (url, source) in sources {
+        for url in stored {
+            guard let source = catalogue[OPMLParser.normalizeURL(url)] else { continue }
             let language = normalizedLanguageCode(source.language)
             for (filter, weight, topicURLs) in filters {
                 if let region = filter.region, source.region != region, !source.region.hasPrefix(region + "/") { continue }

@@ -173,6 +173,21 @@ final class DecodedImageCacheTests: XCTestCase {
         await expectEqual(cache.collectUnpinnedEntries().evicted, [id])
     }
 
+    func testReleasingTheBitmapOfAPinnedAssetKeepsItsBytes() async {
+        let cache = makeCache()
+        let id = AssetVersionID(contentDigest: digest("one"), recipeVersion: .sourceBytes)
+        let descriptor = MediaFixture.descriptor(digest: digest("one"), byteCount: 64)
+        await cache.registerUnpublished(descriptor)
+        await cache.storeDecoded(MediaFixture.bitmap(width: 2, height: 2), descriptor: descriptor)
+        await cache.markPublished(id)
+        await cache.pin(id, owner: MediaPinOwner(kind: .edition, ownerID: "edition-1"))
+
+        await expectEqual(cache.releaseDecoded(id), 16)
+        await expectEqual(cache.breakdown().decodedBitmapBytes, 0)
+        await expectTrue(cache.isPinned(id))
+        await expectEqual(cache.descriptor(id)?.byteCount, 64)
+    }
+
     func testPinningAnUnregisteredAssetIsRefusedSoAPinCannotResurrectIdentity() async {
         let cache = makeCache()
         let id = AssetVersionID(contentDigest: digest("missing"), recipeVersion: .sourceBytes)

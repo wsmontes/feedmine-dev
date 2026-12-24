@@ -110,6 +110,7 @@ struct ReaderFilterRule: Hashable, Sendable {
             }
         case .preferred(let selector, let profile):
             let scoped = await scope(of: rule, registry: registry)
+            await registry.settleActiveCounts()
             let candidates = registry.enabledSources
             return await Task.detached(priority: .userInitiated) {
                 PresetScorer.preferred(scoped, of: candidates, by: selector, profile: profile)
@@ -125,6 +126,7 @@ struct ReaderFilterRule: Hashable, Sendable {
 
     @MainActor
     private static func scope(of rule: ReaderFilterRule, registry: SourceRegistry) async -> [FeedSource] {
+        await registry.settleActiveCounts()
         guard rule.isActive else { return registry.enabledSources }
         let catalogue = registry.sources
         let sources: [FeedSource]

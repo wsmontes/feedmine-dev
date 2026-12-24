@@ -10,12 +10,21 @@ import FeedUIBridge
 /// the explicit debt the plan names for PR-13 — the snapshot has no publication date, no source line
 /// and no section yet, so the screen still reads those from the item. Moving them into the snapshot is
 /// PR-14's job; until then the item is text and placement only, never a decision.
-struct MainFeedRow: Identifiable {
+///
+/// A reference: the list copies its rows at every card passed, and an unchanged row is the very same one.
+final class MainFeedRow: Identifiable, Sendable {
     let card: CardPresentation
     let mediaSlot: CardMediaSlot
     let item: FeedItem
     /// The post's durable identity, for a card whose own id lasts as long as its page.
-    var savedID: String? = nil
+    let savedID: String?
+
+    init(card: CardPresentation, mediaSlot: CardMediaSlot, item: FeedItem, savedID: String? = nil) {
+        self.card = card
+        self.mediaSlot = mediaSlot
+        self.item = item
+        self.savedID = savedID
+    }
 
     var id: String { item.id }
 
@@ -39,6 +48,20 @@ struct SnapshotMedia {
     var images: [PublicationCardID: RenderImage] = [:]
     var audio: [PublicationCardID: String] = [:]
     var sources: [PublicationCardID: String] = [:]
+}
+
+/// What one row is made from. The same input makes the same row, so it is made once.
+struct SessionRowInput: Sendable, Equatable {
+    let card: CardPresentation
+    let image: RenderImage?
+    let audio: String?
+    let source: String?
+    let catalogued: FeedSource?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.image?.image === rhs.image?.image && lhs.card == rhs.card && lhs.audio == rhs.audio
+            && lhs.source == rhs.source && lhs.catalogued == rhs.catalogued
+    }
 }
 
 /// The legacy page this pipeline is given to turn into a snapshot.
@@ -116,10 +139,22 @@ final class MainFeedPresentation {
     /// user. The screen renders `sections` from here and sends its intents here.
     let store: FeedScreenStore?
     /// The last snapshot applied to the store. Nil in legacy mode, where no snapshot is published.
-    private(set) var snapshot: FeedPresentationSnapshot?
+    ///
+    /// The window moves at every card passed and the screen only asks whether there is a page: it follows
+    /// `holdsCards`, and is not drawn again for each of them.
+    @ObservationIgnored private(set) var snapshot: FeedPresentationSnapshot? {
+        didSet {
+            let now = snapshot.map { !$0.cards.isEmpty }
+            if now != holdsCards { holdsCards = now }
+        }
+    }
+    /// Whether the session's page has cards. `nil` before its first page.
+    private(set) var holdsCards: Bool?
     /// Decoded local visuals for the session snapshot currently retained. They are presentation cache,
     /// not editorial state, and are cleared when a new session claims the surface.
-    private var sessionMedia = SnapshotMedia()
+    @ObservationIgnored private var sessionMedia = SnapshotMedia()
+    /// The rows of the window, by card, with what each was made from.
+    @ObservationIgnored private var madeRows: [PublicationCardID: (from: SessionRowInput, row: MainFeedRow)] = [:]
     /// The catalogue's entry for a feed address: a card's language and category are its source's.
     @ObservationIgnored var catalogued: (String) -> FeedSource? = { _ in nil }
     /// Whether the reader took a source out. Its cards leave the page at once, and the others stay put.
@@ -133,7 +168,13 @@ final class MainFeedPresentation {
     /// decoded; the list itself never loses a row above the reader, because a height that vanishes there
     /// moves the content under the finger.
     @ObservationIgnored private var sessionRows: [MainFeedRow] = []
+    /// No row of the session is left out for being from a source that is off.
+    @ObservationIgnored private var drawsEveryRow = true
     @ObservationIgnored private var sessionRowsEdition: EditionID?
+    /// The ordinals whose rows hold pixels: those of the last window.
+    @ObservationIgnored private var drawnOrdinals: [Int] = []
+    /// The reader's boxes as the page last followed them.
+    @ObservationIgnored private var followedBookmarks: Set<String>?
     /// Which source the rows on screen came from. The screen's phase, emptiness and empty-state variant
     /// follow this, not the mode string: a page can only state where it came from.
     private(set) var pageSource: MainFeedPageSource = .none
@@ -163,22 +204,22 @@ final class MainFeedPresentation {
 
     /// Item id → published ordinal. The viewport observation reports the ordinals of the cards the
     /// renderer can see, and replenishment is defined in the page's own index space.
-    private(set) var ordinalByItemID: [String: Int] = [:]
+    @ObservationIgnored private(set) var ordinalByItemID: [String: Int] = [:]
     @ObservationIgnored private var healthEdition: EditionID?
     private(set) var ordinalCount: Int = 0
     /// The newest card for one item, so an intent can name the card it acts on.
-    private(set) var cardByItemID: [String: CardPresentation] = [:]
+    @ObservationIgnored private(set) var cardByItemID: [String: CardPresentation] = [:]
     /// The reverse of `cardByItemID`: an intent that carries a card identity is resolved back to the
     /// legacy item the effect still needs.
-    private(set) var itemIDByCardID: [PublicationCardID: String] = [:]
+    @ObservationIgnored private(set) var itemIDByCardID: [PublicationCardID: String] = [:]
     func item(_ id: String) -> FeedItem? {
         sections.lazy.flatMap(\.rows).first { $0.item.id == id }?.item
     }
 
     /// The item at one published ordinal, for the center-crossing observation.
-    private(set) var itemIDByOrdinal: [Int: String] = [:]
+    @ObservationIgnored private(set) var itemIDByOrdinal: [Int: String] = [:]
     /// The published ordinal of one card, for the direction of a center crossing.
-    private(set) var ordinalByCardID: [PublicationCardID: Int] = [:]
+    @ObservationIgnored private(set) var ordinalByCardID: [PublicationCardID: Int] = [:]
     /// Rejected snapshots, as the store counted them. Zero in legacy mode, where nothing is published.
     var rejectedSnapshotCount: Int { store?.rejectedSnapshotCount ?? 0 }
 
@@ -245,6 +286,8 @@ final class MainFeedPresentation {
         snapshot = nil
         sessionMedia = SnapshotMedia()
         sessionRows = []
+        madeRows = [:]
+        drawnOrdinals = []
         restoreSessionPage()
     }
 
@@ -263,7 +306,10 @@ final class MainFeedPresentation {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isAttached, let loader = self.loader else { return }
-                self.bookmarksChanged()
+                if self.followedBookmarks != loader.bookmarkedIDs {
+                    self.followedBookmarks = loader.bookmarkedIDs
+                    self.bookmarksChanged()
+                }
                 self.followLegacyPage(loader)
                 self.armObservation()
             }
@@ -289,19 +335,20 @@ final class MainFeedPresentation {
     /// runtime can consider adopting it; the page the reader sees in the meantime is the legacy one,
     /// which is what every selection but the session's own draws.
     private func followLegacyPage(_ loader: FeedLoader) {
-        let page = MainFeedPage(loader: loader, contexts: contexts)
-        selectionContextKey = page.contextKey
-        if let sessionContextKey, page.contextKey == sessionContextKey {
+        // The page itself only when it is drawn: this runs at every change of the old engine's.
+        let contextKey = Self.contextKey(for: loader, contexts: contexts)
+        if selectionContextKey != contextKey { selectionContextKey = contextKey }
+        if let sessionContextKey, contextKey == sessionContextKey {
             restoreSessionPage()
             return
         }
         // The screen moved off the session's selection. Reporting it is not the same as drawing the
         // legacy page for it: this call happens first and does not block the fallback below, which is
         // what the reader sees while the session for the new selection is being built.
-        onSelectionChanged?(page.contextKey)
+        onSelectionChanged?(contextKey)
         // Adopted: the session's surface is the page now, and the old engine's would cover it.
-        if sessionContextKey == page.contextKey { return }
-        publish(page)
+        if sessionContextKey == contextKey { return }
+        publish(MainFeedPage(loader: loader, contexts: contexts))
     }
 
     /// Draws the session's own page, for the selection the session's plan was built for.
@@ -432,7 +479,8 @@ final class MainFeedPresentation {
             && self.snapshot?.editionID == snapshot.editionID
         self.snapshot = snapshot
         sessionMedia = SnapshotMedia(images: localMedia, audio: audio, sources: sources)
-        currentEdition = snapshot.editionID
+        // Every card on screen reads it.
+        if currentEdition != snapshot.editionID { currentEdition = snapshot.editionID }
         guard selectionContextKey == snapshot.contextKey else { return snapshot }
         if alreadySaysThis {
             return snapshot
@@ -444,33 +492,78 @@ final class MainFeedPresentation {
     /// Draws one statement of the session's page: the rows, and the ordinal maps the intents resolve
     /// through.
     private func materialize(_ snapshot: FeedPresentationSnapshot) {
-        let window = snapshot.cards.map { card in
-            Self.sessionRow(
-                for: card,
-                image: sessionMedia.images[card.id],
-                audio: sessionMedia.audio[card.id],
-                source: sessionMedia.sources[card.id],
-                catalogued: sessionMedia.sources[card.id].flatMap(catalogued)
-            )
+        var made: [PublicationCardID: (from: SessionRowInput, row: MainFeedRow)] = [:]
+        let window = rowInputs(for: snapshot, media: sessionMedia).map { input in
+            let known = madeRows[input.card.id].flatMap { $0.from == input ? $0.row : nil }
+            let row = known ?? Self.sessionRow(from: input)
+            let shown = marked(row) ?? row
+            made[input.card.id] = (input, shown)
+            return shown
         }
-        .map { marked($0) ?? $0 }
+        madeRows = made
         let isNewEdition = snapshot.editionID == nil || sessionRowsEdition != snapshot.editionID
         sessionRowsEdition = snapshot.editionID
         let released = isNewEdition ? [] : release(outside: window)
-        let rows = isNewEdition ? window : Self.merge(window, into: sessionRows)
-        sessionRows = rows
-        applySessionRows()
-        FeedHealth.shared.pageChanged((released + window).map(Self.healthCard), isNewEdition: healthEdition != snapshot.editionID)
+        if isNewEdition { sessionRows = window } else { merge(window) }
+        drawnOrdinals = window.map(\.card.absoluteOrdinal)
+        if !isNewEdition, pageSource == .sessionSnapshot, ordinalCount > 0, drawsEveryRow, !window.contains(where: isOff) {
+            // The reader went on by a card or two: only the window has anything new to say.
+            for row in window { index(row) }
+            sections = Self.sections(of: sessionRows)
+            if ordinalCount != sessionRows.count { ordinalCount = sessionRows.count }
+        } else {
+            applySessionRows()
+        }
+        if FeedHealth.shared.isListening {
+            FeedHealth.shared.pageChanged(
+                (released + window).map(Self.healthCard), isNewEdition: healthEdition != snapshot.editionID
+            )
+        }
         healthEdition = snapshot.editionID
     }
 
+    /// Makes the rows of a page about to be stated, away from the main thread: the text of a post takes longer to
+    /// clean than a frame lasts.
+    func prepareRows(for snapshot: FeedPresentationSnapshot, media: SnapshotMedia) async {
+        let missing = rowInputs(for: snapshot, media: media).filter { madeRows[$0.card.id]?.from != $0 }
+        guard !missing.isEmpty else { return }
+        for (input, row) in await Self.makeRows(from: missing) { madeRows[input.card.id] = (input, row) }
+    }
+
+    @concurrent
+    private nonisolated static func makeRows(
+        from inputs: [SessionRowInput]
+    ) async -> [(SessionRowInput, MainFeedRow)] {
+        inputs.map { ($0, sessionRow(from: $0)) }
+    }
+
+    private nonisolated static func sessionRow(from input: SessionRowInput) -> MainFeedRow {
+        sessionRow(
+            for: input.card, image: input.image, audio: input.audio, source: input.source, catalogued: input.catalogued
+        )
+    }
+
+    private func rowInputs(for snapshot: FeedPresentationSnapshot, media: SnapshotMedia) -> [SessionRowInput] {
+        snapshot.cards.map { card in
+            SessionRowInput(
+                card: card, image: media.images[card.id], audio: media.audio[card.id],
+                source: media.sources[card.id], catalogued: media.sources[card.id].flatMap(catalogued)
+            )
+        }
+    }
+
+    private func isOff(_ row: MainFeedRow) -> Bool { !row.item.sourceURL.isEmpty && turnedOff(row.item.sourceURL) }
+
+    private static func sections(of rows: [MainFeedRow]) -> [MainFeedSection] {
+        rows.isEmpty ? [] : [MainFeedSection(id: "runtime-snapshot", title: "", showsHeader: false, rows: rows)]
+    }
+
     private func applySessionRows() {
-        let rows = sessionRows.filter { $0.item.sourceURL.isEmpty || !turnedOff($0.item.sourceURL) }
-        let sections = rows.isEmpty
-            ? []
-            : [MainFeedSection(id: "runtime-snapshot", title: "", showsHeader: false, rows: rows)]
-        apply(rows: rows, sections: sections, from: .sessionSnapshot)
-        hidesEveryCard = rows.isEmpty && !sessionRows.isEmpty
+        let rows = sessionRows.filter { !isOff($0) }
+        drawsEveryRow = rows.count == sessionRows.count
+        apply(rows: rows, sections: Self.sections(of: rows), from: .sessionSnapshot)
+        let hidesAll = rows.isEmpty && !sessionRows.isEmpty
+        if hidesEveryCard != hidesAll { hidesEveryCard = hidesAll }
     }
 
     /// The reader's boxes changed: the cards on screen follow.
@@ -489,15 +582,16 @@ final class MainFeedPresentation {
         )
     }
 
-    private static func restated(
+    private nonisolated static func restated(
         _ card: CardPresentation,
+        title: String? = nil,
         isBookmarked: Bool,
         affordances: CardPresentation.Affordances? = nil
     ) -> CardPresentation {
         CardPresentation(
             id: card.id,
             absoluteOrdinal: card.absoluteOrdinal,
-            title: FeedTextSanitizer.displayExcerpt(card.title, limit: .max),
+            title: title ?? card.title,
             subtitle: card.subtitle,
             media: card.media,
             layout: card.layout,
@@ -522,8 +616,9 @@ final class MainFeedPresentation {
     private func release(outside window: [MainFeedRow]) -> [MainFeedRow] {
         let held = Set(window.map(\.card.absoluteOrdinal))
         var released: [MainFeedRow] = []
-        for index in sessionRows.indices
-        where sessionRows[index].mediaSlot.localImage != nil && !held.contains(sessionRows[index].card.absoluteOrdinal) {
+        for ordinal in drawnOrdinals where !held.contains(ordinal) {
+            let index = place(of: ordinal)
+            guard index < sessionRows.count, sessionRows[index].card.absoluteOrdinal == ordinal else { continue }
             sessionRows[index] = sessionRows[index].withoutPixels
             released.append(sessionRows[index])
         }
@@ -531,17 +626,24 @@ final class MainFeedPresentation {
     }
 
     /// Both lists are in ordinal order; where both state a card, the window's statement is the newer one.
-    private static func merge(_ window: [MainFeedRow], into rows: [MainFeedRow]) -> [MainFeedRow] {
-        guard let first = window.first?.card.absoluteOrdinal, let last = window.last?.card.absoluteOrdinal else {
-            return rows
-        }
+    private func merge(_ window: [MainFeedRow]) {
+        guard let first = window.first?.card.absoluteOrdinal, let last = window.last?.card.absoluteOrdinal else { return }
+        let range = place(of: first)..<place(of: last + 1)
         let held = Set(window.map(\.card.absoluteOrdinal))
-        let between = rows.filter { (first...last).contains($0.card.absoluteOrdinal) && !held.contains($0.card.absoluteOrdinal) }
-        let middle = between.isEmpty
+        let between = sessionRows[range].filter { !held.contains($0.card.absoluteOrdinal) }
+        sessionRows.replaceSubrange(range, with: between.isEmpty
             ? window
-            : (window + between).sorted { $0.card.absoluteOrdinal < $1.card.absoluteOrdinal }
-        return rows.prefix { $0.card.absoluteOrdinal < first } + middle
-            + rows.drop { $0.card.absoluteOrdinal <= last }
+            : (window + between).sorted { $0.card.absoluteOrdinal < $1.card.absoluteOrdinal })
+    }
+
+    /// Where a card with this ordinal is, or would go, among the session's rows.
+    private func place(of ordinal: Int) -> Int {
+        var low = 0, high = sessionRows.count
+        while low < high {
+            let middle = (low + high) / 2
+            if sessionRows[middle].card.absoluteOrdinal < ordinal { low = middle + 1 } else { high = middle }
+        }
+        return low
     }
 
     private static func healthCard(_ row: MainFeedRow) -> FeedHealth.Card {
@@ -586,7 +688,7 @@ final class MainFeedPresentation {
 
         self.sections = sections
         ordinalByItemID = ordinals
-        ordinalCount = rows.count
+        if ordinalCount != rows.count { ordinalCount = rows.count }
         cardByItemID = byItemID
         itemIDByCardID = byCardID
         itemIDByOrdinal = byOrdinal
@@ -601,8 +703,16 @@ final class MainFeedPresentation {
         }
     }
 
+    private func index(_ row: MainFeedRow) {
+        ordinalByItemID[row.item.id] = row.card.absoluteOrdinal
+        cardByItemID[row.item.id] = row.card
+        itemIDByCardID[row.card.id] = row.item.id
+        itemIDByOrdinal[row.card.absoluteOrdinal] = row.item.id
+        ordinalByCardID[row.card.id] = row.card.absoluteOrdinal
+    }
+
     /// One session card as the row the screen draws.
-    static func sessionRow(
+    nonisolated static func sessionRow(
         for card: CardPresentation,
         image: RenderImage?,
         audio: String?,
@@ -616,7 +726,7 @@ final class MainFeedPresentation {
             title: card.title.isEmpty ? nil : card.title, publishedAt: card.publishedAt
         )
         let card = restated(
-            card, isBookmarked: card.isBookmarked, affordances: MainFeedCardBridge.affordances(for: item)
+            card, title: item.title, isBookmarked: card.isBookmarked, affordances: MainFeedCardBridge.affordances(for: item)
         )
         return MainFeedRow(
             card: card,
@@ -631,7 +741,7 @@ final class MainFeedPresentation {
     /// Everything here comes from the card: the title, the excerpt, the declared date, the source's
     /// display name and feed, the address the card opens and, for an episode, the one it plays from. What a legacy
     /// item carries and a runtime card does not, an image URL, stays absent rather than being synthesized.
-    static func displayItem(
+    nonisolated static func displayItem(
         for card: CardPresentation,
         audio: String? = nil,
         source: String? = nil,
@@ -663,7 +773,7 @@ final class MainFeedPresentation {
     /// published bytes. If local materialization failed, the renderer gets the deterministic
     /// content-type placeholder immediately. There is intentionally no "empty while downloading"
     /// state on the V2 path and no URL is available here.
-    static func mediaSlot(
+    nonisolated static func mediaSlot(
         for card: CardPresentation,
         localMedia: [PublicationCardID: RenderImage] = [:]
     ) -> CardMediaSlot {
@@ -712,7 +822,7 @@ final class MainFeedPresentation {
     /// Since PR-14 this is the surface-context adapter's `ContextKey` for the Main Feed, serialized:
     /// the screen and the runtime's plans used to carry two identities for the same thing.
     static func contextKey(for loader: FeedLoader, contexts: SurfaceContextAdapters) -> String {
-        contexts.mainFeed(loader: loader).contextKeyText
+        contexts.contextKeyText(loader: loader)
     }
 
     // MARK: - Viewport

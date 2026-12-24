@@ -177,7 +177,7 @@ struct FeedItemView: View {
 
     private var effectiveActionScopeKey: String {
         actionScopeKey.isEmpty
-            ? runtime.surfaceContexts.mainFeedInputs(loader: loader).scopeKey
+            ? runtime.surfaceContexts.scopeKey(loader: loader)
             : actionScopeKey
     }
 

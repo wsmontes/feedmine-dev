@@ -670,32 +670,66 @@ final class SourceRegistry {
         recomputeActiveCounts()
     }
 
-    private func recomputeActiveCounts() {
-        activeCount.removeAll()
+    private struct ActiveCounts: Sendable {
         var enabled: [FeedSource] = []
-        var languageCounts: [String: Int] = [:]
+        var byKey: [String: Int] = [:]
+        var languages: [String: Int] = [:]
         var categories = Set<String>()
-        enabled.reserveCapacity(sources.count)
+    }
+
+    /// Brings the enabled sources up to date away from the main actor. Whoever can wait asks this first: reading
+    /// `enabledSources` right after a change walks the whole catalogue there and then, with the screen stopped.
+    func settleActiveCounts() async {
+        while !activeCountsAreCurrent, !Task.isCancelled {
+            let generation = activeCountsGeneration, revision = sourceRevision
+            let (sources, urls, byURL) = (sources, normalizedSourceURLs, sourceByURL)
+            let (disabled, overrides) = (disabled, enabledOverrides)
+            let counts = await Task.detached(priority: .userInitiated) {
+                Self.activeCounts(sources, urls: urls, byURL: byURL, disabled: disabled, enabledOverrides: overrides)
+            }.value
+            guard !activeCountsAreCurrent, generation == activeCountsGeneration, revision == sourceRevision,
+                  disabled == self.disabled, overrides == enabledOverrides else { continue }
+            apply(counts)
+        }
+    }
+
+    private nonisolated static func activeCounts(
+        _ sources: [FeedSource], urls: [String], byURL: [String: FeedSource],
+        disabled: Set<String>, enabledOverrides: Set<String>
+    ) -> ActiveCounts {
+        var counts = ActiveCounts()
+        counts.enabled.reserveCapacity(sources.count)
         // The addresses are already normalized, in this order: doing it again, for every source, is what the
         // screen waited for at each opening.
-        for (source, url) in zip(sources, normalizedSourceURLs) {
-            guard let known = sourceByURL[url], Self.isEnabled(
+        for (source, url) in zip(sources, urls) {
+            guard let known = byURL[url], isEnabled(
                 source: known,
                 ownKey: "url:" + url,
                 inCatalogue: true,
                 disabled: disabled,
                 enabledOverrides: enabledOverrides
             ) else { continue }
-            enabled.append(source)
-            categories.insert(source.category)
+            counts.enabled.append(source)
+            counts.categories.insert(source.category)
             if let language = FeedStore.normalizedLanguageCode(source.language) {
-                languageCounts[language, default: 0] += 1
+                counts.languages[language, default: 0] += 1
             }
-            applyActiveCountDelta(for: source, delta: 1)
+            for key in activeCountKeys(for: source) { counts.byKey[key, default: 0] += 1 }
         }
-        _enabledSources = enabled
-        enabledLanguageCounts = languageCounts
-        availableCategories = categories.sorted()
+        return counts
+    }
+
+    private func recomputeActiveCounts() {
+        apply(Self.activeCounts(
+            sources, urls: normalizedSourceURLs, byURL: sourceByURL, disabled: disabled, enabledOverrides: enabledOverrides
+        ))
+    }
+
+    private func apply(_ counts: ActiveCounts) {
+        activeCount = counts.byKey
+        _enabledSources = counts.enabled
+        enabledLanguageCounts = counts.languages
+        availableCategories = counts.categories.sorted()
         activeCountsAreCurrent = true
         pendingDisabledGroupKeys.removeAll()
         // `enablementRevision` is deliberately NOT bumped here. This function is a *derivation*: its
@@ -723,12 +757,12 @@ final class SourceRegistry {
         // The full cached count rebuild is delayed until the user pauses.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self, generation == self.activeCountsGeneration else { return }
-            self.recomputeActiveCounts()
+            Task { await self.settleActiveCounts() }
         }
     }
 
     private func applyActiveCountDelta(for source: FeedSource, delta: Int) {
-        for key in activeCountKeys(for: source) {
+        for key in Self.activeCountKeys(for: source) {
             let updated = (activeCount[key] ?? 0) + delta
             if updated > 0 {
                 activeCount[key] = updated
@@ -738,7 +772,7 @@ final class SourceRegistry {
         }
     }
 
-    private func activeCountKeys(for source: FeedSource) -> [String] {
+    private nonisolated static func activeCountKeys(for source: FeedSource) -> [String] {
         var keys = [Self.regionKey(source.region), Self.categoryKey(source.category)]
         let parts = source.region.split(separator: "/").map(String.init)
         if parts.count >= 2, parts[0] == "countries" {
