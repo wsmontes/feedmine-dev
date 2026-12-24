@@ -390,8 +390,9 @@ final class FunctionalJourneyTests: XCTestCase {
         sleep(1)
         let here = cards.allElementsBoundByIndex.first { $0.frame.midY > 200 && $0.frame.midY < app.frame.height - 100 }
         guard let here else { return XCTFail("A card must be on screen") }
-        let id = here.identifier, place = here.frame.minY
-        let card = app.descendants(matching: .any)[id].firstMatch
+        // The identifier starts with the card's language, which is only known once the catalogue is.
+        let id = here.identifier.components(separatedBy: "-card:").last ?? "", place = here.frame.minY
+        let card = cards.matching(NSPredicate(format: "identifier ENDSWITH %@", "-card:" + id)).firstMatch
         for second in 0..<20 {
             XCTAssertTrue(card.exists, "The page left \(second) seconds after the reader scrolled")
             XCTAssertEqual(card.frame.minY, place, accuracy: 40, "and it must not move, at \(second) seconds")

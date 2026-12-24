@@ -515,6 +515,39 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         await fixture.full.teardown()
     }
 
+    /// A chosen language turns countries on, so the catalogue moves while its page is being composed. The second
+    /// watch ended first and the page of the old filters was uncovered, to be taken away seconds later.
+    func testACatalogueThatMovesWhileAnOwedPageIsComposedWaitsForThatPage() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        await fixture.full.teardown()
+
+        let asked = expectation(description: "the owed page is being fetched")
+        asked.assertForOverFulfill = false
+        StubURLProtocol.answer { _ in
+            asked.fulfill()
+            Thread.sleep(forTimeInterval: 1)
+            return (200, [:], Data(RunningFixture.rss(title: "A later post in English").utf8))
+        }
+        let english = try plan(languages: ["en"])
+        var owed = false
+        try await fixture.open(english) { owed = true }
+        XCTAssertTrue(owed)
+        let first = Task {
+            await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        }
+        await fulfillment(of: [asked], timeout: 10)
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+
+        XCTAssertEqual(
+            try fixture.repository.activeEdition(for: english.context)?.editorialRevision, english.editorialRevision,
+            "the page is the one these filters asked for"
+        )
+        await first.value
+        await fixture.full.teardown()
+    }
+
     /// A refresh is over when its page is on screen: ended before, the old page came back for an instant.
     func testARefreshEndsWithItsPageOnScreen() async throws {
         let fixture = try await RunningFixture(plan: try plan())

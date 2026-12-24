@@ -401,6 +401,8 @@ final class V2FullRuntime {
     private let sourceFacts = SourceFacts()
     /// Set when the reader changed the plan and no page under it has been composed yet.
     private(set) var owesPageForPlan = false
+    /// The watches composing a page that was owed when they began.
+    private var owedPagesComposing = 0
     /// The last change wins, whichever finishes first.
     private var planChanges = 0
     /// The per-edition randomness the session composes with. It is not an identity (ADR-002 D3), and it
@@ -672,8 +674,12 @@ final class V2FullRuntime {
         let owed = owesPageForPlan ? plan.current()?.plan.editorialRevision : nil
         // Cleared first: a filter that arrives while this one composes owes a page of its own.
         owesPageForPlan = false
+        if owed != nil { owedPagesComposing += 1 }
         await session.supplyStated(owing: owed)
         await settleOnCurrentPlan()
+        if owed != nil { owedPagesComposing -= 1 }
+        // The catalogue can move while the owed page is being composed: this watch is not over before it either.
+        if owedPagesComposing > 0 { await session.waitForOwedPage() }
     }
 
     func reportArrivals(to handler: @escaping @Sendable (FeedArrival) -> Void) async {
