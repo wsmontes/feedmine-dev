@@ -2,6 +2,7 @@
 
 import CryptoKit
 import Foundation
+import Security
 
 // MARK: - Types
 
@@ -52,26 +53,53 @@ let canonicalEncoder: JSONEncoder = {
 func printUsage() {
     let name = (CommandLine.arguments.first as NSString?)?.lastPathComponent ?? "sign_manifest.swift"
     print("Usage:")
-    print("  \(name) --generate                           Create a new Ed25519 keypair")
-    print("  \(name) --sign <manifest.json> <private.hex>  Sign a manifest")
+    print("  \(name) --create-key                         Create the key in this Mac's keychain; prints the public half")
+    print("  \(name) --public-key                         Print the public half of the key in the keychain")
+    print("  \(name) --sign <manifest.json> [-]            Sign with the key in the keychain, or with a hex key read from stdin")
     print("  \(name) --verify <manifest.json> <public.hex>  Verify a signed manifest")
 }
 
-func generateKeypair() {
-    let privateKey = Curve25519.Signing.PrivateKey()
-    let publicKey = privateKey.publicKey
-    print("Private key (keep secret — do NOT commit):")
-    print(privateKey.rawRepresentation.hexString)
-    print("")
-    print("Public key (embed in app — CatalogUpdateManifest.publicKeyHex):")
-    print(publicKey.rawRepresentation.hexString)
+/// The private half lives in this Mac's keychain and is never printed, written to a file or passed as an argument.
+enum KeychainKey {
+    private static let item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "Feedmine catalogue signing key",
+        kSecAttrAccount as String: "feedmine-catalogue",
+    ]
+
+    static func read() throws -> Curve25519.Signing.PrivateKey? {
+        var query = item
+        query[kSecReturnData as String] = true
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = found as? Data else { throw AppError.keychain(status) }
+        return try Curve25519.Signing.PrivateKey(rawRepresentation: data)
+    }
+
+    /// Never replaces a key: every app already out there trusts only the one it was built with.
+    static func create() throws -> Curve25519.Signing.PrivateKey {
+        guard try read() == nil else { throw AppError.keyExists }
+        let key = Curve25519.Signing.PrivateKey()
+        var query = item
+        query[kSecValueData as String] = key.rawRepresentation
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else { throw AppError.keychain(status) }
+        return key
+    }
 }
 
-func signManifest(_ url: URL, privateKeyHex: String) throws {
-    guard let privateKeyData = Data(hexString: privateKeyHex) else {
-        throw AppError.invalidHex("private key")
+func signManifest(_ url: URL, fromStandardInput: Bool) throws {
+    let privateKey: Curve25519.Signing.PrivateKey
+    if fromStandardInput {
+        guard let hex = readLine(strippingNewline: true), let data = Data(hexString: hex) else {
+            throw AppError.invalidHex("private key")
+        }
+        privateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: data)
+    } else {
+        guard let stored = try KeychainKey.read() else { throw AppError.noKey }
+        privateKey = stored
     }
-    let privateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: privateKeyData)
 
     let data = try Data(contentsOf: url)
     let unsigned = try JSONDecoder().decode(UnsignedManifest.self, from: data)
@@ -162,11 +190,18 @@ extension Data {
 enum AppError: LocalizedError {
     case invalidHex(String)
     case verificationFailed(String)
+    case keychain(OSStatus)
+    case keyExists
+    case noKey
 
     var errorDescription: String? {
         switch self {
         case .invalidHex(let what): return "Invalid hex string: \(what)"
         case .verificationFailed(let reason): return "Verification failed: \(reason)"
+        case .keychain(let status):
+            return "Keychain: \(SecCopyErrorMessageString(status, nil) as String? ?? String(status))"
+        case .keyExists: return "The keychain already holds the key; it was left as it is."
+        case .noKey: return "The keychain holds no key: run --create-key."
         }
     }
 }
@@ -178,12 +213,16 @@ guard args.count >= 2 else { printUsage(); exit(1) }
 
 do {
     switch args[1] {
-    case "--generate":
-        generateKeypair()
+    case "--create-key":
+        print(try KeychainKey.create().publicKey.rawRepresentation.hexString)
+
+    case "--public-key":
+        guard let key = try KeychainKey.read() else { throw AppError.noKey }
+        print(key.publicKey.rawRepresentation.hexString)
 
     case "--sign":
-        guard args.count == 4 else { printUsage(); exit(1) }
-        try signManifest(URL(fileURLWithPath: args[2]), privateKeyHex: args[3])
+        guard args.count == 3 || (args.count == 4 && args[3] == "-") else { printUsage(); exit(1) }
+        try signManifest(URL(fileURLWithPath: args[2]), fromStandardInput: args.count == 4)
 
     case "--verify":
         guard args.count == 4 else { printUsage(); exit(1) }

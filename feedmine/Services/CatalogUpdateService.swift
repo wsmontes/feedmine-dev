@@ -40,15 +40,9 @@ struct CatalogUpdateFile: Codable, Equatable, Sendable {
 struct CatalogUpdateManifest: Codable, Equatable, Sendable {
     static let supportedSchemaVersion = 1
 
-    /// Ed25519 public key (hex-encoded) used to verify manifest signatures.
-    /// The corresponding private key is held outside the repository and used
-    /// only during the editorial release process.
-    /// Generate a new keypair with: scripts/sign_manifest.swift --generate
-    ///
-    /// Release 1.0 does not use the remote update channel in production. The
-    /// empty key therefore remains a development-only concern until that
-    /// channel is explicitly re-enabled in a later release.
-    nonisolated(unsafe) static let publicKeyHex: String = ""
+    /// The public half of the key that signs published catalogues. The private half is in the keychain of the Mac
+    /// that publishes (scripts/sign_manifest.swift --create-key) and nowhere else.
+    static let publicKeyHex = "df9a5cc7840c16d01ba44aaa6c70e3531e07072b362c897c0279d1b0122c6d6c"
 
     let schemaVersion: Int
     let revision: Int
@@ -112,7 +106,6 @@ struct CatalogUpdateManifest: Codable, Equatable, Sendable {
             }
         }
 
-        try verifySignature()
     }
 
     /// The canonical payload the signature covers.
@@ -128,10 +121,11 @@ struct CatalogUpdateManifest: Codable, Equatable, Sendable {
         return encoder
     }()
 
-    private func verifySignature() throws {
-        let pkHex = Self.publicKeyHex
+    /// Whether this manifest, and so every file it names, was published by the holder of the key.
+    /// Asked of everything that did not come inside the app. No key means no.
+    func verifySignature(publicKeyHex pkHex: String) throws {
         guard !pkHex.isEmpty else {
-            return
+            throw CatalogUpdateError.invalidManifest("no key to verify the manifest with")
         }
         guard !signature.isEmpty else {
             throw CatalogUpdateError.invalidManifest("manifest is not signed")
@@ -146,15 +140,7 @@ struct CatalogUpdateManifest: Codable, Equatable, Sendable {
             throw CatalogUpdateError.invalidManifest("invalid signature encoding")
         }
 
-        let unsigned = CatalogUpdateManifest.UnsignedFields(
-            schemaVersion: schemaVersion,
-            revision: revision,
-            generatedAt: generatedAt,
-            sourceCount: sourceCount,
-            fileCount: fileCount,
-            files: files
-        )
-        guard let payload = try? Self.canonicalEncoder.encode(unsigned) else {
+        guard let payload = try? signedPayload() else {
             throw CatalogUpdateError.invalidManifest("failed to re-encode manifest for verification")
         }
 
@@ -164,6 +150,18 @@ struct CatalogUpdateManifest: Codable, Equatable, Sendable {
         guard (try? edPublicKey.isValidSignature(signatureData, for: payload)) == true else {
             throw CatalogUpdateError.invalidManifest("manifest signature verification failed")
         }
+    }
+
+    /// The bytes a signature is made over: every field but the signature itself.
+    func signedPayload() throws -> Data {
+        try Self.canonicalEncoder.encode(UnsignedFields(
+            schemaVersion: schemaVersion,
+            revision: revision,
+            generatedAt: generatedAt,
+            sourceCount: sourceCount,
+            fileCount: fileCount,
+            files: files
+        ))
     }
 
     private struct UnsignedFields: Codable {
@@ -197,6 +195,7 @@ struct CatalogRuntimePaths: Sendable {
     let bundledFeedsURL: URL?
     let bundledCatalogURL: URL?
     let bundledManifestURL: URL?
+    var publicKeyHex = CatalogUpdateManifest.publicKeyHex
 
     static var live: CatalogRuntimePaths {
         let applicationSupport = FileManager.default.urls(
@@ -236,6 +235,7 @@ struct CatalogRuntimePaths: Sendable {
             feedsURL: localRoot.appendingPathComponent("Feeds", isDirectory: true),
             catalogURL: localRoot.appendingPathComponent("catalog.sqlite"),
             manifestURL: localRoot.appendingPathComponent("manifest.json"),
+            isSigned: true,
             fileManager: fileManager
         )
 
@@ -255,6 +255,7 @@ struct CatalogRuntimePaths: Sendable {
         feedsURL: URL?,
         catalogURL: URL?,
         manifestURL: URL?,
+        isSigned: Bool = false,
         fileManager: FileManager
     ) -> CatalogSnapshot? {
         guard let feedsURL, let catalogURL, let manifestURL,
@@ -263,7 +264,8 @@ struct CatalogRuntimePaths: Sendable {
               fileManager.fileExists(atPath: manifestURL.path),
               let data = try? Data(contentsOf: manifestURL),
               let manifest = try? JSONDecoder().decode(CatalogUpdateManifest.self, from: data),
-              (try? manifest.validate()) != nil else { return nil }
+              (try? manifest.validate()) != nil,
+              !isSigned || (try? manifest.verifySignature(publicKeyHex: publicKeyHex)) != nil else { return nil }
         return CatalogSnapshot(
             feedsURL: feedsURL,
             catalogURL: catalogURL,
@@ -410,19 +412,14 @@ actor CatalogUpdateService {
             throw CatalogUpdateError.invalidManifest("manifest exceeds 5 MB")
         }
         let remote = try JSONDecoder().decode(CatalogUpdateManifest.self, from: manifestData)
-        #if !DEBUG
-        // Turning updates on without a key must fail, not accept a catalogue from anyone.
-        guard !CatalogUpdateManifest.publicKeyHex.isEmpty else {
-            throw CatalogUpdateError.invalidManifest("no key to verify the manifest with")
-        }
-        #endif
         try remote.validate()
+        try remote.verifySignature(publicKeyHex: paths.publicKeyHex)
 
         if remote.revision < active.manifest.revision {
             return .current(revision: active.manifest.revision)
         }
         if remote.revision == active.manifest.revision {
-            guard remote == active.manifest else {
+            guard remote.files == active.manifest.files else {
                 throw CatalogUpdateError.revisionCollision(remote.revision)
             }
             return .current(revision: remote.revision)

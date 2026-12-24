@@ -211,6 +211,61 @@ final class CatalogUpdateServiceTests: XCTestCase {
         let snapshot = try XCTUnwrap(CatalogRuntimePaths.live.activeSnapshot(includeManagedSnapshot: false))
         XCTAssertGreaterThanOrEqual(snapshot.manifest.revision, 6)
         XCTAssertEqual(snapshot.catalogURL, CatalogRuntime.activeCatalogURL())
+        // Signed by scripts/sign_manifest.swift with the real key: the script and the app agree on what is signed.
+        XCTAssertNoThrow(try snapshot.manifest.verifySignature(publicKeyHex: CatalogUpdateManifest.publicKeyHex))
+    }
+
+    /// Only the holder of the key can change a reader's catalogue.
+    func testACatalogueNobodySignedIsRefused() async throws {
+        let stranger = Curve25519.Signing.PrivateKey()
+        for key in [nil, stranger] {
+            let fixture = try await CatalogUpdateFixture.make(
+                bundledFiles: ["Feeds/topic.opml": Self.opml(title: "Original", url: "https://example.com/original.xml")],
+                bundledRevision: 1
+            )
+            defer { fixture.cleanup() }
+            try fixture.writeRemote(
+                files: ["Feeds/topic.opml": Self.opml(title: "Forged", url: "https://example.com/forged.xml")],
+                revision: 2, sourceCount: 1, key: key
+            )
+            let service = CatalogUpdateService(
+                paths: fixture.paths, remoteRootURL: fixture.remoteURL, transport: LocalCatalogUpdateTransport()
+            )
+            do {
+                _ = try await service.updateIfAvailable()
+                XCTFail("accepted a catalogue signed by \(key == nil ? "nobody" : "a stranger")")
+            } catch is CatalogUpdateError {}
+            XCTAssertEqual(fixture.paths.activeSnapshot()?.manifest.revision, 1)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.paths.currentURL.path))
+        }
+    }
+
+    /// The device builds the whole catalogue again at every new revision. This is what that costs, and that the
+    /// result is the catalogue the app ships.
+    func testTheWholeCatalogueCompilesHere() async throws {
+        let feeds = try XCTUnwrap(CatalogRuntime.activeFeedsURL())
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let clock = ContinuousClock()
+        let before = FeedMetrics.physicalFootprintMegabytes() ?? 0
+        let peak = Task.detached {
+            var most: UInt64 = 0
+            while !Task.isCancelled {
+                most = max(most, FeedMetrics.physicalFootprintMegabytes() ?? 0)
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            return most
+        }
+        let started = clock.now
+        _ = try await SQLiteCatalogCompiler(input: .opmlRoot(feeds), databaseURL: url).compileFull()
+        let elapsed = clock.now - started
+        peak.cancel()
+        print("CATALOG COMPILE \(elapsed) memory \(before) -> \(await peak.value) MB")
+        let compiled = try OPMLParser.loadCatalog(at: url)
+        let shipped = try OPMLParser.loadCatalog(at: XCTUnwrap(CatalogRuntime.activeCatalogURL()))
+        XCTAssertEqual(compiled.sources.count, shipped.sources.count)
+        let different = zip(compiled.sources, shipped.sources).filter { $0 != $1 }
+        XCTAssertEqual(different.count, 0, "\(different.prefix(2))")
     }
 
     func testNewRevisionStagesAddsDeletesAndActivatesLocalSnapshot() async throws {
@@ -341,13 +396,11 @@ final class CatalogUpdateServiceTests: XCTestCase {
         XCTAssertEqual(manifest.sourceCount, 100)
         XCTAssertEqual(manifest.fileCount, 2)
         XCTAssertEqual(manifest.signature, "", "Missing signature should default to empty string")
-        // validate() should pass (no public key configured, so signature check skipped)
         XCTAssertNoThrow(try manifest.validate())
     }
 
-    /// P0-03: With the default empty key, unsigned manifest validation is
-    /// skipped. A production key must be compiled in before distribution.
-    func testManifestValidatesWithEmptyKeyAndEmptySignature() throws {
+    /// Validation is about shape. Who published it is asked apart, and without a signature or a key the answer is no.
+    func testAnUnsignedManifestIsWellFormedAndNotTrusted() throws {
         let manifest = CatalogUpdateManifest(
             schemaVersion: 1,
             revision: 1,
@@ -358,6 +411,8 @@ final class CatalogUpdateServiceTests: XCTestCase {
             signature: ""
         )
         XCTAssertNoThrow(try manifest.validate())
+        XCTAssertThrowsError(try manifest.verifySignature(publicKeyHex: CatalogUpdateManifest.publicKeyHex))
+        XCTAssertThrowsError(try manifest.verifySignature(publicKeyHex: ""))
     }
 
     /// P0-02: A manifest WITH signature must decode it correctly.
@@ -397,6 +452,18 @@ private struct LocalCatalogUpdateTransport: CatalogUpdateTransport {
 }
 
 private struct CatalogUpdateFixture {
+    static let key = Curve25519.Signing.PrivateKey()
+
+    private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
+
+    private static func signed(_ manifest: CatalogUpdateManifest, by key: Curve25519.Signing.PrivateKey) throws -> CatalogUpdateManifest {
+        CatalogUpdateManifest(
+            schemaVersion: manifest.schemaVersion, revision: manifest.revision, generatedAt: manifest.generatedAt,
+            sourceCount: manifest.sourceCount, fileCount: manifest.fileCount, files: manifest.files,
+            signature: hex(try key.signature(for: manifest.signedPayload()))
+        )
+    }
+
     let rootURL: URL
     let bundleURL: URL
     let remoteURL: URL
@@ -434,7 +501,8 @@ private struct CatalogUpdateFixture {
                 managedRootURL: managed,
                 bundledFeedsURL: bundle.appendingPathComponent("Feeds", isDirectory: true),
                 bundledCatalogURL: catalogURL,
-                bundledManifestURL: manifestURL
+                bundledManifestURL: manifestURL,
+                publicKeyHex: hex(key.publicKey.rawRepresentation)
             )
         )
     }
@@ -443,7 +511,8 @@ private struct CatalogUpdateFixture {
         files: [String: Data],
         revision: Int,
         sourceCount: Int,
-        corruptChecksum: Bool = false
+        corruptChecksum: Bool = false,
+        key: Curve25519.Signing.PrivateKey? = Self.key
     ) throws {
         try Self.write(files: files, below: remoteURL)
         var manifest = Self.makeManifest(files: files, revision: revision, sourceCount: sourceCount)
@@ -458,6 +527,7 @@ private struct CatalogUpdateFixture {
                 signature: ""
             )
         }
+        if let key { manifest = try Self.signed(manifest, by: key) }
         try JSONEncoder().encode(manifest).write(
             to: remoteURL.appendingPathComponent("manifest.json"),
             options: .atomic
@@ -466,7 +536,7 @@ private struct CatalogUpdateFixture {
 
     func copyBundledManifestAndFilesToRemote() throws {
         let data = try Data(contentsOf: bundleURL.appendingPathComponent("manifest.json"))
-        try data.write(to: remoteURL.appendingPathComponent("manifest.json"), options: .atomic)
+        try JSONEncoder().encode(Self.signed(JSONDecoder().decode(CatalogUpdateManifest.self, from: data), by: Self.key)).write(to: remoteURL.appendingPathComponent("manifest.json"), options: .atomic)
         let feeds = remoteURL.appendingPathComponent("Feeds", isDirectory: true)
         try FileManager.default.copyItem(
             at: bundleURL.appendingPathComponent("Feeds", isDirectory: true),

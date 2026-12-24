@@ -23,6 +23,7 @@ except ModuleNotFoundError:  # Direct ``python scripts/...`` execution.
 
 
 SCHEMA_VERSION = 1
+KEYCHAIN = "keychain"
 
 
 def sha256(path: Path) -> str:
@@ -102,7 +103,7 @@ def recover_destination(destination: Path) -> None:
 
 
 def read_signing_key(value: str) -> str:
-    """The signing key is either hex or a path to a file containing it."""
+    """The signing key is "keychain", hex, or a path to a file containing it."""
     candidate = Path(value)
     if candidate.is_file():
         return candidate.read_text(encoding="utf-8").strip()
@@ -119,8 +120,11 @@ def sign_manifest(manifest_path: Path, signing_key: str) -> None:
     signer = Path(__file__).resolve().parent / "sign_manifest.swift"
     if not signer.exists():
         raise ValueError(f"manifest signer not found: {signer}")
+    # A key given here goes through stdin: an argument is visible to every process on the machine.
+    from_keychain = signing_key == KEYCHAIN
     result = subprocess.run(
-        ["swift", str(signer), "--sign", str(manifest_path), signing_key],
+        ["swift", str(signer), "--sign", str(manifest_path), *([] if from_keychain else ["-"])],
+        input=None if from_keychain else signing_key + "\n",
         capture_output=True, text=True, check=False,
     )
     if result.returncode != 0:
@@ -336,7 +340,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--generated-at", help="fixed ISO-8601 timestamp (primarily for tests)")
     parser.add_argument(
         "--signing-key",
-        help="Ed25519 private key (hex, or path to a file holding it) used to sign the "
+        help="Ed25519 private key (\"keychain\" for the one sign_manifest.swift --create-key made, "
+        "hex, or path to a file holding it) used to sign the "
         "manifest before the snapshot is activated",
     )
     parser.add_argument(
