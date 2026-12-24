@@ -4172,7 +4172,9 @@ final class FeedStore {
             expression.matches(source.title) || expression.isJoined(in: source.title)
         }
         let name = SearchExpression.normalized(expression.requiredTerms.joined(separator: " "))
-        let isExact = { (source: SourceSearchResult) in SearchExpression.normalized(source.title) == name }
+        let namesakes = Set(sources.filter { SearchExpression.normalized($0.title) == name }.map(\.id))
+        // A name that several share is a word, such as "Music", and says nothing about which one is meant.
+        let isExact = { (source: SourceSearchResult) in namesakes.count < 3 && namesakes.contains(source.id) }
         let others = sources.filter { !isExact($0) && $0.activity != "dormant" }
             + sources.filter { !isExact($0) && $0.activity == "dormant" }
         return sources.filter(isExact)
@@ -4250,6 +4252,8 @@ final class FeedStore {
 
     /// How many sources named after the term are asked before the newspapers.
     nonisolated private static let searchSubjectLead = 60
+    /// After so many refusals in a row, one search asks a site no more.
+    nonisolated private static let searchRefusalsOfASite = 8
     /// The source cards whose posts are made ready before anything else.
     nonisolated static let searchReadySources = 5
 
@@ -4324,13 +4328,18 @@ final class FeedStore {
         }
         searchTotalSourceCount = sources.count
 
+        var refusalsInARow: [String: Int] = [:]
         await Self.sweep(sources, lanes: 24) { [weak self] source in
             guard let self, isCurrentSearch(generation) else { return false }
             let isListed = listedIDs.contains(source.id)
-            let posts = await RSSFetcher.$sharesAnswers.withValue(!aboutTerm.contains(source.id)) {
+            let host = URL(string: source.url)?.host() ?? source.url
+            // A site that refuses one source after another is refusing the search.
+            let isRefusing = refusalsInARow[host, default: 0] >= Self.searchRefusalsOfASite
+            let posts = isRefusing ? nil : await RSSFetcher.$sharesAnswers.withValue(!aboutTerm.contains(source.id)) {
                 await askForSearch(source, isListed: isListed, waits: readyIDs.contains(source.id))
             }
             guard isCurrentSearch(generation) else { return false }
+            refusalsInARow[host] = posts == nil ? refusalsInARow[host, default: 0] + 1 : 0
             if isListed {
                 searchSourcePosts[source.id] = posts.map { .ready($0.count) } ?? .unavailable
             }

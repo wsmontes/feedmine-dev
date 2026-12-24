@@ -341,6 +341,38 @@ final class SurfacePlanMigrationTests: XCTestCase {
         )
     }
 
+    /// Four abandoned blogs are called just "Music". A name several share is a word, and does not lead by itself.
+    func testANameThatSeveralShareDoesNotLead() async throws {
+        let store = try FeedStore(inMemory: true)
+        let catalogue = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catalogue-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: catalogue) }
+        for id in 1...3 {
+            try Self.writeCatalogue(
+                at: catalogue, id: id, title: "Music", feedURL: "https://example.com/\(id).xml", activity: "dormant"
+            )
+        }
+        try Self.writeCatalogue(at: catalogue, id: 4, title: "Music Talk", feedURL: "https://example.com/new.xml")
+        store.searchEngine.replaceCatalog(at: catalogue)
+        store.search("music", includeContents: false, demandOnlineContent: false)
+        await waitUntilSearchSettles(store)
+        XCTAssertEqual(store.unifiedSearchResults.sources.map(\.title), ["Music Talk", "Music", "Music", "Music"])
+    }
+
+    /// A site that refuses one source after another is refusing the search: the rest of its sources are not asked.
+    func testASearchDoesNotInsistOnASiteThatRefuses() async throws {
+        let transport = RecordingFeedTransport()
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        store.registry.sources = (0..<150).map {
+            Self.exampleSource(url: "https://www.youtube.com/feeds/videos.xml?channel_id=UC\($0)")
+        }
+        store.search("climate", includeSources: false, includeContents: true, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+        let asked = await transport.requestedURLs().filter { $0.contains("youtube.com") }
+        XCTAssertGreaterThanOrEqual(asked.count, 8)
+        XCTAssertLessThan(asked.count, 40, "24 are on their way at once, and no more follow")
+    }
+
     /// The first ones listed are worth waiting for; one that does not answer must not hold up the other hundreds.
     func testOnlyTheFirstSourcesOfASearchAreWaitedForAtLength() async throws {
         let patient = RecordingFeedTransport(body: Self.feed(titles: ["One"]))
