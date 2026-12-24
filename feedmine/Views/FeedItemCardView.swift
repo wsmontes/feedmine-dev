@@ -133,8 +133,12 @@ struct FeedItemCardView: View, Equatable {
                         }
                     }
                 }
+                // Clipping hides what a tall photo has beyond the frame but still lets it take taps there, on top
+                // of whatever is above the card. The frame takes them instead.
+                .allowsHitTesting(false)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .clipped()
+                .contentShape(Rectangle())
                 // The title says what the picture illustrates; without a description of its own the picture
                 // is only a nameless stop for VoiceOver.
                 .accessibilityHidden(true)
@@ -236,7 +240,9 @@ struct FeedItemCardView: View, Equatable {
                             .scaledToFill()
                     }
                 }
+                .allowsHitTesting(false)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
                     .overlay {
                         if onImageTap != nil {
                             Color.clear

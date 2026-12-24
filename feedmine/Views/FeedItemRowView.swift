@@ -44,7 +44,9 @@ struct FeedItemRowView: View {
                     }
                 }
                 .frame(width: 56, height: 56)
+                .allowsHitTesting(false)  // Clipping hides a tall photo's excess but still lets it take taps.
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
                 .overlay(isRead ? Color.black.opacity(0.15) : nil)
                 .overlay {
                     if onImageTap != nil {
