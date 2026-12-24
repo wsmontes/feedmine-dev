@@ -622,7 +622,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             self.editorialRestartCount += 1
             guard !Task.isCancelled else { return }
             self.turningTo = nil
-            self.prepareOtherKinds()
+            self.prepareNextPages()
         }
     }
 
@@ -672,18 +672,20 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         launches[launch.rule] = launch
     }
 
-    /// What the reader is most likely to ask next is another kind of content: its sources and the first pictures of
-    /// its page are got ready while they read, and the change is there when they make it.
-    private func prepareOtherKinds() {
+    /// What the reader is most likely to ask next is a new page or another kind of content: the sources and the first
+    /// pictures of each are got ready while they read, and the change is there when they make it.
+    private func prepareNextPages() {
         aheadTask?.cancel()
-        guard ownsAcquisition, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        // Pictures that may never be seen are not worth a short battery or a metered line.
+        guard ownsAcquisition, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              loader?.networkMonitor.isConstrained == false else { return }
         aheadTask = Task(priority: .utility) { [weak self] in
             try? await Task.sleep(for: .seconds(2))
-            for kind in [FeedLoader.ContentType.video, .audio, .text, .all] {
+            let shown = self?.loader?.selectedContentType ?? .all
+            for kind in [shown] + [.video, .audio, .text, .all].filter({ $0 != shown }) {
                 guard !Task.isCancelled, let self, let full = self.full, let loader = self.loader,
                       Self.composes(loader) else { return }
-                guard kind != loader.selectedContentType,
-                      let plan = self.surfaceContexts.mainFeedPlan(loader: loader, showing: kind) else { continue }
+                guard let plan = self.surfaceContexts.mainFeedPlan(loader: loader, showing: kind) else { continue }
                 let rule = ReaderFilterRule(plan: plan.plan)
                 let stamp = self.catalogueStamp(loader)
                 let launch: LaunchSources
@@ -900,7 +902,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 guard !Task.isCancelled else { return }
             }
             self.openingEnded()
-            self.prepareOtherKinds()
+            self.prepareNextPages()
         }
     }
 
@@ -1143,6 +1145,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         await work()
         cover.cancel()
         if refreshing?.number == refresh { refreshEnded() }
+        prepareNextPages()
     }
 
     private func refreshEnded() {

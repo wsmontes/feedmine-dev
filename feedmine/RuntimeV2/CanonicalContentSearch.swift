@@ -53,7 +53,11 @@ final class CanonicalContentSearch {
             Log.db.error("canonical content search failed: \(error.localizedDescription)")
             return []
         }
-        let baseItems = hits.map(item(for:))
+        // Hundreds of texts to clean: away from the main actor, with the catalogue as it is now.
+        let catalogue = registry.lookupSnapshot().sourcesByNormalizedURL
+        let baseItems = await Task.detached(priority: .userInitiated) {
+            hits.map { Self.item(for: $0, in: catalogue) }
+        }.value
         let subjectIDs = baseItems.map(Self.userStateSubjectID(for:))
         async let bookmarkTask = userState.projections(kind: .bookmark, subjectIDs: subjectIDs)
         async let readTask = userState.projections(kind: .read, subjectIDs: subjectIDs)
@@ -94,10 +98,12 @@ final class CanonicalContentSearch {
     }
 
     /// One canonical hit in the shape the search list renders.
-    private func item(for hit: CanonicalSearchHit) -> FeedItem {
-        let source = catalogueSource(for: hit)
+    private nonisolated static func item(
+        for hit: CanonicalSearchHit, in catalogue: [String: FeedSource]
+    ) -> FeedItem {
+        let source = catalogueSource(for: hit, in: catalogue)
         return FeedItem(
-            id: hit.legacyItemID ?? Self.canonicalItemIDPrefix + String(hit.originRecordID.rawValue),
+            id: hit.legacyItemID ?? canonicalItemIDPrefix + String(hit.originRecordID.rawValue),
             sourceTitle: source?.title ?? hit.sourceTitle ?? "",
             sourceURL: source?.url ?? hit.legacySourceURL ?? hit.sourceKey ?? "",
             category: source?.category ?? "",
@@ -127,9 +133,11 @@ final class CanonicalContentSearch {
     /// a source address. The bridge row stays second on its merits, not because it is absent: candidate
     /// 1 is the identity the runtime allocated and keyed its source by, while the bridge's `legacy_url`
     /// is the address the *catalogue* knew the source by and is stored as evidence (ADR-003 D18).
-    private func catalogueSource(for hit: CanonicalSearchHit) -> FeedSource? {
+    private nonisolated static func catalogueSource(
+        for hit: CanonicalSearchHit, in catalogue: [String: FeedSource]
+    ) -> FeedSource? {
         for candidate in [hit.sourceKey, hit.legacySourceURL] {
-            if let candidate, let source = registry.source(forURL: candidate) {
+            if let candidate, let source = catalogue[OPMLParser.normalizeURL(candidate)] {
                 return source
             }
         }
@@ -138,5 +146,5 @@ final class CanonicalContentSearch {
 
     /// The namespace of an id no legacy row owns. A legacy item id is a hex digest
     /// (`FeedItem.generateID`), so this prefix cannot name one.
-    static let canonicalItemIDPrefix = "origin:"
+    nonisolated static let canonicalItemIDPrefix = "origin:"
 }
