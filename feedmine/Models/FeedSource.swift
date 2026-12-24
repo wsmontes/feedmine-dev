@@ -20,7 +20,8 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
     /// Canonical identity derived from the fetch URL. Two FeedSources with
     /// equivalent URLs (different auth params, scheme, www, trailing slash)
     /// share the same identity. This mirrors SourceReference.id.
-    var id: String { OPMLParser.normalizeURL(url) }
+    /// Worked out once: the app looks sources up by it all the time, and the catalogue already holds it.
+    let id: String
     let title: String
     let url: String
     let category: String
@@ -43,6 +44,8 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
     let contactName: String?
     let contactSource: String?
     let contactType: String?
+    /// The publisher's own page, for the reader who wants more than the feed.
+    let siteURL: String?
 
     /// YouTube RSS feeds follow this URL pattern — it's the standard endpoint.
     /// https://www.youtube.com/feeds/videos.xml?channel_id=...
@@ -50,10 +53,8 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
     /// Uses parsed host comparison — rejects spoofed hosts like
     /// `youtube.com.evil.example/feeds/videos.xml`.
     var isYouTube: Bool {
-        guard let host = URL(string: url)?.host?.lowercased() else { return false }
-        let isYTHost = host == "youtube.com"
-            || host.hasSuffix(".youtube.com")
-        return isYTHost && url.contains("/feeds/")
+        guard url.contains("/feeds/"), let host = URL(string: url)?.host?.lowercased() else { return false }
+        return host == "youtube.com" || host.hasSuffix(".youtube.com")
     }
 
     /// Only text news/blog sources are "country feeds" that should be opt-in.
@@ -73,7 +74,9 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
          nature: String? = nil, activity: String? = nil,
          qualityScore: Int? = nil, defaultEnabled: Bool = true,
          contactEmail: String? = nil, contactName: String? = nil,
-         contactSource: String? = nil, contactType: String? = nil) {
+         contactSource: String? = nil, contactType: String? = nil,
+         siteURL: String? = nil, id: String? = nil) {
+        self.id = id ?? OPMLParser.normalizeURL(url)
         self.title = title
         self.url = url
         self.category = category
@@ -90,6 +93,7 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
         self.contactName = contactName
         self.contactSource = contactSource
         self.contactType = contactType
+        self.siteURL = siteURL
     }
 
     enum CodingKeys: String, CodingKey {
@@ -102,12 +106,14 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
         case contactName = "contact_name"
         case contactSource = "contact_source"
         case contactType = "contact_type"
+        case siteURL = "site_url"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         title = try c.decode(String.self, forKey: .title)
         url = try c.decode(String.self, forKey: .url)
+        id = OPMLParser.normalizeURL(url)
         category = try c.decode(String.self, forKey: .category)
         region = (try? c.decode(String.self, forKey: .region)) ?? "global"
         language = try? c.decode(String.self, forKey: .language)
@@ -122,6 +128,7 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
         contactName = try? c.decode(String.self, forKey: .contactName)
         contactSource = try? c.decode(String.self, forKey: .contactSource)
         contactType = try? c.decode(String.self, forKey: .contactType)
+        siteURL = try? c.decode(String.self, forKey: .siteURL)
     }
 }
 
@@ -199,7 +206,7 @@ struct SourceReference: Identifiable, Equatable, Sendable {
         self.init(
             title: source.title,
             feedURL: source.url,
-            siteURL: siteURL,
+            siteURL: siteURL ?? source.siteURL,
             category: source.category,
             region: source.region,
             mediaKind: source.mediaKind,
@@ -234,7 +241,8 @@ struct SourceReference: Identifiable, Equatable, Sendable {
             contactEmail: contactEmail,
             contactName: contactName,
             contactSource: contactSource,
-            contactType: contactType
+            contactType: contactType,
+            siteURL: siteURL
         )
     }
 }

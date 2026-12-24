@@ -39,8 +39,13 @@ struct FeedItemView: View {
         actionSurface == .main ? card.isBookmarked : loader.bookmarkedIDs.contains(item.id)
     }
 
+    /// An episode plays on a tap, so its page needs a way of its own.
+    private var episodePage: FeedItem.Page? {
+        mediaSlotPlaysAudio && onOpen != nil ? loader.page(for: item) : nil
+    }
+
     private var opensEpisodePage: (() -> Void)? {
-        guard mediaSlotPlaysAudio, let onOpen, URL(string: item.url)?.host() != nil else { return nil }
+        guard let onOpen, episodePage != nil else { return nil }
         return {
             runtime.opened(itemID: item.id)
             onOpen()
@@ -61,6 +66,7 @@ struct FeedItemView: View {
                     isBookmarked: isSaved,
                     mediaSlot: mediaSlot,
                     affordances: card.affordances,
+                    page: episodePage,
                     onOpenPage: opensEpisodePage,
                     onBookmark: { runtime.toggleBookmark(itemID: item.id) },
                     onViewSource: onViewSource,
@@ -109,10 +115,8 @@ struct FeedItemView: View {
     private var contextMenuContent: some View {
         BookmarkBoxContextMenu(itemID: item.id)
 
-        if let opensEpisodePage {
-            Button(action: opensEpisodePage) {
-                Label("Open Episode Page", systemImage: "doc.text")
-            }
+        if let page = episodePage, let opensEpisodePage {
+            Button(action: opensEpisodePage) { Label(page.actionName, systemImage: "doc.text") }
         }
 
         if let onViewSource {

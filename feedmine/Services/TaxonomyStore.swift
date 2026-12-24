@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Observation
 
@@ -9,7 +8,7 @@ import Observation
 /// are achieved via filter union — selecting multiple nodes shows all feeds in their subtrees.
 ///
 /// Performance:
-/// - Build: O(n) single pass, <500ms cold, <50ms warm (disk cache)
+/// - Build: O(n) single pass, off the main actor. It costs less than reading a saved tree did.
 /// - Search: O(n) over flatIndex, 300ms debounce in UI layer
 /// - Lookup: O(1) via flatIndex dictionary
 /// - Memory: ~128 bytes per node → <2MB for 10K nodes
@@ -57,30 +56,6 @@ final class TaxonomyStore {
     /// Builds actually performed. A caller that coalesced onto an in-flight build does
     /// not count: this is the coalescing observable.
     @ObservationIgnored private(set) var buildRunCount = 0
-    /// Most recent cache write, so a newer one can wait for an older one instead of the
-    /// two racing for the same file.
-    @ObservationIgnored private var pendingCacheWrite: Task<Void, Never>?
-
-    // MARK: - Persistence
-
-    /// The cache location production has always used: one process-wide file under Caches.
-    nonisolated static let defaultCacheURL: URL = {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("taxonomy_cache.json")
-    }()
-    nonisolated private static let cacheSchemaVersion = 3
-
-    /// Where this instance reads and writes its tree. Defaults to `defaultCacheURL`, so the app
-    /// keeps exactly the single shared file it had before. It is injectable because cache writes
-    /// are queued *per instance* (`pendingCacheWrite`): two stores pointed at one path hold two
-    /// independent write queues, so whichever snapshot is written last wins regardless of which
-    /// one is newer. A caller that needs isolation (tests) must therefore own its path.
-    nonisolated let cacheURL: URL
-
-    init(cacheURL: URL = TaxonomyStore.defaultCacheURL) {
-        self.cacheURL = cacheURL
-    }
-
     // MARK: - Tree Building
 
     /// Snapshot of a finished taxonomy build. Computed entirely off the
@@ -97,7 +72,7 @@ final class TaxonomyStore {
 
     /// One `build()` in progress: its inputs (so an identical caller can coalesce onto it),
     /// its generation (so the finisher can tell whether it is still the current one) and the
-    /// task running compute + apply + cache write.
+    /// task running compute + apply.
     private struct InFlightBuild {
         let sources: [FeedSource]
         let sharedCountrySourceURLs: Set<String>
@@ -106,14 +81,13 @@ final class TaxonomyStore {
     }
 
     /// Build the taxonomy tree from all feed sources.
-    /// Single pass, O(n). Caches result to disk for warm starts.
+    /// Single pass, O(n).
     ///
     /// The tree build is a pure function of the source list, so the heavy
     /// computation (500ms–1.5s for ~240 sources / 10K nodes) runs in a
     /// detached task instead of blocking the main actor. Only the final
     /// assignment of the rebuilt indexes touches the shared singleton, and
-    /// that happens on the main actor. Cache persistence (JSON-encoding
-    /// ~10K nodes) also runs off main.
+    /// that happens on the main actor.
     func build(
         from sources: [FeedSource],
         sharedCountrySourceURLs: Set<String> = []
@@ -161,27 +135,6 @@ final class TaxonomyStore {
             selectedNodeIDs = selectedNodeIDs.filter { built.flatIndex[$0] != nil }
             root = built.root
             coverageGroups = built.coverageGroups
-
-            // Persist off main — encoding ~10K nodes is expensive too — and *ordered*, not
-            // blocking: each write waits for the previous one, so the file always ends up
-            // holding the newest snapshot instead of whichever detached encode finished last
-            // (finding 8: "serializar gravações e rejeitar snapshots obsoletos"). `build()`
-            // itself does not wait: its callers are startup and background refresh, and the
-            // ordering guarantee is about the writes, not about every builder. Tests that
-            // need the file to be on disk call `awaitCacheWrite()`.
-            let previousWrite = pendingCacheWrite
-            let write = Task.detached(priority: .background) {
-                await previousWrite?.value
-                Self.persistCache(
-                    root: built.root,
-                    flatIndex: built.flatIndex,
-                    feedToNodeID: built.feedToNodeID,
-                    sources: sources,
-                    sharedCountrySourceURLs: sharedCountrySourceURLs,
-                    cacheURL: self.cacheURL
-                )
-            }
-            pendingCacheWrite = write
         }
         inFlightBuild = InFlightBuild(
             sources: sources,
@@ -195,12 +148,6 @@ final class TaxonomyStore {
         }
     }
 
-    /// Wait for the cache writes queued so far. Exists so a warm-cache reader can know the
-    /// file is current instead of polling for it; nothing in the app waits on this.
-    func awaitCacheWrite() async {
-        await pendingCacheWrite?.value
-    }
-
     /// Pure computation of the taxonomy tree. No shared instance state —
     /// safe to run off the main actor.
     nonisolated private static func computeTaxonomy(
@@ -211,7 +158,7 @@ final class TaxonomyStore {
             let regionParts = source.region.split(separator: "/", omittingEmptySubsequences: true)
             guard regionParts.count >= 2, regionParts[0] == "countries" else { return }
             let countryRegion = "\(regionParts[0])/\(regionParts[1])"
-            result[OPMLParser.normalizeURL(source.url), default: []].insert(countryRegion)
+            result[source.id, default: []].insert(countryRegion)
         }
         let sharedAcrossCountries = sharedCountrySourceURLs.union(
             Set(countryRegionsByURL.compactMap { url, regions in
@@ -229,11 +176,20 @@ final class TaxonomyStore {
         let rootNode = TaxonomyNode.root(feedCount: 0, childrenCount: 0)
         tree[rootNode.id] = (rootNode, [])
 
+        // Sources of one folder and category share a leaf, so its path is worked out once.
+        var leaves: [String: [String: String]] = [:]
+
         for source in sources {
             // A globally syndicated feed can appear in many country OPMLs.
             // It must not be presented as local content for any one country.
             if source.region.hasPrefix("countries/")
-                && sharedAcrossCountries.contains(OPMLParser.normalizeURL(source.url)) {
+                && sharedAcrossCountries.contains(source.id) {
+                continue
+            }
+
+            if let leaf = leaves[source.region]?[source.category] {
+                feedToNodeID[source.id] = leaf
+                nodeToFeedURLs[leaf, default: []].insert(source.id)
                 continue
             }
 
@@ -270,11 +226,9 @@ final class TaxonomyStore {
                 parentID = nodeID
             }
 
-            // Map feed URL → leaf node
-            let normalizedURL = OPMLParser.normalizeURL(source.url)
-            feedToNodeID[normalizedURL] = parentID
-            // Populate reverse index: leaf node accumulates direct feed URLs
-            nodeToFeedURLs[parentID, default: []].insert(normalizedURL)
+            leaves[source.region, default: [:]][source.category] = parentID
+            feedToNodeID[source.id] = parentID
+            nodeToFeedURLs[parentID, default: []].insert(source.id)
         }
 
         // Pre-compute direct feed counts: single O(M) pass over feedToNodeID,
@@ -606,195 +560,4 @@ final class TaxonomyStore {
     var selectedNodeNames: [String] {
         selectedNodeIDs.compactMap { flatIndex[$0]?.name }.sorted()
     }
-
-    // MARK: - Fingerprint
-
-    /// Stable fingerprint of the source set — all taxonomy-relevant fields,
-    /// normalized, sorted, SHA-256. The pre-deduplication cross-country URL
-    /// signal is included too, so the cache invalidates on any edit that
-    /// affects country membership in the taxonomy tree.
-    nonisolated static func sourceFingerprint(
-        for sources: [FeedSource],
-        sharedCountrySourceURLs: Set<String> = []
-    ) -> String {
-        let records = sources.map { source in
-            [
-                OPMLParser.normalizeURL(source.url),
-                source.category,
-                source.region,
-                FeedStore.normalizedLanguageCode(source.language) ?? "",
-                source.mediaKind.rawValue
-            ].joined(separator: "\u{1F}")  // unit separator — cannot appear in any field
-        }
-        .sorted()
-        .joined(separator: "\n")
-        let sharedRecords = sharedCountrySourceURLs.sorted().joined(separator: "\n")
-
-        let digest = SHA256.hash(data: Data("\(records)\n--shared-country-urls--\n\(sharedRecords)".utf8))
-        return digest.compactMap { String(format: "%02x", $0) }.joined()
-    }
-
-    // MARK: - Cache
-
-    /// Try to load from disk cache. Returns true if cache was valid.
-    /// Validates both sourceCount (fast pre-check) and sourceFingerprint
-    /// (guards against equal-count URL swaps). Rejects old caches without
-    /// a fingerprint so stale data never survives an upgrade.
-    /// Load the persisted tree for `sources`. Every CPU- and disk-bound step — the
-    /// fingerprint over 77k sources, the cache read, the JSON decode, the index
-    /// rebuilds and the coverage groups — runs off the main actor: inside this
-    /// `@MainActor` method they monopolised it for ~1.7 s right after the first
-    /// page painted, which is exactly when the feed must stay interactive.
-    func loadFromCache(
-        sources: [FeedSource],
-        sharedCountrySourceURLs: Set<String> = []
-    ) async -> Bool {
-        let prepared = await Task.detached(priority: .userInitiated) {
-            Self.prepareCache(
-                from: sources,
-                sharedCountrySourceURLs: sharedCountrySourceURLs,
-                cacheURL: self.cacheURL
-            )
-        }.value
-        guard let prepared else { return false }
-        applyPreparedTree(prepared)
-        return true
-    }
-
-    nonisolated private static func prepareCache(
-        from sources: [FeedSource],
-        sharedCountrySourceURLs: Set<String>,
-        cacheURL: URL
-    ) -> PreparedTree? {
-        let count = sources.count
-        let fingerprint = Self.sourceFingerprint(
-            for: sources,
-            sharedCountrySourceURLs: sharedCountrySourceURLs
-        )
-        guard let data = try? Data(contentsOf: cacheURL),
-              let cached = try? JSONDecoder().decode(CachedTree.self, from: data) else {
-            return nil
-        }
-        guard cached.schemaVersion == Self.cacheSchemaVersion else { return nil }
-        // Fast pre-check — count mismatch is a cheap rejection
-        guard cached.sourceCount == count else { return nil }
-        // Reject old caches that predate fingerprint persistence
-        guard let cachedFingerprint = cached.sourceFingerprint else { return nil }
-        // Content-level validation — same count, different URLs
-        guard cachedFingerprint == fingerprint else { return nil }
-
-        // Rebuild children index from restored flatIndex
-        var childrenIndex: [String: [String]] = [:]
-        for (nodeID, node) in cached.flatIndex {
-            guard let parentID = node.parentId else { continue }
-            childrenIndex[parentID, default: []].append(nodeID)
-        }
-        // Rebuild reverse index (nodeToFeedURLs) from restored feedToNodeID.
-        // Must replicate the bottom-up propagation from build() so that
-        // feedURLs(inSubtreesOf:) works correctly on the warm-cache path.
-        var nodeToFeedURLs: [String: Set<String>] = [:]
-        for (feedURL, nodeID) in cached.feedToNodeID {
-            nodeToFeedURLs[nodeID, default: []].insert(feedURL)
-        }
-        // Bottom-up: propagate child URLs to parents, sorted by descending level
-        let sortedIDs = cached.flatIndex.keys.sorted {
-            (cached.flatIndex[$0]?.level ?? 0) > (cached.flatIndex[$1]?.level ?? 0)
-        }
-        for nodeID in sortedIDs {
-            guard let childIDs = childrenIndex[nodeID] else { continue }
-            for childID in childIDs {
-                if let childURLs = nodeToFeedURLs[childID] {
-                    nodeToFeedURLs[nodeID, default: []].formUnion(childURLs)
-                }
-            }
-        }
-        return PreparedTree(
-            root: cached.root,
-            flatIndex: cached.flatIndex,
-            feedToNodeID: cached.feedToNodeID,
-            childrenIndex: childrenIndex,
-            nodeToFeedURLs: nodeToFeedURLs,
-            coverageGroups: Self.coverageGroups(
-                flatIndex: cached.flatIndex,
-                nodeToFeedURLs: nodeToFeedURLs
-            )
-        )
-    }
-
-    private func applyPreparedTree(_ prepared: PreparedTree) {
-        flatIndex = prepared.flatIndex
-        feedToNodeID = prepared.feedToNodeID
-        childrenIndex = prepared.childrenIndex
-        sortedChildrenCache.removeAll()
-        nodeToFeedURLs = prepared.nodeToFeedURLs
-        coverageGroups = prepared.coverageGroups
-        root = prepared.root
-    }
-
-    /// Coverage groups are a pure function of the restored indexes, shared by the
-    /// cache path (off-main) and `build()` (on main) so one definition serves both.
-    nonisolated private static func coverageGroups(
-        flatIndex: [String: TaxonomyNode],
-        nodeToFeedURLs: [String: Set<String>]
-    ) -> [CoverageGroup] {
-        flatIndex.values.compactMap { node in
-            guard node.id != TaxonomyNode.rootID,
-                  node.childrenCount == 0,
-                  node.feedCount > 0,
-                  let urls = nodeToFeedURLs[node.id],
-                  !urls.isEmpty else { return nil }
-            return CoverageGroup(id: node.id, feedURLs: urls)
-        }.sorted { $0.id < $1.id }
-    }
-
-    /// Everything the warm-cache path computes, carried across the actor boundary
-    /// so the main actor only performs assignments.
-    struct PreparedTree: Sendable {
-        var root: TaxonomyNode?
-        var flatIndex: [String: TaxonomyNode]
-        var feedToNodeID: [String: String]
-        var childrenIndex: [String: [String]]
-        var nodeToFeedURLs: [String: Set<String>]
-        var coverageGroups: [CoverageGroup]
-    }
-
-    /// Persist a finished build to disk. Pure function of the build
-    /// snapshot — runs off the main actor so JSON-encoding ~10K nodes
-    /// never blocks first paint.
-    nonisolated private static func persistCache(
-        root: TaxonomyNode?,
-        flatIndex: [String: TaxonomyNode],
-        feedToNodeID: [String: String],
-        sources: [FeedSource],
-        sharedCountrySourceURLs: Set<String>,
-        cacheURL: URL
-    ) {
-        let fingerprint = Self.sourceFingerprint(
-            for: sources,
-            sharedCountrySourceURLs: sharedCountrySourceURLs
-        )
-        let cached = CachedTree(
-            schemaVersion: Self.cacheSchemaVersion,
-            root: root,
-            flatIndex: flatIndex,
-            feedToNodeID: feedToNodeID,
-            sourceCount: sources.count,
-            sourceFingerprint: fingerprint
-        )
-        guard let data = try? JSONEncoder().encode(cached) else { return }
-        try? data.write(to: cacheURL, options: .atomic)
-    }
-}
-
-// MARK: - Cache DTO
-
-private struct CachedTree: Codable {
-    let schemaVersion: Int
-    let root: TaxonomyNode?
-    let flatIndex: [String: TaxonomyNode]
-    let feedToNodeID: [String: String]
-    let sourceCount: Int
-    /// SHA-256 fingerprint of normalized, sorted source URLs.
-    /// `nil` for caches written before this field existed — rejected on load.
-    let sourceFingerprint: String?
 }

@@ -4,50 +4,7 @@ import XCTest
 @MainActor
 final class TaxonomyStoreTests: XCTestCase {
 
-    // MARK: - Per-test cache isolation
-
-    /// Every `TaxonomyStore` used to read and write one process-wide file, while `build()` persists
-    /// to it from a detached task whose write queue is *per instance*. Two stores therefore held
-    /// two independent queues onto the same path, and whichever snapshot was written last won
-    /// regardless of which was newer — a snapshot another test (or the app host) wrote could land
-    /// on top of this test's, the fingerprint then mismatched, and
-    /// `testCacheFingerprintAcceptsSameURLsDifferentOrder` spent its whole 10.0 s deadline retrying
-    /// a file it could not win back, while passing in 0.01 s alone.
-    ///
-    /// Each test now owns one cache file: this test's stores share it — which is exactly what the
-    /// warm-cache tests exercise, build with one store and load with a second — and no other test
-    /// or host process can write it. `tearDown` drains every write this test queued, then deletes
-    /// the file.
-    private var cacheURL: URL!
-    private var stores: [TaxonomyStore] = []
-
-    /// The only way a test may obtain a store, so it lands on this test's cache file and `tearDown`
-    /// can await its deferred write.
-    private func makeStore() -> TaxonomyStore {
-        let store = TaxonomyStore(cacheURL: cacheURL)
-        stores.append(store)
-        return store
-    }
-
-    override func setUp() async throws {
-        try await super.setUp()
-        cacheURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TaxonomyStoreTests-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("taxonomy_cache.json")
-        try FileManager.default.createDirectory(
-            at: cacheURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-    }
-
-    override func tearDown() async throws {
-        for store in stores {
-            await store.awaitCacheWrite()
-        }
-        stores.removeAll()
-        try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent())
-        try await super.tearDown()
-    }
+    private func makeStore() -> TaxonomyStore { TaxonomyStore() }
 
     // MARK: - Tree Building
 
@@ -392,157 +349,19 @@ final class TaxonomyStoreTests: XCTestCase {
         XCTAssertFalse(result2)
     }
 
-    // MARK: - Cache Fingerprint
-
-    func testCacheFingerprintRejectsEqualCountDifferentURLs() async {
-        // Build set A, persist, then verify set B (same count) is rejected
-        let setA = [
-            FeedSource(title: "A", url: "https://a.com/feed", category: "News", region: "global", mediaKind: .text),
-            FeedSource(title: "B", url: "https://b.com/feed", category: "Sports", region: "global", mediaKind: .text),
-        ]
-        let setB = [
-            FeedSource(title: "C", url: "https://c.com/feed", category: "Tech", region: "global", mediaKind: .text),
-            FeedSource(title: "D", url: "https://d.com/feed", category: "Music", region: "global", mediaKind: .text),
-        ]
-        XCTAssertEqual(setA.count, setB.count, "Both sets must have same count to validate fingerprint guards against count-only check")
-
+    /// Sources of one folder and category share a leaf, and each folder above holds what is under it.
+    func testAFolderHoldsTheSourcesUnderIt() async throws {
         let store = makeStore()
-        await store.build(from: setA)
-        // Cache written by build — fingerprint = hash of sorted A URLs
-
-        // Same store loading set B (same count, different URLs) → must reject
-        let loaded = await store.loadFromCache(sources: setB)
-        XCTAssertFalse(loaded, "Cache must be rejected when URLs differ even though count matches")
-    }
-
-    func testCacheFingerprintAcceptsSameURLsDifferentOrder() async {
-        let ordered = [
-            FeedSource(title: "A", url: "https://a.com/feed", category: "News", region: "global", mediaKind: .text),
-            FeedSource(title: "B", url: "https://b.com/feed", category: "Sports", region: "global", mediaKind: .text),
-        ]
-        let shuffled: [FeedSource] = [ordered[1], ordered[0]]
-        XCTAssertEqual(ordered.count, shuffled.count)
-
-        let store = makeStore()
-        await store.build(from: ordered)
-        // Cache written with fingerprint of sorted URLs
-
-        let loaded = await awaitCacheLoad(store, sources: shuffled)
-        XCTAssertTrue(loaded, "Cache must be accepted when URLs are identical (order-independent fingerprint)")
-    }
-
-    func testCacheFingerprintRejectsSameURLDifferentCategory() async {
-        let setA = [
-            FeedSource(title: "Feed", url: "https://x.com/feed", category: "Technology", region: "global", mediaKind: .text),
-        ]
-        let setB = [
-            FeedSource(title: "Feed", url: "https://x.com/feed", category: "Artificial Intelligence", region: "global", mediaKind: .text),
-        ]
-        XCTAssertEqual(setA.count, setB.count)
-
-        let store = makeStore()
-        await store.build(from: setA)
-
-        let loaded = await store.loadFromCache(sources: setB)
-        XCTAssertFalse(loaded, "Cache must be rejected when category changes even though URL and count are identical")
-    }
-
-    func testCacheFingerprintRejectsSameURLDifferentRegion() async {
-        let setA = [
-            FeedSource(title: "Feed", url: "https://x.com/feed", category: "News", region: "global", mediaKind: .text),
-        ]
-        let setB = [
-            FeedSource(title: "Feed", url: "https://x.com/feed", category: "News", region: "countries/brazil", mediaKind: .text),
-        ]
-        XCTAssertEqual(setA.count, setB.count)
-
-        let store = makeStore()
-        await store.build(from: setA)
-
-        let loaded = await store.loadFromCache(sources: setB)
-        XCTAssertFalse(loaded, "Cache must be rejected when region changes even though URL, count, and category are identical")
-    }
-
-    func testCacheFingerprintRejectsChangedCrossCountryDuplicateSignal() async {
-        let sharedURL = "https://feeds.example.com/global-history"
-        let sources = [
-            FeedSource(
-                title: "History",
-                url: sharedURL,
-                category: "History",
-                region: "countries/algeria",
-                mediaKind: .audio
-            ),
-        ]
-        let store = makeStore()
-        await store.build(from: sources)
-
-        let loaded = await store.loadFromCache(
-            sources: sources,
-            sharedCountrySourceURLs: [OPMLParser.normalizeURL(sharedURL)]
-        )
-
-        XCTAssertFalse(loaded, "Cache must be rejected when country ownership changes before source deduplication")
-    }
-
-    // MARK: - Warm-Cache nodeToFeedURLs Rebuild
-
-    func testWarmCacheRestoresSubtreeFeedURLs() async throws {
-        // Build taxonomy with sources spread across nodes
-        let sources = [
-            FeedSource(title: "Folha", url: "https://folha.com/feed",
-                       category: "News", region: "countries/brazil", mediaKind: .text),
-            FeedSource(title: "Globo", url: "https://globo.com/feed",
-                       category: "Sports", region: "countries/brazil", mediaKind: .text),
-            FeedSource(title: "Sprudge", url: "https://sprudge.com/feed",
-                       category: "Coffee News", region: "global", mediaKind: .text),
-        ]
-        let store = makeStore()
-        await store.build(from: sources)
-
-        // Cold-path: feedURLs(inSubtreesOf:) should return correct URLs.
-        // Node IDs are hierarchical paths — drop the leaf (category) to get the country node.
-        let folhaLeafID = try XCTUnwrap(store.nodeID(for: "https://folha.com/feed"))
-        let brazilNodeID = folhaLeafID.components(separatedBy: "/").dropLast().joined(separator: "/")
-        XCTAssertTrue(brazilNodeID.hasSuffix("brazil"), "Parent of leaf node should be brazil country node")
-
-        let coldURLs = store.feedURLs(inSubtreesOf: [brazilNodeID])
-        XCTAssertEqual(coldURLs.count, 2, "Cold path should return 2 Brazil feed URLs")
-        XCTAssertTrue(coldURLs.contains(OPMLParser.normalizeURL("https://folha.com/feed")))
-        XCTAssertTrue(coldURLs.contains(OPMLParser.normalizeURL("https://globo.com/feed")))
-
-        // Reload from cache (warm path)
-        let warmStore = makeStore()
-        let cacheHit = await awaitCacheLoad(warmStore, sources: sources)
-        XCTAssertTrue(cacheHit, "Cache load should succeed with same source set")
-
-        // Warm-path: feedURLs(inSubtreesOf:) must return the same results
-        let warmURLs = warmStore.feedURLs(inSubtreesOf: [brazilNodeID])
-        XCTAssertEqual(warmURLs.count, coldURLs.count,
-                       "Warm cache should return same feed URL count as cold build")
-        XCTAssertEqual(warmURLs, coldURLs,
-                       "Warm cache should restore identical nodeToFeedURLs including bottom-up propagation")
-    }
-
-    // MARK: - Warm-cache helpers
-
-    /// `build()` writes the cache in a task it does not wait for. Await that write, then read once.
-    /// Every store this test created is drained, not just `store`: the snapshot being read is
-    /// written by whichever instance ran `build()`, and the reader's own queue is empty when it
-    /// never built anything (that is exactly the `warmStore` case below). With the test's own cache
-    /// file and no writer left in flight, one read is the answer — retrying could only conceal a
-    /// fingerprint regression behind a write that eventually lands.
-    private func awaitCacheLoad(
-        _ store: TaxonomyStore,
-        sources: [FeedSource],
-        sharedCountrySourceURLs: Set<String> = []
-    ) async -> Bool {
-        for pending in stores {
-            await pending.awaitCacheWrite()
-        }
-        return await store.loadFromCache(
-            sources: sources,
-            sharedCountrySourceURLs: sharedCountrySourceURLs
-        )
+        await store.build(from: [
+            FeedSource(title: "Folha", url: "https://folha.com/feed", category: "News", region: "countries/brazil"),
+            FeedSource(title: "Estado", url: "https://estado.com/feed", category: "News", region: "countries/brazil"),
+            FeedSource(title: "Globo", url: "https://globo.com/feed", category: "Sports", region: "countries/brazil"),
+            FeedSource(title: "Emol", url: "https://emol.com/feed", category: "News", region: "countries/chile"),
+        ])
+        XCTAssertEqual(store.nodeID(for: "https://folha.com/feed"), store.nodeID(for: "https://estado.com/feed"))
+        XCTAssertEqual(store.feedURLs(inSubtreesOf: ["countries/brazil/news"]), ["https://folha.com/feed", "https://estado.com/feed"])
+        XCTAssertEqual(store.feedURLs(inSubtreesOf: ["countries/brazil"]).count, 3)
+        XCTAssertEqual(store.node(id: "countries/brazil")?.feedCount, 3)
+        XCTAssertEqual(store.node(id: "countries")?.feedCount, 4)
     }
 }

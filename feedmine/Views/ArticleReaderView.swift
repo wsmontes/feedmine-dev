@@ -4,7 +4,10 @@ import WebKit
 struct ArticleReaderView: View {
     let item: FeedItem
     @Environment(\.dismiss) private var dismiss
+    @Environment(FeedLoader.self) private var loader
     @State private var didFail = false
+
+    private var address: URL? { loader.page(for: item)?.url ?? URL(string: item.url) }
 
     var body: some View {
         NavigationStack {
@@ -24,7 +27,7 @@ struct ArticleReaderView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        if let url = URL(string: item.url) {
+                        if let url = address {
                             Link(destination: url) {
                                 Image(systemName: "safari")
                                     .font(.title3)
@@ -49,13 +52,13 @@ struct ArticleReaderView: View {
                 Button("Retry") { didFail = false }
                     .buttonStyle(.borderedProminent)
                     .tint(CircadianEngine.shared.fill)
-                if let url = URL(string: item.url) {
+                if let url = address {
                     Link("Open in Safari", destination: url)
                 }
             }
             .accessibilityIdentifier("reader-failed")
         } else {
-            ArticleWebView(url: URL(string: item.url), onFailure: { didFail = true })
+            ArticleWebView(url: address, onFailure: { didFail = true })
                 .ignoresSafeArea(edges: .bottom)
         }
     }

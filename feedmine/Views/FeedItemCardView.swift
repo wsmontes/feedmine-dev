@@ -16,6 +16,7 @@ struct FeedItemCardView: View, Equatable {
         && lhs.isRead == rhs.isRead
         && lhs.isBookmarked == rhs.isBookmarked
         && lhs.isInBookmarkBox == rhs.isInBookmarkBox
+        && lhs.page == rhs.page
     }
     let item: FeedItem
     let isRead: Bool
@@ -28,7 +29,8 @@ struct FeedItemCardView: View, Equatable {
     /// tap means. Defaulted for callers that have not stated one (`.undecided` draws nothing
     /// protocol-specific), never filled in by guessing from the data.
     var affordances: CardPresentation.Affordances = .undecided
-    /// Set on an episode, whose tap plays: its notes are still one press away.
+    /// Set on an episode, whose tap plays: its page, or its podcast's, is still one tap away.
+    var page: FeedItem.Page?
     var onOpenPage: (() -> Void)?
     var onBookmark: (() -> Void)? = nil
     var onViewSource: (() -> Void)? = nil
@@ -193,6 +195,7 @@ struct FeedItemCardView: View, Equatable {
                     .font(.caption)
                     .foregroundStyle(.quiet)
                 Spacer()
+                pageButton
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
@@ -278,6 +281,7 @@ struct FeedItemCardView: View, Equatable {
                         .font(.caption)
                         .foregroundStyle(.quiet)
                     Spacer()
+                    pageButton
                 }
                 .padding(.top, 4)
             }
@@ -298,6 +302,24 @@ struct FeedItemCardView: View, Equatable {
                 .padding(.leading, 1)
         }
         .contextMenu { cardContextMenu }
+    }
+
+    /// Beside the date, where it adds no height to the card.
+    @ViewBuilder
+    private var pageButton: some View {
+        if let page, let onOpenPage {
+            Button(action: onOpenPage) {
+                Image(systemName: "doc.text")
+                    .font(.subheadline)
+                    .foregroundStyle(engine.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .padding(-14)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(page.actionName)
+            .accessibilityIdentifier("card.page")
+        }
     }
 
     private var podcastPlaceholder: some View {
@@ -500,10 +522,8 @@ struct FeedItemCardView: View, Equatable {
     @ViewBuilder
     private var cardContextMenu: some View {
         BookmarkBoxContextMenu(itemID: item.id)
-        if let onOpenPage {
-            Button(action: onOpenPage) {
-                Label(String(localized: "Open Episode Page"), systemImage: "doc.text")
-            }
+        if let page, let onOpenPage {
+            Button(action: onOpenPage) { Label(page.actionName, systemImage: "doc.text") }
         }
         if let onViewSource {
             Button(action: onViewSource) {
@@ -568,5 +588,12 @@ struct FeedItemCardView: View, Equatable {
 
     private func categoryColor(_ category: String) -> Color {
         ComponentToken.categoryColor(for: category)
+    }
+}
+
+extension FeedItem.Page {
+    /// What the button that opens it says.
+    var actionName: String {
+        isOfPodcast ? String(localized: "Open Podcast Page") : String(localized: "Open Episode Page")
     }
 }

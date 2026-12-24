@@ -114,6 +114,7 @@ struct FullPlayerView: View {
     @State private var artworkFailed = false
     @State private var selectedSource: SourceReference?
     @State private var sourceToCollect: SourceReference?
+    @State private var pageItem: FeedItem?
     @Environment(\.dismiss) private var dismiss
     @Environment(FeedLoader.self) private var loader
 
@@ -263,6 +264,7 @@ struct FullPlayerView: View {
         }
         .presentationDetents([.large])
         .sheet(item: $selectedSource) { SourceFeedView(source: $0) }
+        .sheet(item: $pageItem) { ArticleReaderView(item: $0) }
         .sheet(item: $sourceToCollect) { AddSourceToCollectionSheet(source: $0) }
         .onChange(of: player.currentItem?.id) { _, _ in
             artworkFailed = false
@@ -273,6 +275,10 @@ struct FullPlayerView: View {
     private var playerContextMenu: some View {
         if let item = player.currentItem {
             BookmarkBoxContextMenu(itemID: item.id)
+
+            if let page = loader.page(for: item) {
+                Button { pageItem = item } label: { Label(page.actionName, systemImage: "doc.text") }
+            }
 
             Button {
                 selectedSource = loader.sourceReference(for: item)

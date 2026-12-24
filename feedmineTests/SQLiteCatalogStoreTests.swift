@@ -25,6 +25,63 @@ final class SQLiteCatalogStoreTests: XCTestCase {
         XCTAssertEqual(languageNodes.map(\.kind), [.topic, .language, .subcategory])
     }
 
+    /// The launch reads the catalogue from its database: it must hand over exactly what the OPML files say.
+    func testTheDatabaseHoldsTheSameSourcesAsTheOPMLFiles() async throws {
+        let feeds = try XCTUnwrap(CatalogRuntime.activeFeedsURL())
+        let catalog = try XCTUnwrap(CatalogRuntime.activeCatalogURL())
+        let clock = ContinuousClock()
+        let started = clock.now
+        let read = try OPMLParser.loadCatalog(at: catalog)
+        print("CATALOG READ \(clock.now - started)")
+        let parsed = await OPMLParser.fullParse(feedsURL: feeds)
+
+        XCTAssertGreaterThan(parsed.sources.count, 70_000)
+        XCTAssertEqual(read.sources.count, parsed.sources.count)
+        XCTAssertEqual(read.fileCount, parsed.fileCount)
+        XCTAssertEqual(read.sharedCountrySourceURLs, parsed.sharedCountrySourceURLs)
+        let different = zip(read.sources, parsed.sources).filter { $0 != $1 }
+        XCTAssertEqual(different.count, 0, "\(different.prefix(3))")
+        let misnamed = read.sources.filter { $0.id != OPMLParser.normalizeURL($0.url) }
+        XCTAssertEqual(misnamed.count, 0, "\(misnamed.prefix(3).map { [$0.id, $0.url] })")
+    }
+
+    /// The same, for a catalogue compiled on the device, with a source that two countries list.
+    func testACatalogueCompiledHereIsReadAsItsFiles() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let feeds = root.appendingPathComponent("Feeds")
+        func write(_ path: String, _ outlines: String) throws {
+            let file = feeds.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "<opml version=\"2.0\"><head><language>pt</language></head><body><outline text=\"News\">\(outlines)</outline></body></opml>"
+                .write(to: file, atomically: true, encoding: .utf8)
+        }
+        let shared = "<outline title=\"Shared\" xmlUrl=\"https://shared.example/feed\"/>"
+        try write("90_countries/brazil/brazil.opml", shared
+            + "<outline title=\"Conversa\" xmlUrl=\"https://anchor.fm/s/1/rss\" feedmineMediaKind=\"text\" category=\"a, b\"/>")
+        try write("90_countries/chile/chile.opml", shared
+            + "<outline title=\"Radio\" xmlUrl=\"https://radio.example/feed\" feedmineMediaKind=\"audio\" language=\"und\""
+            + " feedmineQualityScore=\"90\" feedmineDefaultEnabled=\"false\" feedmineContactName=\"Ana\" htmlUrl=\"https://radio.example\"/>")
+        let databaseURL = root.appendingPathComponent("catalog.sqlite")
+        _ = try await SQLiteCatalogCompiler(input: .opmlRoot(feeds), databaseURL: databaseURL).compileFull()
+
+        let read = try OPMLParser.loadCatalog(at: databaseURL)
+        let parsed = await OPMLParser.fullParse(feedsURL: feeds)
+        XCTAssertEqual(read.sources, parsed.sources)
+        XCTAssertEqual(read.sources.map(\.mediaKind), [.text, .audio, .audio], "\"text\" is only what nobody classified")
+        XCTAssertEqual(read.sources.last?.contactName, "Ana")
+        XCTAssertEqual(read.sources.last?.siteURL, "https://radio.example")
+        XCTAssertEqual(read.sharedCountrySourceURLs, ["https://shared.example/feed"])
+        XCTAssertEqual(read.duplicateSourceCount, 1)
+    }
+
+    func testAnEmptyCatalogueIsRefused() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try await SQLiteCatalogCompiler(input: .occurrences([]), databaseURL: url).compileFull()
+        XCTAssertThrowsError(try OPMLParser.loadCatalog(at: url))
+    }
+
     func testCompilerDeduplicatesSourcesAndKeepsPlacements() async throws {
         let fixture = try CatalogFixture()
         defer { fixture.cleanup() }

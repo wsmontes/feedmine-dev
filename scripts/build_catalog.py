@@ -64,6 +64,10 @@ class Occurrence:
     quality_score: int | None
     default_enabled: bool
     feed_type: str | None = None
+    contact_email: str | None = None
+    contact_name: str | None = None
+    contact_source: str | None = None
+    contact_type: str | None = None
 
 
 def slug(raw: str) -> str:
@@ -89,7 +93,11 @@ def stable_uint32(raw: str, reserved_zero: bool = True) -> int:
 
 
 def canonical_url_key(raw: str) -> str:
-    return canonical_url(raw)
+    """The app's key for a source: the shared identity without a default port."""
+    scheme, separator, rest = canonical_url(raw).partition("://")
+    authority, slash, path = rest.partition("/")
+    default = ":80" if raw.strip().lower().startswith("http:") else ":443"
+    return scheme + separator + authority.removesuffix(default) + slash + path
 
 
 def display_host(raw: str) -> str | None:
@@ -209,7 +217,7 @@ def extract_language(root: ET.Element) -> str | None:
 
 
 def outline_name(element: ET.Element, fallback: str) -> str:
-    return (element.attrib.get("title") or element.attrib.get("text") or fallback).strip()
+    return (element.attrib.get("title") or element.attrib.get("text") or fallback).strip().lstrip("\ufeff")
 
 
 def iter_outline_occurrences(
@@ -275,6 +283,10 @@ def iter_outline_occurrences(
             quality_score=int(element.attrib["feedmineQualityScore"]) if element.attrib.get("feedmineQualityScore", "").isdigit() else None,
             default_enabled=element.attrib.get("feedmineDefaultEnabled", "true").lower() != "false",
             feed_type=(element.attrib.get("type") or "").strip() or None,
+            contact_email=element.attrib.get("feedmineContactEmail") or None,
+            contact_name=element.attrib.get("feedmineContactName") or None,
+            contact_source=element.attrib.get("feedmineContactSource") or None,
+            contact_type=element.attrib.get("feedmineContactType") or None,
         )
         order[0] += 1
         return
@@ -379,7 +391,11 @@ def create_schema(db: sqlite3.Connection) -> None:
         latest_item_at TEXT,
         quality_score INTEGER,
         default_enabled INTEGER NOT NULL DEFAULT 1,
-        type TEXT
+        type TEXT,
+        contact_email TEXT,
+        contact_name TEXT,
+        contact_source TEXT,
+        contact_type TEXT
     );
     CREATE INDEX idx_catalog_source_title
         ON catalog_source(title COLLATE NOCASE, id);
@@ -460,6 +476,10 @@ def compile_catalog(occurrences: list[Occurrence], output: Path, file_count: int
             "quality_score": occurrence.quality_score,
             "default_enabled": 1 if occurrence.default_enabled else 0,
             "type": occurrence.feed_type,
+            "contact_email": occurrence.contact_email,
+            "contact_name": occurrence.contact_name,
+            "contact_source": occurrence.contact_source,
+            "contact_type": occurrence.contact_type,
             "opml_file": occurrence.opml_file,
         }
 
@@ -531,9 +551,11 @@ def compile_catalog(occurrences: list[Occurrence], output: Path, file_count: int
             db.executemany("""
                 INSERT INTO catalog_source
                     (id, key, title, declared_url, request_url, display_host, media_kind, language,
-                     site_url, description, tags, nature, activity, latest_item_at, quality_score, default_enabled, type)
+                     site_url, description, tags, nature, activity, latest_item_at, quality_score, default_enabled, type,
+                     contact_email, contact_name, contact_source, contact_type)
                 VALUES (:id, :key, :title, :declared_url, :request_url, :display_host, :media_kind, :language,
-                        :site_url, :description, :tags, :nature, :activity, :latest_item_at, :quality_score, :default_enabled, :type)
+                        :site_url, :description, :tags, :nature, :activity, :latest_item_at, :quality_score, :default_enabled, :type,
+                        :contact_email, :contact_name, :contact_source, :contact_type)
             """, sorted(sources.values(), key=lambda source: int(source["id"])))
             db.executemany("""
                 INSERT INTO catalog_node

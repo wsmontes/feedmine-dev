@@ -1,195 +1,144 @@
 import Foundation
+import GRDB
 
 struct OPMLParser {
-    // MARK: - Parse cache
-
-    /// Bump when the parse LOGIC or FeedSource shape changes (region derivation,
-    /// mediaKind classification, dedup/normalize) so caches produced by the old
-    /// logic are ignored even within the same app build.
-    private static let cacheFormatVersion = 10  // + shared catalog URL identity
-
-    /// Codable envelope persisted to Caches/.
-    private struct CachedParse: Codable {
-        let fingerprint: String
-        let sources: [FeedSource]
-        let sharedCountrySourceURLs: [String]
-        let fileCount: Int
-        let failedFileCount: Int
-        let invalidSourceCount: Int
-        let duplicateSourceCount: Int
-        /// Failed-file count from the parse before the current one (0 when no
-        /// prior parse is recorded). A lower current `failedFileCount` means
-        /// the last parse made progress, which the repair gate treats as a
-        /// reason to repair again immediately.
-        let lastFailedFileCount: Int
-        /// When the last repair parse was persisted. `nil` until a partial
-        /// cache has been through its first background repair, so a cold
-        /// cache miss that found failures still gets one immediate retry.
-        let lastRepairAt: Date?
-    }
-
-    /// Cache key combining app version with the active local catalog revision.
-    /// Managed updates are activated as complete snapshots, so the manifest
-    /// revision is a constant-time and exact invalidation key.
-    private static func cacheFingerprint(feedsURL: URL?) -> String {
-        let info = Bundle.main.infoDictionary
-        let build = info?["CFBundleVersion"] as? String ?? "0"
-        let short = info?["CFBundleShortVersionString"] as? String ?? "0"
-        let revision = CatalogRuntime.activeManifest()?.revision ?? 0
-#if DEBUG
-        // Development: key the cache to the feeds directory mtime so edits to
-        // OPML files invalidate the parse cache, while ignoring the executable
-        // mtime so the cache still survives rebuilds of the same app version.
-        // Bump cacheFormatVersion when the parse LOGIC changes (mtime only
-        // catches file edits). The catalog revision still auto-invalidates on
-        // managed updates.
-        let feedsMtime = feedsURL.flatMap {
-            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        } ?? nil
-        return "\(cacheFormatVersion)-\(short)-\(build)-r\(revision)-mt\(Int64((feedsMtime?.timeIntervalSince1970 ?? 0) * 1000))-dev"
-#else
-        // Bundled resources are immutable for an installed build. The mtime
-        // catches the rare case of a delta update modifying the Feeds/ tree
-        // without changing the bundle version (shouldn't happen, but safe).
-        let executableMtime = Bundle.main.executableURL.flatMap {
-            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        } ?? nil
-        let feedsMtime = feedsURL.flatMap {
-            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        } ?? nil
-        let stamp = max(
-            executableMtime?.timeIntervalSince1970 ?? 0,
-            feedsMtime?.timeIntervalSince1970 ?? 0
-        )
-        return "\(cacheFormatVersion)-\(short)-\(build)-r\(revision)-mt\(Int64(stamp * 1000))"
-#endif
-    }
-
-    private static var cacheURL: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
-            .first?.appendingPathComponent("opml-parse-cache.plist")
-    }
-
-    private static func loadCache(fingerprint: String) -> CachedParse? {
-        guard let url = cacheURL,
-              let data = try? Data(contentsOf: url),
-              let cached = try? PropertyListDecoder().decode(CachedParse.self, from: data),
-              cached.fingerprint == fingerprint else { return nil }
-        return cached
-    }
-
-    /// Persist a parse result. `previousFailedFileCount` is the failure count
-    /// that triggered this parse (0 for a cold cache miss); it becomes the
-    /// cache's `lastFailedFileCount` so the next launch's repair gate can
-    /// detect progress. `isRepair` stamps `lastRepairAt` — nil on a cold miss
-    /// so the first partial cache still gets one immediate background repair.
-    private static func saveCache(
-        _ result: OPMLParseResult,
-        fingerprint: String,
-        previousFailedFileCount: Int = 0,
-        isRepair: Bool = false
-    ) {
-        guard let url = cacheURL else { return }
-        let payload = CachedParse(
-            fingerprint: fingerprint,
-            sources: result.sources,
-            sharedCountrySourceURLs: result.sharedCountrySourceURLs.sorted(),
-            fileCount: result.fileCount,
-            failedFileCount: result.failedFileCount,
-            invalidSourceCount: result.invalidSourceCount,
-            duplicateSourceCount: result.duplicateSourceCount,
-            lastFailedFileCount: previousFailedFileCount,
-            lastRepairAt: isRepair ? Date() : nil
-        )
-        do {
-            let encoder = PropertyListEncoder()
-            encoder.outputFormat = .binary
-            let data = try encoder.encode(payload)
-            try data.write(to: url, options: .atomic)
-        } catch {
-            // Surface a persistently failing cache write (full disk, bad
-            // permissions) instead of silently re-parsing on every launch.
-            Log.feed.error("Failed to write parse cache: \(error)")
-        }
-    }
-
-    /// Scan the active local snapshot for all .opml files. The app bundle is
-    /// the bootstrap/fallback snapshot; GitHub is never read by this parser.
+    /// The sources of the active catalogue. Its database already holds them, whether it came with the app or from a
+    /// later synchronization; the OPML files are read only when it cannot be.
     static func parseAll() async -> OPMLParseResult {
-        let feedsURL = CatalogRuntime.activeFeedsURL()
-        // Cache fast path after a constant-time bundle fingerprint.
-        let endFingerprintMetric = FeedMetrics.beginInterval("OPML.fingerprint")
-        let fingerprint = cacheFingerprint(feedsURL: feedsURL)
-        endFingerprintMetric()
+        // What earlier versions kept to avoid reading the files again: about 35 MB the reader gets back.
+        Task.detached(priority: .background) {
+            guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+            for name in ["opml-parse-cache.plist", "taxonomy_cache.json"] {
+                try? FileManager.default.removeItem(at: caches.appendingPathComponent(name))
+            }
+        }
+        if let url = CatalogRuntime.activeCatalogURL() {
+            let endMetric = FeedMetrics.beginInterval("Catalog.read")
+            defer { endMetric() }
+            do {
+                return try loadCatalog(at: url)
+            } catch {
+                Log.feed.error("Catalogue database unreadable, reading the OPML files: \(error)")
+            }
+        }
+        return await fullParse(feedsURL: CatalogRuntime.activeFeedsURL())
+    }
 
-        let endCacheReadMetric = FeedMetrics.beginInterval("OPML.cacheRead")
-        let cached = loadCache(fingerprint: fingerprint)
-        endCacheReadMetric()
-        if let cached {
-            FeedMetrics.event("OPML.cacheHit")
-            if shouldRepair(cached) {
-                // Partial cache from a previous parse with failed files.
-                // Serve it for instant first paint, then re-parse in the
-                // background so a transient failure repairs the cache. A
-                // persistent failure is backed off — repairs run only when
-                // the last parse made progress or the backoff window has
-                // elapsed — so a permanently broken file cannot trigger a
-                // full ~1900-file re-parse on every launch.
-                Task.detached(priority: .background) {
-                    let repaired = await Self.fullParse(fingerprint: fingerprint)
-                    saveCache(
-                        repaired,
-                        fingerprint: fingerprint,
-                        previousFailedFileCount: cached.failedFileCount,
-                        isRepair: true
-                    )
+    /// Reads a compiled catalogue. Sources come in the order of the files, and the first place that lists one owns it,
+    /// exactly as `fullParse` does.
+    static func loadCatalog(at url: URL) throws -> OPMLParseResult {
+        var configuration = Configuration()
+        configuration.readonly = true
+        return try DatabaseQueue(path: url.path, configuration: configuration).read { db in
+            struct Placement {
+                let region: String
+                let category: String
+                let title: String?
+                let language: String?
+                let kind: String?
+            }
+            var order: [Int64] = []
+            var owners: [Int64: Placement] = [:]
+            var countries: [Int64: Set<String>] = [:]
+            var regions: [String: String] = [:]
+            var categories: [String: String] = [:]
+            var placementCount = 0
+            let placements = try Row.fetchCursor(db, sql: """
+                SELECT source_id, opml_file, node_name, title_override, language_override, media_kind_override
+                FROM catalog_placement ORDER BY id
+                """)
+            while let row = try placements.next() {
+                placementCount += 1
+                let id: Int64 = row[0]
+                let file: String = row[1]
+                let region: String
+                if let known = regions[file] {
+                    region = known
+                } else {
+                    let fileURL = URL(fileURLWithPath: "/Feeds/" + file)
+                    region = Self.region(for: fileURL, fileName: fileURL.deletingPathExtension().lastPathComponent)
+                    regions[file] = region
                 }
+                if let owner = owners[id] {
+                    for place in [owner.region, region] where place.hasPrefix("countries/") {
+                        countries[id, default: []].insert(place.split(separator: "/").prefix(2).joined(separator: "/"))
+                    }
+                    continue
+                }
+                let name: String = row[2]
+                let category = categories[name] ?? name
+                categories[name] = category
+                owners[id] = Placement(region: region, category: category, title: row[3], language: row[4], kind: row[5])
+                order.append(id)
+            }
+
+            var sources: [Int64: FeedSource] = [:]
+            sources.reserveCapacity(order.count)
+            var shared: Set<String> = []
+            // The contact columns are newer than the first catalogues.
+            let columns = Set(try db.columns(in: "catalog_source").map(\.name))
+            let contacts = ["contact_email", "contact_name", "contact_source", "contact_type"]
+                .map { columns.contains($0) ? $0 : "NULL" }.joined(separator: ", ")
+            let rows = try Row.fetchCursor(db, sql: """
+                SELECT id, key, title, declared_url, media_kind, language, description, tags, nature, activity,
+                       quality_score, default_enabled, \(contacts), site_url
+                FROM catalog_source
+                """)
+            while let row = try rows.next() {
+                let id: Int64 = row[0]
+                guard let place = owners[id] else { continue }
+                let key: String = row[1]
+                let language: String? = place.language ?? row[5]
+                let tags: String? = row[7]
+                let source = FeedSource(
+                    title: (place.title ?? row[2]).trimmingPrefix("\u{FEFF}").description,
+                    url: row[3],
+                    category: place.category,
+                    region: place.region,
+                    mediaKind: MediaKind(rawValue: place.kind ?? row[4]) ?? .text,
+                    language: language == "und" ? nil : language,
+                    sourceDescription: row[6],
+                    tags: tags.map(Self.tags) ?? [],
+                    nature: row[8],
+                    activity: row[9],
+                    qualityScore: row[10],
+                    defaultEnabled: row[11],
+                    contactEmail: row[12],
+                    contactName: row[13],
+                    contactSource: row[14],
+                    contactType: row[15],
+                    siteURL: row[16],
+                    // Catalogues built before the port rule was the same on both sides kept the default port here.
+                    id: key.contains(":443") || key.contains(":80") ? nil : key
+                )
+                sources[id] = source
+                if let listed = countries[id], listed.count > 1 { shared.insert(source.id) }
+            }
+            guard !sources.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            func counted(_ key: String) throws -> Int? {
+                try String.fetchOne(db, sql: "SELECT value FROM catalog_metadata WHERE key = ?", arguments: [key]).flatMap { Int($0) }
             }
             return OPMLParseResult(
-                sources: cached.sources,
-                sharedCountrySourceURLs: Set(cached.sharedCountrySourceURLs),
-                fileCount: cached.fileCount,
-                failedFileCount: cached.failedFileCount,
-                invalidSourceCount: cached.invalidSourceCount,
-                duplicateSourceCount: cached.duplicateSourceCount
+                sources: order.compactMap { sources[$0] },
+                sharedCountrySourceURLs: shared,
+                fileCount: try counted("file_count") ?? regions.count,
+                failedFileCount: try counted("failed_file_count") ?? 0,
+                invalidSourceCount: try counted("invalid_source_count") ?? 0,
+                duplicateSourceCount: placementCount - sources.count
             )
         }
-        FeedMetrics.event("OPML.cacheMiss")
-        return await fullParse(fingerprint: fingerprint)
     }
 
-    /// Minimum interval between background repair parses for a persistent
-    /// failure. A transient failure is repaired on the first retry; anything
-    /// that survives is retried at most once per window.
-    private static let repairBackoffInterval: TimeInterval = 6 * 60 * 60
-
-    /// Whether a partial cache warrants a background repair parse. Repairs
-    /// when the failure count improved since the last full parse (progress —
-    /// a fix is taking effect, so retrying is worthwhile) or when the backoff
-    /// window has elapsed since the last attempt. Otherwise a permanently
-    /// broken file stays in the partial cache instead of re-parsing ~1900
-    /// files on every launch.
-    private static func shouldRepair(_ cached: CachedParse) -> Bool {
-        guard cached.failedFileCount > 0 else { return false }
-        if cached.failedFileCount < cached.lastFailedFileCount { return true }
-        guard let lastRepairAt = cached.lastRepairAt else {
-            // First partial cache (no repair recorded yet) — retry once
-            // immediately so a transient failure is repaired next launch.
-            return true
-        }
-        return Date().timeIntervalSince(lastRepairAt) >= repairBackoffInterval
+    /// The tags of an outline, written as one comma-separated text.
+    static func tags(_ raw: String) -> [String] {
+        raw.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
     }
 
-    /// Enumerate and parse every bundled OPML file (cache miss path).
-    /// Always saves the result — even partial results with failed files,
-    /// so one transient failure doesn't disable the cache and force a full
-    /// 1900-file re-parse on every later launch. A partial cache is marked
-    /// by its `failedFileCount` and triggers a background repair on the
-    /// next launch (see ``parseAll()``).
-    private static func fullParse(fingerprint: String) async -> OPMLParseResult {
-        let feedsURL = CatalogRuntime.activeFeedsURL()
-        // Cache miss: enumerate all bundled OPML files. Bundle.urls(...) does not
-        // recurse, so we walk Feeds/ manually to reach Feeds/countries/{c}/… feeds.
+    /// Reads every OPML file under a folder.
+    static func fullParse(feedsURL: URL?) async -> OPMLParseResult {
+        // Bundle.urls(...) does not recurse, so we walk Feeds/ manually to reach Feeds/countries/{c}/… feeds.
         let endFullParseMetric = FeedMetrics.beginInterval("OPML.fullParse")
         defer { endFullParseMetric() }
         var opmlFiles: [URL] = []
@@ -227,12 +176,11 @@ struct OPMLParser {
         // `maxConcurrency` tasks live while still collating results by original
         // index, so dedup ownership stays byte-identical to a serial parse.
         // Honors cancellation: if the parent task is cancelled mid-parse we stop
-        // adding work and do NOT cache the partial result.
+        // adding work.
         var perFile = [(sources: [FeedSource], invalids: Int, failed: Bool)?](
             repeating: nil, count: opmlFiles.count
         )
         let maxConcurrency = max(2, ProcessInfo.processInfo.activeProcessorCount)
-        var wasCancelled = false
         await withTaskGroup(of: (index: Int, sources: [FeedSource], invalids: Int, failed: Bool).self) { group in
             var submitted = 0
             let seed = min(maxConcurrency, opmlFiles.count)
@@ -244,7 +192,6 @@ struct OPMLParser {
             while let result = await group.next() {
                 perFile[result.index] = (result.sources, result.invalids, result.failed)
                 if Task.isCancelled {
-                    wasCancelled = true
                     group.cancelAll()
                     break
                 }
@@ -283,14 +230,6 @@ struct OPMLParser {
             "OPML.parseCounts",
             "files=\(opmlFiles.count) sources=\(deduped.count) duplicates=\(duplicateSourceCount) invalid=\(invalidSourceCount)"
         )
-        // Cache even partial results: a transient file failure must not
-        // disable the cache and force a full 1900-file re-parse on every
-        // launch. Partial caches are served immediately on the next launch
-        // while a background repair re-validates them (parseAll). Only a
-        // cancelled parse is never persisted.
-        if !wasCancelled {
-            saveCache(result, fingerprint: fingerprint)
-        }
         return result
     }
 
@@ -398,7 +337,7 @@ struct OPMLParser {
         var result: [FeedSource] = []
 
         for source in sources {
-            let key = normalizeURL(source.url)
+            let key = source.id
             guard !seen.contains(key) else { continue }
             seen.insert(key)
             result.append(source)
@@ -413,7 +352,7 @@ struct OPMLParser {
         let countriesByURL = sources.reduce(into: [String: Set<String>]()) { result, source in
             let parts = source.region.split(separator: "/", omittingEmptySubsequences: true)
             guard parts.count >= 2, parts[0] == "countries" else { return }
-            result[normalizeURL(source.url), default: []].insert("\(parts[0])/\(parts[1])")
+            result[source.id, default: []].insert("\(parts[0])/\(parts[1])")
         }
         return Set(countriesByURL.compactMap { url, countries in
             countries.count > 1 ? url : nil
@@ -428,6 +367,18 @@ struct OPMLParser {
         if lower.contains("youtube") { return .video }
         if lower.contains("reddit") || lower.contains("forum") { return .forum }
         return .text
+    }
+
+    /// The kind of one source, by the rule of scripts/build_catalog.py: a declared audio, video or forum is a decision;
+    /// "text" is only what nobody classified, so the address and then the file still tell.
+    static func mediaKind(declared: String?, url: String, file: MediaKind) -> MediaKind {
+        let declared = declared.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        if let kind = declared.flatMap(MediaKind.init(rawValue:)), kind != .text { return kind }
+        let url = url.lowercased()
+        if url.contains("youtube.com/feeds") { return .video }
+        if url.contains("anchor.fm") || url.contains("spreaker.com") || url.contains("podcast") { return .audio }
+        if url.contains("reddit.com/r/") { return .forum }
+        return file
     }
 
     /// Escape text for safe inclusion in an XML attribute value. `&` must be
@@ -770,24 +721,11 @@ private final class OPMLDelegate: NSObject, XMLParserDelegate {
         }
 
         let category = categoryStack.last ?? fallbackCategory
-        // Per-source mediaKind override: file-level mediaKind is a hint,
-        // but the URL is authoritative. YouTube feeds inside country OPMLs
-        // were getting mediaKind=.text and losing their video boost.
-        let resolvedKind: MediaKind = {
-            if xmlUrl.contains("youtube.com/feeds") { return .video }
-            if xmlUrl.contains("anchor.fm") || xmlUrl.contains("spreaker.com") || xmlUrl.contains("podcast") { return .audio }
-            if xmlUrl.contains("reddit.com/r/") { return .forum }
-            return mediaKind
-        }()
         let rawLanguage = language ?? languageStack.last ?? fileLanguage
         let resolvedLanguage = rawLanguage == "und" ? nil : rawLanguage
-        let tags = (attributeDict["category"] ?? "")
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        let tags = OPMLParser.tags(attributeDict["category"] ?? "")
         let defaultEnabled = attributeDict["feedmineDefaultEnabled"]?.lowercased() != "false"
         let qualityScore = attributeDict["feedmineQualityScore"].flatMap(Int.init)
-        let explicitMediaKind = attributeDict["feedmineMediaKind"].flatMap(MediaKind.init(rawValue:))
 
         sources.append(
             FeedSource(
@@ -795,7 +733,9 @@ private final class OPMLDelegate: NSObject, XMLParserDelegate {
                 url: xmlUrl,
                 category: category,
                 region: region,
-                mediaKind: explicitMediaKind ?? resolvedKind,
+                mediaKind: OPMLParser.mediaKind(
+                    declared: attributeDict["feedmineMediaKind"], url: xmlUrl, file: mediaKind
+                ),
                 language: resolvedLanguage,
                 sourceDescription: attributeDict["description"],
                 tags: tags,
@@ -806,7 +746,8 @@ private final class OPMLDelegate: NSObject, XMLParserDelegate {
                 contactEmail: attributeDict["feedmineContactEmail"],
                 contactName: attributeDict["feedmineContactName"],
                 contactSource: attributeDict["feedmineContactSource"],
-                contactType: attributeDict["feedmineContactType"]
+                contactType: attributeDict["feedmineContactType"],
+                siteURL: attributeDict["htmlUrl"].flatMap { $0.isEmpty ? nil : $0 }
             )
         )
     }

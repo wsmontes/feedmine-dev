@@ -94,7 +94,7 @@ final class FeedLoader {
     var activeSources: [FeedSource] {
         if let filter = store.presetSourceFilter {
             return store.registry.sources.filter {
-                filter.contains(OPMLParser.normalizeURL($0.url))
+                filter.contains($0.id)
             }
         }
         let base = store.registry.enabledSources
@@ -124,7 +124,7 @@ final class FeedLoader {
             }
             if hasTaxonomy {
                 let urls = store.cachedTaxonomyFeedURLs
-                guard urls.contains(OPMLParser.normalizeURL(source.url)) else { return false }
+                guard urls.contains(source.id) else { return false }
             }
             return true
         }
@@ -1394,6 +1394,11 @@ final class FeedLoader {
     // MARK: - Source helpers
 
     func source(forURL url: String) -> FeedSource? { store.registry.source(forURL: url) }
+
+    /// Where the reader can read about this item, or nil when neither it nor its source has a page.
+    func page(for item: FeedItem) -> FeedItem.Page? {
+        item.page(sourceSite: store.registry.source(forURL: item.sourceURL)?.siteURL)
+    }
 
     func sourceReference(for item: FeedItem) -> SourceReference {
         store.sourceReference(for: item)

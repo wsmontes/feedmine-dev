@@ -202,6 +202,27 @@ struct FeedItem: Identifiable, Sendable, Codable, Equatable {
         return audioExts.contains((lower as NSString).pathExtension)
     }
 
+    /// A page to read about an episode.
+    struct Page: Equatable, Sendable {
+        let url: URL
+        /// The podcast's own site, for an episode published with no page of its own.
+        let isOfPodcast: Bool
+    }
+
+    /// An episode with no page is stored with the address of its sound, which is nothing to read.
+    func page(sourceSite: String?) -> Page? {
+        func web(_ raw: String?) -> URL? {
+            guard let url = raw.flatMap({ URL(string: $0) }), ["http", "https"].contains(url.scheme?.lowercased()),
+                  url.host() != nil else { return nil }
+            return url
+        }
+        if !isDirectAudioLink, url != audioURL, let own = web(url), own != audioPlaybackURL {
+            return Page(url: own, isOfPodcast: false)
+        }
+        guard isPodcast, sourceSite != sourceURL, let site = web(sourceSite) else { return nil }
+        return Page(url: site, isOfPodcast: true)
+    }
+
     /// URL that can be handed to AVFoundation. Podcast feeds occasionally
     /// publish protocol-relative or feed-relative enclosure URLs.
     var audioPlaybackURL: URL? {

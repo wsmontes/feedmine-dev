@@ -1841,7 +1841,7 @@ final class FeedStore {
             let grant = claimSourceDemand(chunk.map(\.url), purpose: .bootstrap)
             let grantedURLs = Set(grant.led)
             let grantedChunk = chunk.filter {
-                grantedURLs.contains(OPMLParser.normalizeURL($0.url))
+                grantedURLs.contains($0.id)
             }
             guard !grantedChunk.isEmpty else { break }
             let result = await fetcher.fetchStarter(
@@ -2271,24 +2271,12 @@ final class FeedStore {
         FeedMetrics.memory("afterOPML")
         reservoir.sourceRegionMap = registry.regionMap
 
-        // Build taxonomy tree from loaded sources — try cache first, build if needed
-        let endTaxonomyMetric = FeedMetrics.beginInterval("Taxonomy.loadOrBuild")
-        let taxonomyCacheHit = await TaxonomyStore.shared.loadFromCache(
-            sources: registry.sources,
+        let endTaxonomyMetric = FeedMetrics.beginInterval("Taxonomy.build")
+        await TaxonomyStore.shared.build(
+            from: registry.sources,
             sharedCountrySourceURLs: registry.sharedCountrySourceURLs
         )
-        if !taxonomyCacheHit {
-            await TaxonomyStore.shared.build(
-                from: registry.sources,
-                sharedCountrySourceURLs: registry.sharedCountrySourceURLs
-            )
-        }
         endTaxonomyMetric()
-        if taxonomyCacheHit {
-            FeedMetrics.event("Taxonomy.cacheHit")
-        } else {
-            FeedMetrics.event("Taxonomy.cacheMiss")
-        }
         FeedMetrics.event(
             "Taxonomy.objectCounts",
             "nodes=\(TaxonomyStore.shared.flatIndex.count) sources=\(self.registry.sources.count)"
@@ -2682,10 +2670,7 @@ final class FeedStore {
         let importedSources = registry.sources.filter { $0.region == "imported" }
         await registry.loadFromOPML()
         if !importedSources.isEmpty {
-            registry.sources = OPMLParser.deduplicateSources(
-                registry.sources + importedSources
-            )
-            registry.prepareFilterCaches()
+            registry.append(importedSources)
         }
 
         reservoir.sourceRegionMap = registry.regionMap
@@ -4524,7 +4509,7 @@ final class FeedStore {
 
         var seenURLs = Set<String>()
         return sourcePool.filter { source in
-            let normalizedURL = OPMLParser.normalizeURL(source.url)
+            let normalizedURL = source.id
             guard seenURLs.insert(normalizedURL).inserted else { return false }
             if activePreset.isLastClicked,
                !clickedSourceURLs.contains(normalizedURL) {
@@ -5156,8 +5141,8 @@ final class FeedStore {
             // (applyFilters, source pool, coverage) normalize at lookup time.
             let normalizedMembers = Set(members.map { OPMLParser.normalizeURL($0.sourceURL) })
             let registryMatches = registry.enabledSources
-                .filter { normalizedMembers.contains(OPMLParser.normalizeURL($0.url)) }
-                .map { OPMLParser.normalizeURL($0.url) }
+                .filter { normalizedMembers.contains($0.id) }
+                .map { $0.id }
             presetSourceFilter = normalizedMembers.union(registryMatches)
             activeCollectionMemberURLs = []  // unused for collections; kept for compatibility
             // Collections use exclusive filtering, not scoring — no multipliers needed
@@ -5562,7 +5547,7 @@ final class FeedStore {
         }
         // Collection presets: exclusive allowlist — only fetch member sources
         if let filter = presetSourceFilter {
-            sourcePool = sourcePool.filter { filter.contains(OPMLParser.normalizeURL($0.url)) }
+            sourcePool = sourcePool.filter { filter.contains($0.id) }
         }
         let sourcesByRegion = await Task.detached(priority: .userInitiated) {
             Dictionary(grouping: sourcePool, by: \.region)
@@ -5807,12 +5792,12 @@ final class FeedStore {
         }.value
         let individuallyDisabled = await Task.detached(priority: .utility) {
             allMatching.filter {
-                lookup.explicitlyDisabledURLs.contains(OPMLParser.normalizeURL($0.url))
+                lookup.explicitlyDisabledURLs.contains($0.id)
             }
         }.value
         let eligible = await Task.detached(priority: .userInitiated) {
             allMatching.filter { source in
-                let normalizedURL = OPMLParser.normalizeURL(source.url)
+                let normalizedURL = source.id
                 return !lookup.explicitlyDisabledURLs.contains(normalizedURL)
                     && Self.coverageSourceMatches(
                         source,
@@ -5824,9 +5809,9 @@ final class FeedStore {
         }.value
         let enabledSnapshot = registry.enabledSources
         let normallyEnabledCount = await Task.detached(priority: .utility) {
-            let enabledURLs = Set(enabledSnapshot.map { OPMLParser.normalizeURL($0.url) })
+            let enabledURLs = Set(enabledSnapshot.map { $0.id })
             return eligible.reduce(into: 0) { count, source in
-                if enabledURLs.contains(OPMLParser.normalizeURL(source.url)) { count += 1 }
+                if enabledURLs.contains(source.id) { count += 1 }
             }
         }.value
 
@@ -6016,7 +6001,7 @@ final class FeedStore {
         }.value
         // Collection presets: exclusive allowlist — only mine member sources
         if let filter = presetSourceFilter {
-            return matches.filter { filter.contains(OPMLParser.normalizeURL($0.url)) }
+            return matches.filter { filter.contains($0.id) }
         }
         return matches
     }
@@ -6138,7 +6123,7 @@ final class FeedStore {
         var uniqueSources: [String: FeedSource] = [:]
         uniqueSources.reserveCapacity(sources.count)
         for source in sources {
-            let key = OPMLParser.normalizeURL(source.url)
+            let key = source.id
             if uniqueSources[key] == nil { uniqueSources[key] = source }
         }
         let target = min(sourceCoverageTarget, uniqueSources.count)
@@ -6232,7 +6217,7 @@ final class FeedStore {
             let grant = claimSourceDemand(chunk.map(\.url), purpose: .progressiveFetch)
             let grantedURLs = Set(grant.led)
             let grantedChunk = chunk.filter {
-                grantedURLs.contains(OPMLParser.normalizeURL($0.url))
+                grantedURLs.contains($0.id)
             }
             guard !grantedChunk.isEmpty else { continue }
             // Admission precedes the fresh mark (#FS-06): `finish` records these endpoints as refilled, and a
@@ -6305,7 +6290,7 @@ final class FeedStore {
         }
         // Collection presets: exclusive allowlist
         if let filter = sourceFilter {
-            candidates = candidates.filter { filter.contains(OPMLParser.normalizeURL($0.url)) }
+            candidates = candidates.filter { filter.contains($0.id) }
         }
         let budget = min(candidates.count, 200)  // per-session cap
         // Sort by historical speed: fast sources first so content appears sooner.
@@ -6446,11 +6431,7 @@ final class FeedStore {
             await registry.loadFromOPML()
             reservoir.sourceRegionMap = registry.regionMap
         }
-        let taxonomyReady = await TaxonomyStore.shared.loadFromCache(
-            sources: registry.sources,
-            sharedCountrySourceURLs: registry.sharedCountrySourceURLs
-        )
-        if !taxonomyReady, TaxonomyStore.shared.flatIndex.isEmpty {
+        if TaxonomyStore.shared.flatIndex.isEmpty {
             await TaxonomyStore.shared.build(
                 from: registry.sources,
                 sharedCountrySourceURLs: registry.sharedCountrySourceURLs
@@ -6531,7 +6512,7 @@ final class FeedStore {
         guard !grant.led.isEmpty else { return }
 
         let grantedURLs = Set(grant.led)
-        let granted = candidates.filter { grantedURLs.contains(OPMLParser.normalizeURL($0.url)) }
+        let granted = candidates.filter { grantedURLs.contains($0.id) }
         var outcomes: [String: FeedFetchOutcome] = [:]
         defer {
             // Always: an endpoint whose outcome is a failure is not recorded as fresh, so the next
@@ -7393,21 +7374,21 @@ final class FeedStore {
                 limit: 32
             )
             let existingCount = showcase.reduce(into: 0) { count, source in
-                if represented.contains(OPMLParser.normalizeURL(source.url)) {
+                if represented.contains(source.id) {
                     count += 1
                 }
             }
             guard existingCount < min(12, showcase.count) else { continue }
             curatedOnboardingLastFetchAt[language] = .now
             showcaseToFetch.append(contentsOf: showcase.filter {
-                !represented.contains(OPMLParser.normalizeURL($0.url))
+                !represented.contains($0.id)
             }.prefix(24))
         }
 
         if !showcaseToFetch.isEmpty {
             var seenSourceURLs = Set<String>()
             let uniqueSources = showcaseToFetch.filter {
-                seenSourceURLs.insert(OPMLParser.normalizeURL($0.url)).inserted
+                seenSourceURLs.insert($0.id).inserted
             }
             let balancedSources = CuratedPreferenceEngine.showcaseSources(
                 from: uniqueSources,
@@ -7964,7 +7945,7 @@ final class FeedStore {
                 sourcePool = registry.enabledSources
             }
             var candidates = sourcePool.filter { source in
-                let normalizedURL = OPMLParser.normalizeURL(source.url)
+                let normalizedURL = source.id
                 if let allowedURLs, !allowedURLs.contains(normalizedURL) { return false }
                 if let region = definition.region,
                    source.region != region,
@@ -8012,13 +7993,13 @@ final class FeedStore {
                 }
             )
             let learned = candidates
-                .filter { affinityRank[OPMLParser.normalizeURL($0.url)] != nil }
+                .filter { affinityRank[$0.id] != nil }
                 .sorted {
-                    affinityRank[OPMLParser.normalizeURL($0.url), default: .max]
-                        < affinityRank[OPMLParser.normalizeURL($1.url), default: .max]
+                    affinityRank[$0.id, default: .max]
+                        < affinityRank[$1.id, default: .max]
                 }
             let unexplored = candidates
-                .filter { affinityRank[OPMLParser.normalizeURL($0.url)] == nil }
+                .filter { affinityRank[$0.id] == nil }
                 .sorted {
                     (scheduler.lastFetchedAt[$0.url] ?? .distantPast)
                         < (scheduler.lastFetchedAt[$1.url] ?? .distantPast)

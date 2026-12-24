@@ -234,13 +234,10 @@ private final class CatalogOPMLDelegate: NSObject, XMLParserDelegate {
             ? [CatalogInputNode(name: fallbackCategory, kind: .topic)]
             : folderNodes + categoryNodes
         let title = name.isEmpty ? (outlineStack.last?.name ?? fallbackCategory) : name
-        let mediaKind = attributeDict["feedmineMediaKind"]
-            .flatMap(MediaKind.init(rawValue:))
-            ?? Self.mediaKind(xmlURL: xmlURL, defaultMediaKind: defaultMediaKind)
-        let tags = (attributeDict["category"] ?? "")
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        let mediaKind = OPMLParser.mediaKind(
+            declared: attributeDict["feedmineMediaKind"], url: xmlURL, file: defaultMediaKind
+        )
+        let tags = OPMLParser.tags(attributeDict["category"] ?? "")
 
         occurrences.append(CatalogSourceOccurrence(
             title: title,
@@ -260,7 +257,11 @@ private final class CatalogOPMLDelegate: NSObject, XMLParserDelegate {
             activity: attributeDict["feedmineActivity"],
             latestItemAt: attributeDict["feedmineLatestItemAt"],
             qualityScore: attributeDict["feedmineQualityScore"].flatMap(Int.init),
-            defaultEnabled: attributeDict["feedmineDefaultEnabled"]?.lowercased() != "false"
+            defaultEnabled: attributeDict["feedmineDefaultEnabled"]?.lowercased() != "false",
+            contactEmail: attributeDict["feedmineContactEmail"],
+            contactName: attributeDict["feedmineContactName"],
+            contactSource: attributeDict["feedmineContactSource"],
+            contactType: attributeDict["feedmineContactType"]
         ))
         order += 1
     }
@@ -271,12 +272,5 @@ private final class CatalogOPMLDelegate: NSObject, XMLParserDelegate {
         if didPush, !outlineStack.isEmpty {
             outlineStack.removeLast()
         }
-    }
-
-    private static func mediaKind(xmlURL: String, defaultMediaKind: MediaKind) -> MediaKind {
-        if xmlURL.contains("youtube.com/feeds") { return .video }
-        if xmlURL.contains("anchor.fm") || xmlURL.contains("spreaker.com") || xmlURL.contains("podcast") { return .audio }
-        if xmlURL.contains("reddit.com/r/") { return .forum }
-        return defaultMediaKind
     }
 }

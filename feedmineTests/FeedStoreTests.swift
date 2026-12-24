@@ -4249,6 +4249,32 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(countries.filter { CountryStore.code(ofRegion: $0) == nil }.sorted(), [])
     }
 
+    /// An episode plays on a tap; its page, or else its podcast's, must still be there to open.
+    func testAnEpisodeLeadsToItsPageOrToItsPodcasts() {
+        func episode(_ url: String, audio: String? = "https://cdn.example/1.mp3?t=2") -> FeedItem {
+            FeedItem(id: "e", sourceTitle: "s", sourceURL: "https://s.example/feed", category: "", title: "t", excerpt: "",
+                     url: url, imageURL: nil, publishedAt: Date(), audioURL: audio, region: "global", language: nil)
+        }
+        let site = "https://s.example/"
+        XCTAssertEqual(episode("https://s.example/1").page(sourceSite: site)?.url.absoluteString, "https://s.example/1")
+        XCTAssertEqual(episode("https://s.example/1").page(sourceSite: nil)?.isOfPodcast, false)
+        for soundOnly in ["https://cdn.example/1.mp3?t=2", "https://cdn.example/other.m4a", "", "tag:1"] {
+            XCTAssertEqual(episode(soundOnly).page(sourceSite: site), .init(url: URL(string: site)!, isOfPodcast: true), soundOnly)
+            XCTAssertNil(episode(soundOnly).page(sourceSite: nil), soundOnly)
+        }
+        XCTAssertNil(episode("").page(sourceSite: "javascript:alert(1)"))
+        XCTAssertNil(episode("", audio: nil).page(sourceSite: site), "an article without an address is not an episode")
+    }
+
+    /// The source page opened from a card kept no address of the publisher's site.
+    func testASourceOpenedFromACardKeepsItsSite() throws {
+        let store = try FeedStore(inMemory: true)
+        defer { store.cancelAllWork() }
+        store.registry.sources = [FeedSource(title: "S", url: "https://s.example/feed", category: "News", siteURL: "https://s.example/")]
+        let item = contentFilterItem(id: "x", title: "t", sourceURL: "https://s.example/feed")
+        XCTAssertEqual(store.sourceReference(for: item).siteURL, "https://s.example/")
+    }
+
     /// A feed that dates its posts with nothing, or with zero, must not put "1969" on a card.
     func testAPostWithoutADateStatesNone() {
         func item(_ date: Date) -> FeedItem {

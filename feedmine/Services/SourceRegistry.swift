@@ -50,9 +50,7 @@ final class SourceRegistry {
             }
             // Source replacements must not leave stale exclusions for URLs
             // that no longer exist in the current catalog.
-            sharedCountrySourceURLs.formIntersection(Set(sources.map {
-                OPMLParser.normalizeURL($0.url)
-            }))
+            sharedCountrySourceURLs.formIntersection(Set(sources.map(\.id)))
             // Skip rebuild when sources haven't changed — prevents redundant
             // 7,500-entry dictionary allocation during startup when
             // loadFromOPML then restoreImportedSources both assign.
@@ -178,8 +176,11 @@ final class SourceRegistry {
         /// catalogue (regex work) can look them up here instead.
         var normalizedURLs: [String] = []
         var sharedCountrySourceURLs: Set<String> = []
+        /// Language codes already worked out, by the way the catalogue writes them.
+        fileprivate var codes: [String: String?] = [:]
 
-        mutating func add(_ source: FeedSource, normalizedURL: String) {
+        mutating func add(_ source: FeedSource) {
+            let normalizedURL = source.id
             normalizedURLs.append(normalizedURL)
             if sourceByURL[normalizedURL] == nil { sourceByURL[normalizedURL] = source }
             let sourceKey = "url:" + normalizedURL
@@ -189,9 +190,10 @@ final class SourceRegistry {
                 topicSourceKeys.insert(sourceKey)
                 topicRegions.insert(source.region)
             }
-            if let language = FeedStore.normalizedLanguageCode(source.language) {
-                languageCounts[language, default: 0] += 1
-            }
+            guard let raw = source.language else { return }
+            let code = codes[raw] ?? FeedStore.normalizedLanguageCode(raw)
+            codes[raw] = .some(code)
+            if let code { languageCounts[code, default: 0] += 1 }
         }
     }
 
@@ -206,7 +208,7 @@ final class SourceRegistry {
         var derived = DerivedCaches()
         derived.sourceByURL.reserveCapacity(sources.count)
         derived.normalizedURLs.reserveCapacity(sources.count)
-        for source in sources { derived.add(source, normalizedURL: OPMLParser.normalizeURL(source.url)) }
+        for source in sources { derived.add(source) }
         // Source replacements must not leave stale exclusions for URLs that no longer exist in the catalogue.
         derived.sharedCountrySourceURLs = sharedCountrySourceURLs.intersection(derived.sourceByURL.keys)
         return derived
@@ -226,9 +228,8 @@ final class SourceRegistry {
         )
         var new: [FeedSource] = []
         for source in added {
-            let url = OPMLParser.normalizeURL(source.url)
-            guard derived.sourceByURL[url] == nil else { continue }
-            derived.add(source, normalizedURL: url)
+            guard derived.sourceByURL[source.id] == nil else { continue }
+            derived.add(source)
             new.append(source)
         }
         guard !new.isEmpty else { return }
@@ -426,7 +427,7 @@ final class SourceRegistry {
         for (index, source) in sources.enumerated() {
             let url = index < normalizedURLs.count
                 ? normalizedURLs[index]
-                : OPMLParser.normalizeURL(source.url)
+                : source.id
             if !Self.isEnabled(
                 source: source,
                 ownKey: prefix + url,
