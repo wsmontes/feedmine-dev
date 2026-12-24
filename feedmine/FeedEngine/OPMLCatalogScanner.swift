@@ -3,30 +3,32 @@ import Foundation
 struct OPMLCatalogScanner: Sendable {
     let rootURL: URL
 
-    func scan() throws -> [CatalogSourceOccurrence] {
-        let files = try opmlFiles()
-        return try files.enumerated().flatMap { fileIndex, fileURL in
-            let relativePath = Self.relativePath(for: fileURL, rootURL: rootURL)
-            let fileData = try Data(contentsOf: fileURL)
-            let fileLanguage = Self.extractLanguage(from: fileData)
-            let folderNodes = Self.folderNodes(for: relativePath, fileName: fileURL.deletingPathExtension().lastPathComponent)
-            let mediaKind = OPMLParser.mediaKind(for: fileURL.deletingPathExtension().lastPathComponent)
-            let parser = XMLParser(data: fileData)
-            let delegate = CatalogOPMLDelegate(
-                folderNodes: folderNodes,
-                fallbackCategory: fileURL.deletingPathExtension().lastPathComponent.capitalized,
-                opmlFile: relativePath,
-                fileIndex: fileIndex,
-                fileLanguage: fileLanguage,
-                defaultMediaKind: mediaKind
-            )
-            parser.delegate = delegate
-            parser.parse()
-            if let error = parser.parserError {
-                throw error
-            }
-            return delegate.occurrences
+    /// Hands over the sources one file at a time, so that reading the whole tree holds one file in memory, not all.
+    func forEachFile(_ body: ([CatalogSourceOccurrence]) throws -> Void) throws {
+        for (fileIndex, fileURL) in try opmlFiles().enumerated() {
+            try autoreleasepool { try body(occurrences(in: fileURL, at: fileIndex)) }
         }
+    }
+
+    private func occurrences(in fileURL: URL, at fileIndex: Int) throws -> [CatalogSourceOccurrence] {
+        let relativePath = Self.relativePath(for: fileURL, rootURL: rootURL)
+        let fileName = fileURL.deletingPathExtension().lastPathComponent
+        let fileData = try Data(contentsOf: fileURL)
+        let parser = XMLParser(data: fileData)
+        let delegate = CatalogOPMLDelegate(
+            folderNodes: Self.folderNodes(for: relativePath, fileName: fileName),
+            fallbackCategory: fileName.capitalized,
+            opmlFile: relativePath,
+            fileIndex: fileIndex,
+            fileLanguage: Self.extractLanguage(from: fileData),
+            defaultMediaKind: OPMLParser.mediaKind(for: fileName)
+        )
+        parser.delegate = delegate
+        parser.parse()
+        if let error = parser.parserError {
+            throw error
+        }
+        return delegate.occurrences
     }
 
     private func opmlFiles() throws -> [URL] {

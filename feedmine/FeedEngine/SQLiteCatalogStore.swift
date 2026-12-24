@@ -7,16 +7,16 @@ enum CatalogCompilationInput: Sendable {
     case opmlRoot(URL)
     case legacySources([FeedSource])
 
-    func loadOccurrences() throws -> [CatalogSourceOccurrence] {
+    func forEachBatch(_ body: ([CatalogSourceOccurrence]) throws -> Void) throws {
         switch self {
         case .occurrences(let occurrences):
-            return occurrences
+            try body(occurrences)
         case .opmlRoot(let rootURL):
-            return try OPMLCatalogScanner(rootURL: rootURL).scan()
+            try OPMLCatalogScanner(rootURL: rootURL).forEachFile(body)
         case .legacySources(let sources):
-            return sources.enumerated().map { index, source in
+            try body(sources.enumerated().map { index, source in
                 CatalogSourceOccurrence.legacySource(source, sortOrder: index)
-            }
+            })
         }
     }
 }
@@ -51,7 +51,6 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
         deletedFileCount: Int
     ) async throws -> CatalogCompileReport {
         let started = Date()
-        let occurrences = try input.loadOccurrences()
         let tmpURL = databaseURL
             .deletingLastPathComponent()
             .appendingPathComponent(".\(databaseURL.lastPathComponent).tmp")
@@ -63,9 +62,9 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
         try? FileManager.default.removeItem(at: tmpURL)
 
         let dbQueue = try DatabaseQueue(path: tmpURL.path)
-        try await dbQueue.write { db in
+        try await dbQueue.write { [input] db in
             try SQLiteCatalogSchema.create(in: db)
-            try Self.writeCatalog(occurrences: occurrences, db: db)
+            try Self.writeCatalog(input, db: db)
         }
         try dbQueue.close()
 
@@ -84,128 +83,64 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
         return report
     }
 
-    private static func writeCatalog(occurrences: [CatalogSourceOccurrence], db: Database) throws {
+    /// Rows go to the database as they are read. What stays in memory is what the counts and the collision check
+    /// need: the identities, not the sources.
+    private static func writeCatalog(_ input: CatalogCompilationInput, db: Database) throws {
+        let root = CompiledNode(id: .root, key: NodeKey("root"), parentID: nil, name: "Root", kind: .topic, language: nil)
         var sourceKeyByID: [SourceID: SourceKey] = [:]
-        var nodeKeyByID: [CatalogNodeID: NodeKey] = [.root: NodeKey("root")]
-        var sourceCanonical: [SourceKey: CompiledSource] = [:]
-        var nodes: [NodeKey: CompiledNode] = [
-            NodeKey("root"): CompiledNode(id: .root, key: NodeKey("root"), parentID: nil, name: "Root", kind: .topic, language: nil)
-        ]
-        var placements: [CompiledPlacement] = []
+        var nodeKeyByID: [CatalogNodeID: NodeKey] = [.root: root.key]
+        var childCounts: [CatalogNodeID: Int] = [:]
         var nodeSourceSets: [CatalogNodeID: Set<SourceID>] = [:]
-        var sourcePlacementCount: [SourceID: Int] = [:]
+        var placementCount = 0
+        try insertNode(root, db: db)
 
-        for occurrence in occurrences {
-            guard !occurrence.nodePath.isEmpty else { continue }
-            let sourceKey = CatalogIdentity.sourceKey(for: occurrence.declaredURL)
-            let sourceID = CatalogIdentity.sourceID(for: sourceKey)
-            try register(id: sourceID, key: sourceKey, in: &sourceKeyByID)
-
-            sourceCanonical[sourceKey] = sourceCanonical[sourceKey] ?? CompiledSource(
-                id: sourceID,
-                key: sourceKey,
-                title: occurrence.title,
-                declaredURL: occurrence.declaredURL,
-                requestURL: occurrence.requestURL,
-                displayHost: CatalogIdentity.displayHost(for: occurrence.declaredURL),
-                mediaKind: occurrence.mediaKind,
-                language: occurrence.language,
-                siteURL: occurrence.siteURL,
-                sourceDescription: occurrence.sourceDescription,
-                tags: occurrence.tags,
-                nature: occurrence.nature,
-                activity: occurrence.activity,
-                latestItemAt: occurrence.latestItemAt,
-                qualityScore: occurrence.qualityScore,
-                defaultEnabled: occurrence.defaultEnabled,
-                contactEmail: occurrence.contactEmail,
-                contactName: occurrence.contactName,
-                contactSource: occurrence.contactSource,
-                contactType: occurrence.contactType
-            )
-
-            var parentID = CatalogNodeID.root
-            var pathComponents: [String] = []
-            var ancestorIDs: [CatalogNodeID] = [.root]
-            for inputNode in occurrence.nodePath {
-                pathComponents.append(inputNode.keyComponent)
-                let nodeKey = CatalogIdentity.nodeKey(pathComponents: pathComponents)
-                let nodeID = CatalogIdentity.nodeID(for: nodeKey)
-                try register(id: nodeID, key: nodeKey, in: &nodeKeyByID)
-                if nodes[nodeKey] == nil {
-                    nodes[nodeKey] = CompiledNode(
-                        id: nodeID,
-                        key: nodeKey,
-                        parentID: parentID,
-                        name: inputNode.name,
-                        kind: inputNode.kind,
-                        language: inputNode.language
-                    )
+        try input.forEachBatch { occurrences in
+            for occurrence in occurrences where !occurrence.nodePath.isEmpty {
+                let sourceKey = CatalogIdentity.sourceKey(for: occurrence.declaredURL)
+                let sourceID = CatalogIdentity.sourceID(for: sourceKey)
+                let isNewSource = sourceKeyByID[sourceID] == nil
+                try register(id: sourceID, key: sourceKey, in: &sourceKeyByID)
+                if isNewSource {
+                    try insertSource(occurrence, id: sourceID, key: sourceKey, db: db)
                 }
-                parentID = nodeID
-                ancestorIDs.append(nodeID)
+
+                var parentID = CatalogNodeID.root
+                var pathComponents: [String] = []
+                nodeSourceSets[.root, default: []].insert(sourceID)
+                for inputNode in occurrence.nodePath {
+                    pathComponents.append(inputNode.keyComponent)
+                    let nodeKey = CatalogIdentity.nodeKey(pathComponents: pathComponents)
+                    let nodeID = CatalogIdentity.nodeID(for: nodeKey)
+                    let isNewNode = nodeKeyByID[nodeID] == nil
+                    try register(id: nodeID, key: nodeKey, in: &nodeKeyByID)
+                    if isNewNode {
+                        try insertNode(CompiledNode(
+                            id: nodeID,
+                            key: nodeKey,
+                            parentID: parentID,
+                            name: inputNode.name,
+                            kind: inputNode.kind,
+                            language: inputNode.language
+                        ), db: db)
+                        childCounts[parentID, default: 0] += 1
+                    }
+                    parentID = nodeID
+                    nodeSourceSets[nodeID, default: []].insert(sourceID)
+                }
+
+                placementCount += 1
+                try insertPlacement(occurrence, id: placementCount, sourceID: sourceID, nodeID: parentID, db: db)
             }
-
-            let placementID = Int64(placements.count + 1)
-            placements.append(CompiledPlacement(
-                id: placementID,
-                sourceID: sourceID,
-                nodeID: parentID,
-                nodeName: occurrence.nodePath.last?.name ?? "Untitled",
-                opmlFile: occurrence.opmlFile,
-                sortOrder: occurrence.sortOrder,
-                titleOverride: occurrence.titleOverride,
-                languageOverride: occurrence.languageOverride,
-                mediaKindOverride: occurrence.mediaKindOverride
-            ))
-            sourcePlacementCount[sourceID, default: 0] += 1
-            for ancestorID in ancestorIDs {
-                nodeSourceSets[ancestorID, default: []].insert(sourceID)
-            }
         }
 
-        let childCounts = Dictionary(grouping: nodes.values.compactMap(\.parentID), by: { $0 })
-            .mapValues(\.count)
-
-        try insertMetadata(db: db, sourceCount: sourceCanonical.count, nodeCount: nodes.count, placementCount: placements.count)
-        for source in sourceCanonical.values.sorted(by: { $0.id.rawValue < $1.id.rawValue }) {
-            try insertSource(source, db: db)
+        for nodeID in nodeKeyByID.keys {
+            try db.cachedStatement(sql: "UPDATE catalog_node SET source_count = ?, child_count = ? WHERE id = ?")
+                .execute(arguments: [nodeSourceSets[nodeID]?.count ?? 0, childCounts[nodeID] ?? 0, Int64(nodeID.rawValue)])
         }
-        for node in nodes.values.sorted(by: nodeInsertionOrder) {
-            try insertNode(
-                node,
-                sourceCount: nodeSourceSets[node.id]?.count ?? 0,
-                childCount: childCounts[node.id] ?? 0,
-                db: db
-            )
-        }
-        for placement in placements {
-            try insertPlacement(placement, db: db)
-        }
-        try insertFTS(
-            sources: Array(sourceCanonical.values),
-            placements: placements,
-            nodesByID: Dictionary(uniqueKeysWithValues: nodes.values.map { ($0.id, $0) }),
-            db: db
+        try insertMetadata(
+            db: db, sourceCount: sourceKeyByID.count, nodeCount: nodeKeyByID.count, placementCount: placementCount
         )
-        try db.execute(
-            sql: "INSERT OR REPLACE INTO catalog_metadata (key, value) VALUES ('duplicate_occurrence_count', ?)",
-            arguments: [placements.count - sourceCanonical.count]
-        )
-    }
-
-    private static func nodeInsertionOrder(_ lhs: CompiledNode, _ rhs: CompiledNode) -> Bool {
-        let lhsDepth = nodeDepth(lhs)
-        let rhsDepth = nodeDepth(rhs)
-        if lhsDepth != rhsDepth {
-            return lhsDepth < rhsDepth
-        }
-        return lhs.key.rawValue < rhs.key.rawValue
-    }
-
-    private static func nodeDepth(_ node: CompiledNode) -> Int {
-        if node.parentID == nil { return 0 }
-        return node.key.rawValue.split(separator: "/").count
+        try insertFTS(db: db)
     }
 
     private static func register<Key: RawRepresentable>(
@@ -238,26 +173,29 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
             ("source_count", "\(sourceCount)"),
             ("node_count", "\(nodeCount)"),
             ("placement_count", "\(placementCount)"),
+            ("duplicate_occurrence_count", "\(placementCount - sourceCount)"),
         ]
         for value in values {
             try db.execute(sql: "INSERT INTO catalog_metadata (key, value) VALUES (?, ?)", arguments: [value.0, value.1])
         }
     }
 
-    private static func insertSource(_ source: CompiledSource, db: Database) throws {
-        try db.execute(sql: """
+    private static func insertSource(
+        _ source: CatalogSourceOccurrence, id: SourceID, key: SourceKey, db: Database
+    ) throws {
+        try db.cachedStatement(sql: """
             INSERT INTO catalog_source
                 (id, key, title, declared_url, request_url, display_host, media_kind, language,
                  site_url, description, tags, nature, activity, latest_item_at, quality_score, default_enabled,
                  contact_email, contact_name, contact_source, contact_type)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, arguments: [
-                Int64(source.id.rawValue),
-                source.key.rawValue,
+            """).execute(arguments: [
+                Int64(id.rawValue),
+                key.rawValue,
                 source.title,
                 source.declaredURL,
                 source.requestURL,
-                source.displayHost,
+                CatalogIdentity.displayHost(for: source.declaredURL),
                 source.mediaKind.rawValue,
                 source.language,
                 source.siteURL,
@@ -275,67 +213,58 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
             ])
     }
 
-    private static func insertNode(_ node: CompiledNode, sourceCount: Int, childCount: Int, db: Database) throws {
-        try db.execute(sql: """
+    private static func insertNode(_ node: CompiledNode, db: Database) throws {
+        try db.cachedStatement(sql: """
             INSERT INTO catalog_node
-                (id, key, parent_id, name, kind, source_count, child_count, language)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, arguments: [
+                (id, key, parent_id, name, kind, language)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """).execute(arguments: [
                 Int64(node.id.rawValue),
                 node.key.rawValue,
                 node.parentID.map { Int64($0.rawValue) },
                 node.name,
                 node.kind.rawValue,
-                sourceCount,
-                childCount,
                 node.language,
             ])
     }
 
-    private static func insertPlacement(_ placement: CompiledPlacement, db: Database) throws {
-        try db.execute(sql: """
+    private static func insertPlacement(
+        _ occurrence: CatalogSourceOccurrence, id: Int, sourceID: SourceID, nodeID: CatalogNodeID, db: Database
+    ) throws {
+        try db.cachedStatement(sql: """
             INSERT INTO catalog_placement
                 (id, source_id, node_id, node_name, opml_file, sort_order, title_override, language_override, media_kind_override)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, arguments: [
-                placement.id,
-                Int64(placement.sourceID.rawValue),
-                Int64(placement.nodeID.rawValue),
-                placement.nodeName,
-                placement.opmlFile,
-                placement.sortOrder,
-                placement.titleOverride,
-                placement.languageOverride,
-                placement.mediaKindOverride?.rawValue,
+            """).execute(arguments: [
+                id,
+                Int64(sourceID.rawValue),
+                Int64(nodeID.rawValue),
+                occurrence.nodePath.last?.name ?? "Untitled",
+                occurrence.opmlFile,
+                occurrence.sortOrder,
+                occurrence.titleOverride,
+                occurrence.languageOverride,
+                occurrence.mediaKindOverride?.rawValue,
             ])
     }
 
-    private static func insertFTS(
-        sources: [CompiledSource],
-        placements: [CompiledPlacement],
-        nodesByID: [CatalogNodeID: CompiledNode],
-        db: Database
-    ) throws {
-        let pathsBySourceID = Dictionary(grouping: placements, by: \.sourceID).mapValues { placements in
-            placements.compactMap { nodesByID[$0.nodeID]?.key.rawValue.replacingOccurrences(of: "/", with: " ") }
-                .joined(separator: " ")
-        }
-        for source in sources {
-            try db.execute(sql: """
-                INSERT INTO catalog_source_fts
-                    (rowid, title, description, tags, display_host, language, media_kind, path)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, arguments: [
-                    Int64(source.id.rawValue),
-                    source.title,
-                    source.sourceDescription ?? "",
-                    source.tags.joined(separator: " "),
-                    source.displayHost ?? "",
-                    source.language ?? "",
-                    source.mediaKind.rawValue,
-                    pathsBySourceID[source.id] ?? "",
-                ])
-        }
+    /// Written from the rows already in the database, by the database.
+    private static func insertFTS(db: Database) throws {
+        try db.execute(sql: """
+            INSERT INTO catalog_source_fts
+                (rowid, title, description, tags, display_host, language, media_kind, path)
+            SELECT
+                s.id, s.title, COALESCE(s.description, ''), replace(s.tags, ',', ' '), COALESCE(s.display_host, ''),
+                COALESCE(s.language, ''), s.media_kind,
+                (SELECT group_concat(path, ' ') FROM (
+                    SELECT replace(n.key, '/', ' ') AS path
+                    FROM catalog_placement p JOIN catalog_node n ON n.id = p.node_id
+                    WHERE p.source_id = s.id
+                    ORDER BY p.id
+                ))
+            FROM catalog_source s
+            ORDER BY s.id
+            """)
     }
 }
 
@@ -646,7 +575,7 @@ actor SQLiteCatalogRepository: FeedEngineProtocol, CatalogRepository, CatalogSea
     }
 
     private static func logicalDigest(db: Database) throws -> String {
-        let rows = try String.fetchAll(db, sql: """
+        let rows = try String.fetchCursor(db, sql: """
             SELECT 's|' || id || '|' || key || '|' || title FROM catalog_source
             UNION ALL
             SELECT 'n|' || id || '|' || key || '|' || name FROM catalog_node
@@ -654,8 +583,14 @@ actor SQLiteCatalogRepository: FeedEngineProtocol, CatalogRepository, CatalogSea
             SELECT 'p|' || source_id || '|' || node_id || '|' || opml_file || '|' || sort_order FROM catalog_placement
             ORDER BY 1
             """)
-        let digest = SHA256.hash(data: Data(rows.joined(separator: "\n").utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        var hash = SHA256()
+        var isFirst = true
+        while let row = try rows.next() {
+            if !isFirst { hash.update(data: [UInt8(ascii: "\n")]) }
+            isFirst = false
+            hash.update(data: Data(row.utf8))
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -736,29 +671,6 @@ private enum SQLiteCatalogSchema {
     }
 }
 
-private struct CompiledSource {
-    let id: SourceID
-    let key: SourceKey
-    let title: String
-    let declaredURL: String
-    let requestURL: String
-    let displayHost: String?
-    let mediaKind: MediaKind
-    let language: String?
-    let siteURL: String?
-    let sourceDescription: String?
-    let tags: [String]
-    let nature: String?
-    let activity: String?
-    let latestItemAt: String?
-    let qualityScore: Int?
-    let defaultEnabled: Bool
-    let contactEmail: String?
-    let contactName: String?
-    let contactSource: String?
-    let contactType: String?
-}
-
 private struct CompiledNode {
     let id: CatalogNodeID
     let key: NodeKey
@@ -766,18 +678,6 @@ private struct CompiledNode {
     let name: String
     let kind: CatalogNodeKind
     let language: String?
-}
-
-private struct CompiledPlacement {
-    let id: Int64
-    let sourceID: SourceID
-    let nodeID: CatalogNodeID
-    let nodeName: String
-    let opmlFile: String
-    let sortOrder: Int
-    let titleOverride: String?
-    let languageOverride: String?
-    let mediaKindOverride: MediaKind?
 }
 
 private struct CatalogBrowseRow: FetchableRecord {
