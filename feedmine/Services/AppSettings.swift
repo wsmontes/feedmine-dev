@@ -12,6 +12,7 @@ enum Keys {
     static let filterContentType = "filterContentType"
     static let filterMood = "filterMood"
     static let filterSetAt = "filterSetAt"
+    static let usedFilters = "usedFilters"
     static let filterAutoExpire = "filterAutoExpire"
     static let filterLanguages = "filterLanguages"
     static let hasInitializedLanguageDefault = "hasInitializedLanguageDefault"
@@ -85,6 +86,10 @@ enum Settings {
     static var filterSetAt: TimeInterval {
         get { d.double(forKey: Keys.filterSetAt) }
         set { d.set(newValue, forKey: Keys.filterSetAt) }
+    }
+    static var usedFilters: [UsedFilter] {
+        get { d.data(forKey: Keys.usedFilters).flatMap { try? JSONDecoder().decode([UsedFilter].self, from: $0) } ?? [] }
+        set { d.set(try? JSONEncoder().encode(newValue), forKey: Keys.usedFilters) }
     }
     static var filterLanguages: [String] {
         get { d.stringArray(forKey: Keys.filterLanguages) ?? [] }

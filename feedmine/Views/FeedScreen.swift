@@ -1904,6 +1904,18 @@ private struct SearchProgressLine: View {
     private var total: Int { loader.searchTotalSourceCount }
     private var answered: Int { checked - loader.searchFailedSourceCount }
 
+    private var canGoOn: Bool {
+        loader.searchIncludesContents && (loader.isSearchScanning || loader.searchCanContinue)
+    }
+
+    private func capsule(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .fontWeight(.semibold)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 34)
+            .background(accent.opacity(0.12), in: Capsule())
+    }
+
     private var status: String {
         if loader.isSearchScanning, loader.searchIncludesContents, total > 0 {
             return String(localized: "Checking \(checked) of \(total) sources")
@@ -1942,17 +1954,24 @@ private struct SearchProgressLine: View {
             }
             .lineLimit(1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: checked)
-            Button(action: onFollow) {
-                Label("Follow this term", systemImage: "plus")
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 34)
-                    .background(accent.opacity(0.12), in: Capsule())
+            // Both places are always taken, so that the list below never moves.
+            VStack(alignment: .trailing, spacing: 6) {
+                Button(action: onFollow) { capsule("Follow this term", systemImage: "plus") }
+                    .accessibilityIdentifier("search-follow")
+                Button { loader.isSearchScanning ? loader.stopSearch() : loader.continueSearch() } label: {
+                    capsule(
+                        loader.isSearchScanning ? "Stop" : "Keep searching",
+                        systemImage: loader.isSearchScanning ? "stop.fill" : "arrow.forward"
+                    )
+                }
+                .opacity(canGoOn ? 1 : 0)
+                .disabled(!canGoOn)
+                .accessibilityHidden(!canGoOn)
+                .accessibilityIdentifier("search-continue")
             }
             .buttonStyle(.plain)
             .foregroundStyle(accent)
             .fixedSize()
-            .accessibilityIdentifier("search-follow")
         }
         .font(.caption)
         .onChange(of: loader.isSearchScanning) { _, scanning in

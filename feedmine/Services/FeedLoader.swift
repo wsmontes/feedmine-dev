@@ -342,6 +342,7 @@ final class FeedLoader {
     var isSearchOffline: Bool { store.isSearchOffline }
     var searchFailedSourceCount: Int { store.searchFailedSourceCount }
     var searchScanCompleted: Bool { store.searchScanCompleted }
+    var searchCanContinue: Bool { store.searchCanContinue }
     var unifiedSearchResults: UnifiedSearchResults { store.unifiedSearchResults }
 
     /// Installs the canonical content index the local content search reads, or removes it.
@@ -951,6 +952,9 @@ final class FeedLoader {
         searchQuery = ""
         store.clearSearch()
     }
+
+    func continueSearch() { store.continueSearch() }
+    func stopSearch() { store.stopSearch() }
 
     func cancelSearchScan() {
         store.cancelSearchScan()

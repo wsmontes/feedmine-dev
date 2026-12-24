@@ -4245,12 +4245,14 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(ahead, Date())
     }
 
-    /// A search asks the sources on its subject, not all 17,000 a reader may have on.
-    func testASearchAsksABoundedNumberOfSources() {
-        XCTAssertEqual(FeedStore.searchReach(of: 50, onSubject: 3), 50)
-        XCTAssertEqual(FeedStore.searchReach(of: 17_000, onSubject: 3), 200)
-        XCTAssertEqual(FeedStore.searchReach(of: 17_000, onSubject: 320), 320)
-        XCTAssertEqual(FeedStore.searchReach(of: 17_000, onSubject: 9_000), 500)
+    /// 200 sources, then 2,000, then 20,000, then every one the reader has on.
+    func testASearchGoesFurtherInRounds() {
+        XCTAssertEqual(FeedStore.searchRound(after: 0, of: 50), 50)
+        XCTAssertEqual(FeedStore.searchRound(after: 0, of: 17_000), 200)
+        XCTAssertEqual(FeedStore.searchRound(after: 200, of: 17_000), 2_000)
+        XCTAssertEqual(FeedStore.searchRound(after: 1_800, of: 17_000), 2_000)
+        XCTAssertEqual(FeedStore.searchRound(after: 2_000, of: 17_000), 17_000)
+        XCTAssertEqual(FeedStore.searchRound(after: 20_000, of: 70_000), 70_000)
     }
 
     /// S22: the operation payload decoder must round-trip listID for both wanted

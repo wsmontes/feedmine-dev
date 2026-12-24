@@ -136,6 +136,41 @@ enum PresetSelector: Codable, Sendable, Hashable {
 /// A saved search plus the complete filter context in which it was created.
 /// The definition is immutable: new matching content is appended to its
 /// long-lived cache without changing the user's current global filters.
+/// A choice of filters the reader made, and how much they use it. The store lets go last of what it shows.
+struct UsedFilter: Codable, Sendable, Equatable {
+    var region: String?
+    var nodeIDs: Set<String> = []
+    var contentType = FeedLoader.ContentType.all.rawValue
+    var languages: Set<String> = []
+    var days = 1
+    var lastUsed = Date.distantPast
+
+    /// Days of use, worth half as much for each month without any.
+    func weight(at now: Date) -> Double {
+        Double(min(days, 30)) * pow(0.5, max(0, now.timeIntervalSince(lastUsed)) / (30 * 86_400))
+    }
+
+    private func asksTheSame(as other: UsedFilter) -> Bool {
+        region == other.region && nodeIDs == other.nodeIDs && contentType == other.contentType
+            && languages == other.languages
+    }
+
+    private var narrowsNothing: Bool { asksTheSame(as: UsedFilter()) }
+
+    /// The twenty most used, with this one used now. However often in a day, it is one day of use.
+    static func noting(_ filter: UsedFilter, in known: [UsedFilter], at now: Date) -> [UsedFilter] {
+        guard !filter.narrowsNothing else { return known }
+        var used = filter
+        used.days = 1
+        if let before = known.first(where: { $0.asksTheSame(as: filter) }) {
+            used.days = before.days + (Calendar.current.isDate(before.lastUsed, inSameDayAs: now) ? 0 : 1)
+        }
+        used.lastUsed = now
+        let others = known.filter { !$0.asksTheSame(as: filter) }.sorted { $0.weight(at: now) > $1.weight(at: now) }
+        return [used] + others.prefix(19)
+    }
+}
+
 struct SmartFeedDefinition: Codable, Sendable, Hashable {
     let query: String
     let requiredSearchTerms: [String]

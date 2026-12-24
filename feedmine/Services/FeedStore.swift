@@ -969,6 +969,10 @@ final class FeedStore {
     @ObservationIgnored private var searchHealth: [(url: String, itemCount: Int?)] = []
     private(set) var searchFailedSourceCount = 0
     private(set) var searchScanCompleted = false
+    /// Whether there are sources this search has not asked yet.
+    private(set) var searchCanContinue = false
+    @ObservationIgnored private var searchPlan: SearchPlan?
+    @ObservationIgnored private var isLettingPostsGo = false
     private(set) var unifiedSearchResults = UnifiedSearchResults.empty
     private var searchGeneration: UInt64 = 0
     private var searchTask: Task<Void, Never>?
@@ -3631,6 +3635,17 @@ final class FeedStore {
         Settings.filterLanguages = Array(activeLanguages)
         Settings.filterMood = activeMood.rawValue
         Settings.filterSetAt = Date().timeIntervalSince1970
+        noteFilterUse()
+    }
+
+    private func noteFilterUse() {
+        Settings.usedFilters = UsedFilter.noting(
+            UsedFilter(
+                region: activeRegion, nodeIDs: activeNodeIDs, contentType: activeContentType.rawValue,
+                languages: activeLanguages
+            ),
+            in: Settings.usedFilters, at: Date()
+        )
     }
 
     private func scheduleFilterPersistence(generation: Int64) {
@@ -3736,6 +3751,7 @@ final class FeedStore {
         if let mood = FeedLoader.MoodFilter(rawValue: Settings.filterMood) {
             activeMood = mood
         }
+        noteFilterUse()
     }
 
     func setFilter(region: String?, nodeIDs: Set<String>, type: FeedLoader.ContentType, mood: FeedLoader.MoodFilter = .all, languages: Set<String>? = nil) {
@@ -4123,6 +4139,8 @@ final class FeedStore {
         searchSourcePosts = [:]
         isSearchOffline = false
         searchScanCompleted = false
+        searchCanContinue = false
+        searchPlan = nil
     }
 
     private func isCurrentSearch(_ generation: UInt64) -> Bool {
@@ -4243,13 +4261,13 @@ final class FeedStore {
         }
     }
 
-    /// How many sources one search asks online: the ones on the subject, up to 500, and at least 200 so that a
-    /// word no source is named after still finds something. The words of the rest are found once the feed has
-    /// fetched them.
-    nonisolated static func searchReach(of eligible: Int, onSubject: Int) -> Int {
-        min(eligible, min(max(onSubject, 200), 500))
+    /// A search asks 200 sources; finding nothing, it goes on to 2,000, to 20,000 and to all of them.
+    nonisolated static func searchRound(after asked: Int, of all: Int) -> Int {
+        min(all, [searchStep, 2_000, 20_000].first { $0 > asked } ?? all)
     }
 
+    /// How many are asked before looking at whether something was found.
+    nonisolated private static let searchStep = 200
     /// How many sources named after the term are asked before the newspapers.
     nonisolated private static let searchSubjectLead = 60
     /// After so many refusals in a row, one search asks a site no more.
@@ -4279,10 +4297,53 @@ final class FeedStore {
             .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
             .map(\.0)
         var seen = Set<String>()
-        let ordered = listed + onSubject.prefix(searchSubjectLead) + rest.prefix(500)
-            + onSubject.dropFirst(searchSubjectLead)
-        return Array(ordered.filter { seen.insert($0.id).inserted }
-            .prefix(searchReach(of: seen.count, onSubject: onSubject.count)))
+        let ordered = listed + onSubject.prefix(searchSubjectLead) + rest.prefix(searchStep)
+            + onSubject.dropFirst(searchSubjectLead) + rest.dropFirst(searchStep)
+        return ordered.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Whom one search asks, and whom it already asked.
+    private struct SearchPlan {
+        let expression: SearchExpression
+        let includeContents: Bool
+        let sources: [FeedSource]
+        let listedIDs: Set<String>
+        let readyIDs: Set<String>
+        let aboutTerm: Set<String>
+        var asked: Set<String> = []
+    }
+
+    private var searchStoryCount: Int {
+        unifiedSearchResults.savedItems.count + unifiedSearchResults.localItems.count
+    }
+
+    /// The reader wants more than what was found.
+    func continueSearch() {
+        guard isSearching, !isSearchScanning, searchCanContinue else { return }
+        let generation = searchGeneration, found = searchStoryCount
+        isSearchScanning = true
+        searchScanCompleted = false
+        searchTask = Task(priority: .userInitiated) { [weak self] in
+            await self?.askSources(until: found, generation: generation)
+        }
+    }
+
+    /// Ends the search where it is. It can be continued.
+    func stopSearch() {
+        guard isSearchScanning else { return }
+        searchTask?.cancel()
+        searchTask = nil
+        finishSearchScan()
+    }
+
+    private func finishSearchScan() {
+        isSearchScanning = false
+        searchScanCompleted = true
+        searchCanContinue = searchPlan.map { $0.asked.count < $0.sources.count } ?? false
+        // Once, not two hundred times: it is written on the main thread.
+        saveSourceHealthBatch(searchHealth)
+        searchHealth = []
+        if searchScannedSourceCount > Self.searchStep { Task { await performLightExpurgo() } }
     }
 
     private func runRemoteSearchSweep(
@@ -4291,17 +4352,9 @@ final class FeedStore {
         generation: UInt64
     ) async {
         isSearchScanning = true
-        defer {
-            if generation == searchGeneration {
-                isSearchScanning = false
-                searchScanCompleted = searchScannedSourceCount >= searchTotalSourceCount
-            }
-        }
-
         let cards = unifiedSearchResults.sources.map { registry.source(forURL: $0.feedURL) ?? $0.sourceReference.feedSource }
         let listedIDs = Set(cards.map(\.id))
         let first = Array(cards.prefix(Self.searchReadySources))
-        let readyIDs = Set(first.map(\.id))
         for source in first { searchSourcePosts[source.id] = .loading }
 
         var sources = first
@@ -4326,42 +4379,65 @@ final class FeedStore {
                 lastFetched: scheduler.lastFetchedAt
             )
         }
-        searchTotalSourceCount = sources.count
+        searchPlan = SearchPlan(
+            expression: expression, includeContents: includeContents, sources: sources, listedIDs: listedIDs,
+            readyIDs: Set(first.map(\.id)), aboutTerm: aboutTerm
+        )
+        await askSources(until: 0, generation: generation)
+    }
 
+    /// Asks the sources of the plan, one group after another, until there are more stories than `found`.
+    private func askSources(until found: Int, generation: UInt64) async {
+        guard let plan = searchPlan else { return }
+        var waiting = plan.sources.filter { !plan.asked.contains($0.id) }[...]
         var refusalsInARow: [String: Int] = [:]
-        await Self.sweep(sources, lanes: 24) { [weak self] source in
-            guard let self, isCurrentSearch(generation) else { return false }
-            let isListed = listedIDs.contains(source.id)
-            let host = URL(string: source.url)?.host() ?? source.url
-            // A site that refuses one source after another is refusing the search.
-            let isRefusing = refusalsInARow[host, default: 0] >= Self.searchRefusalsOfASite
-            let posts = isRefusing ? nil : await RSSFetcher.$sharesAnswers.withValue(!aboutTerm.contains(source.id)) {
-                await askForSearch(source, isListed: isListed, waits: readyIDs.contains(source.id))
-            }
-            guard isCurrentSearch(generation) else { return false }
-            refusalsInARow[host] = posts == nil ? refusalsInARow[host, default: 0] + 1 : 0
-            if isListed {
-                searchSourcePosts[source.id] = posts.map { .ready($0.count) } ?? .unavailable
-            }
-            if let posts {
-                if includeContents {
-                    let found = await Self.items(posts, matching: expression)
-                    guard isCurrentSearch(generation) else { return false }
-                    listFindings(found)
+        while !waiting.isEmpty {
+            let group = Array(waiting.prefix(Self.searchStep - searchScannedSourceCount % Self.searchStep))
+            waiting = waiting.dropFirst(group.count)
+            searchTotalSourceCount = Self.searchRound(after: searchScannedSourceCount, of: plan.sources.count)
+            // All that is read is stored here, where old posts leave. The feed's own store never forgets a story, and
+            // thousands of sources would fill the device: it gets the first group, and asks the rest at its own pace.
+            let feedsTheFeed = searchScannedSourceCount < Self.searchStep
+            let answeredBefore = searchScannedSourceCount - searchFailedSourceCount
+
+            await Self.sweep(group, lanes: 24) { [weak self] source in
+                guard let self, isCurrentSearch(generation) else { return false }
+                let isListed = plan.listedIDs.contains(source.id)
+                let host = URL(string: source.url)?.host() ?? source.url
+                // A site that refuses one source after another is refusing the search.
+                let isRefusing = refusalsInARow[host, default: 0] >= Self.searchRefusalsOfASite
+                let shares = feedsTheFeed && !plan.aboutTerm.contains(source.id)
+                let posts = isRefusing ? nil : await RSSFetcher.$sharesAnswers.withValue(shares) {
+                    await askForSearch(source, isListed: isListed, waits: plan.readyIDs.contains(source.id))
                 }
-                if Date().timeIntervalSince(searchLatestSourceAt) > 0.5 {
-                    searchLatestSource = source.title
-                    searchLatestSourceAt = Date()
+                guard isCurrentSearch(generation) else { return false }
+                refusalsInARow[host] = posts == nil ? refusalsInARow[host, default: 0] + 1 : 0
+                if isListed {
+                    searchSourcePosts[source.id] = posts.map { .ready($0.count) } ?? .unavailable
                 }
-            } else {
-                searchFailedSourceCount += 1
+                if let posts {
+                    if plan.includeContents {
+                        let matching = await Self.items(posts, matching: plan.expression)
+                        guard isCurrentSearch(generation) else { return false }
+                        listFindings(matching)
+                    }
+                    if Date().timeIntervalSince(searchLatestSourceAt) > 0.5 {
+                        searchLatestSource = source.title
+                        searchLatestSourceAt = Date()
+                    }
+                } else {
+                    searchFailedSourceCount += 1
+                }
+                searchPlan?.asked.insert(source.id)
+                searchScannedSourceCount += 1
+                return true
             }
-            searchScannedSourceCount += 1
-            return true
+            guard isCurrentSearch(generation) else { return }
+            // Nobody answering is the network, and thousands more would say the same.
+            let someoneAnswered = searchScannedSourceCount - searchFailedSourceCount > answeredBefore
+            if searchStoryCount > found || !someoneAnswered { break }
         }
-        // Once, not two hundred times: it is written on the main thread.
-        saveSourceHealthBatch(searchHealth)
-        searchHealth = []
+        finishSearchScan()
     }
 
     /// Asks one source for its posts and stores them all, matching or not. `nil` when it did not answer.
@@ -4379,10 +4455,15 @@ final class FeedStore {
             finishSourceDemand(grant, outcomes: [:])
             return nil
         }
+        let actualNew = await persistFetchedItems(result.items)
+        // Stopped while it was being stored: it was not read, and is asked again.
+        guard !Task.isCancelled else {
+            finishSourceDemand(grant, outcomes: [:])
+            return nil
+        }
         scheduler.recordFetch(sourceURL: source.url, outcome: result.outcome)
         searchHealth.append((source.url, result.items.isEmpty ? nil : result.items.count))
         totalFetched += result.items.count
-        let actualNew = await persistFetchedItems(result.items)
         // Stored before it counts as fresh: a source page opened meanwhile must find the posts.
         finishSourceDemand(grant, outcomes: [source.url: result.outcome])
         if !actualNew.isEmpty {
@@ -8282,40 +8363,134 @@ final class FeedStore {
 
     // MARK: - Maintenance
 
-    /// Lightweight cleanup on every launch — deletes up to 500 expired items.
-    func performLightExpurgo() async {
-        let cutoff = Int(Date().addingTimeInterval(-2592000).timeIntervalSince1970) // 30 days
-        let smartFeedCutoff = Int(
-            Date().addingTimeInterval(-SmartFeedStore.retentionInterval)
-                .timeIntervalSince1970
-        )
+    /// About 400 MB. A search that goes through the whole catalogue reads several times as much.
+    nonisolated static let storedPostLimit = 200_000
+
+    /// What leaves the store. Never what is saved, belongs to a followed term or comes from a source opened in the
+    /// last 30 days. The rest leaves 30 days after its download, or 90 when the reader has shown interest in its
+    /// source (`sourceInterest`). Past `limit`, the sources of least interest go first, their oldest posts before.
+    func performLightExpurgo(keepingAtMost limit: Int = FeedStore.storedPostLimit) async {
+        guard !isLettingPostsGo else { return }
+        isLettingPostsGo = true
+        defer { isLettingPostsGo = false }
+        func daysAgo(_ days: Double) -> Int { Int(Date().addingTimeInterval(-days * 86_400).timeIntervalSince1970) }
+        let month = daysAgo(30), season = daysAgo(90)
+        let smartFeedCutoff = Int(Date().addingTimeInterval(-SmartFeedStore.retentionInterval).timeIntervalSince1970)
+        let canLeave = """
+            fi.id NOT IN (SELECT item_id FROM bookmark_item)
+            AND fi.id NOT IN (SELECT id FROM temp.saved_post)
+            AND fi.id NOT IN (SELECT item_id FROM smart_feed_item)
+            AND NOT EXISTS (
+                SELECT 1 FROM source_history_access sha
+                WHERE sha.source_url = fi.source_url AND sha.last_accessed_at >= \(month)
+            )
+            """
         do {
-            try await db.write { db in
-                try db.execute(
-                    sql: "DELETE FROM smart_feed_item WHERE matched_at < ?",
-                    arguments: [smartFeedCutoff]
-                )
-                // Use subquery instead of DELETE LIMIT for SQLite compatibility (#22)
+            let saved = await bookmarkStore.allBookmarkedItemIDsAsync()
+            let interest = try await sourceInterest()
+            let leaving = try await db.write { db in
+                try db.execute(sql: "DELETE FROM smart_feed_item WHERE matched_at < ?", arguments: [smartFeedCutoff])
                 try db.execute(sql: """
-                    DELETE FROM feed_item WHERE id IN (
-                        SELECT id FROM feed_item
-                        WHERE fetched_at < ?
-                          AND id NOT IN (SELECT item_id FROM bookmark_item)
-                          AND id NOT IN (SELECT item_id FROM smart_feed_item)
-                          AND NOT EXISTS (
-                              SELECT 1 FROM source_history_access sha
-                              WHERE sha.source_url = feed_item.source_url
-                                AND sha.last_accessed_at >= ?
-                          )
-                        LIMIT 500
-                    )
-                """, arguments: [cutoff, cutoff])
+                    DROP TABLE IF EXISTS temp.saved_post;
+                    DROP TABLE IF EXISTS temp.source_interest;
+                    DROP TABLE IF EXISTS temp.leaving_post;
+                    CREATE TEMP TABLE saved_post (id TEXT PRIMARY KEY);
+                    CREATE TEMP TABLE source_interest (source_url TEXT PRIMARY KEY, weight REAL NOT NULL);
+                    CREATE TEMP TABLE leaving_post (place INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL);
+                    """)
+                for id in saved { try db.execute(sql: "INSERT INTO saved_post VALUES (?)", arguments: [id]) }
+                for (url, weight) in interest {
+                    try db.execute(sql: "INSERT INTO source_interest VALUES (?, ?)", arguments: [url, weight])
+                }
+                try db.execute(sql: """
+                    INSERT INTO leaving_post (id)
+                    SELECT fi.id FROM feed_item fi LEFT JOIN source_interest si ON si.source_url = fi.source_url
+                    WHERE fi.fetched_at < CASE WHEN si.weight IS NULL THEN \(month) ELSE \(season) END AND \(canLeave)
+                    """)
+                func count(_ table: String) throws -> Int {
+                    try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table)") ?? 0
+                }
+                let excess = try count("feed_item") - count("leaving_post") - limit
+                if excess > 0 {
+                    try db.execute(sql: """
+                        INSERT INTO leaving_post (id)
+                        SELECT fi.id FROM feed_item fi LEFT JOIN source_interest si ON si.source_url = fi.source_url
+                        WHERE fi.id NOT IN (SELECT id FROM leaving_post) AND \(canLeave)
+                        ORDER BY COALESCE(si.weight, 0), fi.published_at LIMIT \(excess)
+                        """)
+                }
+                return try count("leaving_post")
+            }
+            // A few at a time: whoever is reading waits for each of these, and not for all of them.
+            for start in stride(from: 0, to: leaving, by: 500) where !Task.isCancelled {
+                try await db.write { db in
+                    try db.execute(sql: """
+                        DELETE FROM feed_item AS fi WHERE \(canLeave) AND fi.id IN (
+                            SELECT id FROM leaving_post WHERE place > \(start) AND place <= \(start + 500)
+                        )
+                        """)
+                }
+            }
+            try await db.write { db in
+                try db.execute(sql: "DROP TABLE saved_post; DROP TABLE source_interest; DROP TABLE leaving_post")
             }
         } catch {
             Log.db.warning("Expurgo error: \(error.localizedDescription)")
         }
         // Expurgo removes rows, so the podcast counters (a table scan) are stale after it runs.
         refreshPodcastCounts()
+    }
+
+    /// How much the reader cares for each source with stored posts: the filters they use and it answers to, their
+    /// collections, and the sources whose posts they opened. The ones nothing speaks for are not here.
+    private func sourceInterest() async throws -> [String: Double] {
+        let now = Date()
+        let filters = Settings.usedFilters.map { filter in
+            (filter, filter.weight(at: now),
+             filter.nodeIDs.isEmpty ? nil : TaxonomyStore.shared.feedURLs(inSubtreesOf: filter.nodeIDs))
+        }
+        var interest: [String: Double] = [:]
+        for collection in try await sourceCollectionStore.allCollections() {
+            for member in try await sourceCollectionStore.members(collectionID: collection.id) {
+                interest[OPMLParser.normalizeURL(member.sourceURL)] = 30
+            }
+        }
+        let (stored, opened) = try await db.read { db in
+            (try Set(String.fetchAll(db, sql: "SELECT DISTINCT source_url FROM feed_item")),
+             try String.fetchAll(db, sql: "SELECT DISTINCT source_url FROM feed_item WHERE clicked_at IS NOT NULL"))
+        }
+        for url in opened { interest[url, default: 0] += 5 }
+        let byURL = registry.lookupSnapshot().sourcesByNormalizedURL
+        return await Self.addingFilterUse(filters, to: interest, sources: stored.compactMap { url in
+            byURL[OPMLParser.normalizeURL(url)].map { (url, $0) }
+        })
+    }
+
+    /// Away from the main actor: it can be every source of the catalogue against twenty filters.
+    @concurrent
+    private nonisolated static func addingFilterUse(
+        _ filters: [(filter: UsedFilter, weight: Double, topicURLs: Set<String>?)],
+        to interest: [String: Double],
+        sources: [(url: String, source: FeedSource)]
+    ) async -> [String: Double] {
+        var interest = interest
+        for (url, source) in sources {
+            let language = normalizedLanguageCode(source.language)
+            for (filter, weight, topicURLs) in filters {
+                if let region = filter.region, source.region != region, !source.region.hasPrefix(region + "/") { continue }
+                if !filter.languages.isEmpty, language.map(filter.languages.contains) != true { continue }
+                if topicURLs?.contains(url) == false { continue }
+                switch FeedLoader.ContentType(rawValue: filter.contentType) ?? .all {
+                case .all: break
+                case .text: guard source.mediaKind == .text, !source.isYouTube else { continue }
+                case .video: guard source.mediaKind == .video || source.isYouTube else { continue }
+                case .audio: guard source.mediaKind == .audio else { continue }
+                case .forum: guard source.mediaKind == .forum else { continue }
+                }
+                interest[url, default: 0] += weight
+            }
+        }
+        return interest
     }
 
     /// Batch cap: enforce 50-item-per-source limit for multiple sources in a
@@ -8384,33 +8559,17 @@ final class FeedStore {
         guard now - last > 604800 else { return } // 7 days
 
         do {
-            let smartFeedCutoff = Int(
-                Date().addingTimeInterval(-SmartFeedStore.retentionInterval)
-                    .timeIntervalSince1970
-            )
+            await performLightExpurgo()
             try await db.write { db in
-                try db.execute(
-                    sql: "DELETE FROM smart_feed_item WHERE matched_at < ?",
-                    arguments: [smartFeedCutoff]
-                )
-                try db.execute(sql: """
-                    DELETE FROM feed_item
-                    WHERE fetched_at < ?
-                      AND id NOT IN (SELECT item_id FROM bookmark_item)
-                      AND id NOT IN (SELECT item_id FROM smart_feed_item)
-                      AND NOT EXISTS (
-                          SELECT 1 FROM source_history_access sha
-                          WHERE sha.source_url = feed_item.source_url
-                            AND sha.last_accessed_at >= ?
-                      )
-                """, arguments: [
-                    Int(Date().addingTimeInterval(-2592000).timeIntervalSince1970),
-                    Int(Date().addingTimeInterval(-2592000).timeIntervalSince1970),
-                ])
                 try db.execute(sql: "DELETE FROM source_history_access WHERE last_accessed_at < ?",
                                arguments: [Int(Date().addingTimeInterval(-2592000).timeIntervalSince1970)])
             }
-            try await db.vacuum()
+            // It rewrites the whole file, and only gives something back when much of it is empty.
+            let emptyShare = try await db.read { db in
+                Double(try Int.fetchOne(db, sql: "PRAGMA freelist_count") ?? 0)
+                    / Double(max(1, try Int.fetchOne(db, sql: "PRAGMA page_count") ?? 1))
+            }
+            if emptyShare > 0.25 { try await db.vacuum() }
             UserDefaults.standard.set(now, forKey: lastKey)
             Log.db.info("Heavy maintenance complete")
         } catch {

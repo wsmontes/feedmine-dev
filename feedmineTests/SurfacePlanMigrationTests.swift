@@ -552,6 +552,136 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertEqual(order.map(\.title), ["subject", "known", "folha", "times", "blog"])
     }
 
+    /// Nothing in the first 200 sources: it goes on by itself, stops where it finds, and goes on again when asked.
+    func testASearchGoesOnUntilItFindsAndThenWhenAsked() async throws {
+        let sources = (0..<900).map { Self.exampleSource(url: "https://s\($0).example.com/feed.xml") }
+        let transport = SearchTransport(findingOnRequests: [450, 700])
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        store.registry.sources = sources
+
+        store.search("zyxwvut", includeSources: false, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+        XCTAssertEqual(store.searchScannedSourceCount, 600, "in groups of 200, and no further than where it found")
+        XCTAssertEqual(store.unifiedSearchResults.localItems.count, 1)
+        XCTAssertTrue(store.searchCanContinue)
+        let stored = try await store.db.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM feed_item WHERE title = 'Weather'") }
+        XCTAssertEqual(stored, 599, "all that is read is stored, whether or not it was looked for")
+
+        store.continueSearch()
+        XCTAssertFalse(store.searchScanCompleted)
+        await waitUntilSweepEnds(store)
+        XCTAssertEqual(store.searchScannedSourceCount, 800)
+        XCTAssertEqual(store.unifiedSearchResults.localItems.count, 2)
+
+        store.continueSearch()
+        await waitUntilSweepEnds(store)
+        XCTAssertEqual(store.searchScannedSourceCount, 900)
+        XCTAssertFalse(store.searchCanContinue, "there is no one left to ask")
+        let asked = await transport.asked
+        XCTAssertEqual(asked.count, 900)
+        XCTAssertEqual(Set(asked).count, 900, "no one is asked twice")
+    }
+
+    /// A search that goes far brings more in a day than the launch cleanup used to take out in a month.
+    func testTheStoreLetsGoOfWhatIsOldAndOfWhatDoesNotFit() async throws {
+        let store = try FeedStore(inMemory: true)
+        let now = Date()
+        _ = await store.persistFetchedItems((0..<1_300).map { index in
+            FeedItem(
+                id: "\(index)", sourceTitle: "s", sourceURL: "https://s\(index % 40).example.com/feed", category: "",
+                title: index == 1_299 ? "Madonna" : "Weather", excerpt: "", url: "https://example.com/\(index)",
+                imageURL: nil, publishedAt: now.addingTimeInterval(Double(-index) * 60), language: "en"
+            )
+        })
+        _ = try await store.createSmartFeed(name: "Madonna", query: "madonna", includeSources: true, includeContents: true)
+        try await store.db.write { db in
+            try db.execute(sql: "UPDATE feed_item SET fetched_at = 1 WHERE CAST(id AS INTEGER) < 600")
+        }
+        await store.performLightExpurgo(keepingAtMost: 100)
+        let kept = try await store.db.read { db in
+            try Int.fetchAll(db, sql: "SELECT CAST(id AS INTEGER) FROM feed_item ORDER BY 1")
+        }
+        XCTAssertEqual(kept, Array(600..<699) + [1_299], "the newest, and what a followed term holds")
+    }
+
+    /// The reader's own filters decide what stays: a page they come back to is not the one that empties.
+    func testTheStoreKeepsWhatTheReadersFiltersShow() async throws {
+        let before = Settings.usedFilters
+        defer { Settings.usedFilters = before }
+        let now = Date()
+        let japanese = UsedFilter(languages: ["ja"]), podcasts = UsedFilter(contentType: FeedLoader.ContentType.audio.rawValue)
+        var used = UsedFilter.noting(podcasts, in: [], at: now.addingTimeInterval(-60 * 86_400))
+        used = UsedFilter.noting(japanese, in: used, at: now.addingTimeInterval(-86_400))
+        used = UsedFilter.noting(japanese, in: used, at: now)
+        used = UsedFilter.noting(japanese, in: used, at: now)
+        XCTAssertEqual(used.map(\.days), [2, 1], "twice in a day is one day")
+        XCTAssertEqual(UsedFilter.noting(UsedFilter(), in: used, at: now), used, "no filter is not a preference")
+        Settings.usedFilters = used
+
+        let store = try FeedStore(inMemory: true)
+        func source(_ name: String, _ language: String, _ kind: MediaKind = .text) -> FeedSource {
+            FeedSource(title: name, url: "https://\(name).example.com/feed", category: "", region: "global",
+                       mediaKind: kind, language: language)
+        }
+        let sources = [source("ja", "ja"), source("audio", "en", .audio), source("other", "en"), source("saved", "en")]
+        store.registry.sources = sources
+        _ = await store.persistFetchedItems(sources.enumerated().flatMap { place, source in
+            (0..<10).map { index in
+                FeedItem(
+                    id: "\(source.title)-\(index)", sourceTitle: source.title, sourceURL: source.url, category: "",
+                    title: "Post", excerpt: "", url: source.url + "/\(index)", imageURL: nil,
+                    // The ones the reader's filters show are the oldest here.
+                    publishedAt: now.addingTimeInterval(Double(place * 100 - index) * 60 - 86_400), language: source.language
+                )
+            }
+        })
+        try await store.toggleBookmark(itemID: "saved-9")
+        func kept() async throws -> [String] {
+            try await store.db.read { try String.fetchAll($0, sql: "SELECT id FROM feed_item") }
+        }
+        await store.performLightExpurgo(keepingAtMost: 16)
+        let first = try await kept()
+        XCTAssertEqual(first.filter { $0.hasPrefix("ja-") }.count, 10, "used today, and on two days")
+        XCTAssertEqual(first.filter { $0.hasPrefix("audio-") }.sorted(), (0..<5).map { "audio-\($0)" }, "used once, long ago")
+        XCTAssertEqual(first.count, 16)
+        XCTAssertTrue(first.contains("saved-9"), "what is saved never leaves")
+
+        try await store.db.write { try $0.execute(sql: "UPDATE feed_item SET fetched_at = fetched_at - 40 * 86400") }
+        await store.performLightExpurgo()
+        let later = try await kept()
+        XCTAssertEqual(Set(later), Set(first), "forty days later the reader's filters still have their posts")
+    }
+
+    /// Without an answer from anyone there is no network, and thousands more would say the same.
+    func testASearchNobodyAnswersDoesNotGoOnByItself() async throws {
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: RecordingFeedTransport()))
+        store.registry.sources = (0..<500).map { Self.exampleSource(url: "https://s\($0).example.com/feed.xml") }
+        store.search("zyxwvut", includeSources: false, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+        XCTAssertEqual(store.searchScannedSourceCount, 200)
+        XCTAssertTrue(store.searchCanContinue)
+    }
+
+    /// Stopped halfway, it can be taken up again, and whoever had not answered is asked again.
+    func testASearchIsStoppedAndTakenUpAgain() async throws {
+        let transport = SearchTransport(findingOnRequests: [])
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        store.registry.sources = (0..<600).map { Self.exampleSource(url: "https://s\($0).example.com/feed.xml") }
+        store.search("zyxwvut", includeSources: false, demandOnlineContent: true)
+        let deadline = Date().addingTimeInterval(20)
+        while store.searchScannedSourceCount < 230, Date() < deadline { await Task.yield() }
+        store.stopSearch()
+        let checked = store.searchScannedSourceCount
+        XCTAssertFalse(store.isSearchScanning)
+        XCTAssertTrue(store.searchScanCompleted)
+        XCTAssertTrue(store.searchCanContinue)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(store.searchScannedSourceCount, checked, "stopped is stopped")
+        store.continueSearch()
+        await waitUntilSweepEnds(store)
+        XCTAssertEqual(store.searchScannedSourceCount, 600)
+    }
+
     func testWordsAreSeparateAndQuotesKeepAPhrase() {
         let expression = SearchExpression(terms: SearchExpression.words(of: "“Clint Eastwood” morreu -filme"))
         XCTAssertEqual(expression.requiredTerms, ["Clint Eastwood", "morreu"])
@@ -731,4 +861,25 @@ final class SurfacePlanMigrationTests: XCTestCase {
 struct FixedSurfaceClock: EditorialClock {
     let milliseconds: Int64
     var now: Date { Date(timeIntervalSince1970: Double(milliseconds) / 1000) }
+}
+
+/// Every source answers with the weather, and the named requests with what is looked for.
+private actor SearchTransport: FeedHTTPTransport {
+    private(set) var asked: [String] = []
+    private let findings: Set<Int>
+
+    init(findingOnRequests findings: Set<Int>) { self.findings = findings }
+
+    func fetch(_ source: FeedSource, validators: HTTPValidators) async -> FetchHTTPResult {
+        asked.append(source.url)
+        let title = findings.contains(asked.count) ? "Zyxwvut sings" : "Weather"
+        let data = Data("""
+            <feed xmlns="http://www.w3.org/2005/Atom"><title>Feed</title>
+            <entry><id>\(source.url)#1</id><title>\(title)</title><link href="\(source.url)/1"/>
+            <updated>\(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600)))</updated></entry></feed>
+            """.utf8)
+        return FetchHTTPResult(
+            data: data, outcome: .success(data), updatedValidators: validators, canonicalURL: source.url
+        )
+    }
 }
