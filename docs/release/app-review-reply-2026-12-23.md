@@ -2,14 +2,14 @@
 
 The same text goes in two places in App Store Connect: "Reply to App Review", with the recording attached, and the
 Notes field of App Review Information (4,000 characters at most). The first paragraph and "in this build" suppose that
-build 62 replaces build 60 in the version. Send nothing before the recording exists.
+build 63 replaces build 60 in the version. Send nothing before the recording exists.
 
 ## Text
 
 ```text
 Hello,
 
-Thank you for the review. The information you asked for is below, and we attach a screen recording made on a physical iPhone. We have also replaced build 60 with build 62, which fixes podcasts whose publishers serve audio over http, fixes a screen that could stay loading after a filter change, and improves search.
+Thank you for the review. The information you asked for is below, and we attach a screen recording made on a physical iPhone. We have also replaced build 60 with build 63, which fixes podcasts whose publishers serve audio over http, fixes a screen that could stay loading after a filter change, improves search, and removes sexually explicit sources from the catalog.
 
 1. SCREEN RECORDING
 Attached. It starts with launching the app and shows first-launch setup, the feed, an article, a podcast, a video, search, filters and saved items. The app has no accounts, no content posted by users and no paid features, so there are no such flows to show.
