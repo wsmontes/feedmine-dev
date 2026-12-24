@@ -688,6 +688,11 @@ final class V2FullRuntime {
         await acquisition.reportArrivals(to: handler)
     }
 
+    /// Says which sites are down each time that changes.
+    func reportSitesDown(to handler: @escaping @Sendable (Set<String>) -> Void) async {
+        await acquisition.reportSitesDown(to: handler)
+    }
+
     /// Puts what the reader's own surfaces downloaded where the feed takes its stories from.
     func keep(_ answer: FeedAnswer) async { await acquisition.keep(answer) }
 

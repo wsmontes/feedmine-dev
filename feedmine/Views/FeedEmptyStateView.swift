@@ -121,6 +121,10 @@ enum FeedEmptyDisplay: Equatable {
         }
     }
 
+    private var isUnanswered: Bool {
+        if case .session(let statement) = self { statement.isUnanswered } else { false }
+    }
+
     var title: String {
         switch mode {
         case .noSourcesEnabled:
@@ -140,6 +144,7 @@ enum FeedEmptyDisplay: Equatable {
             // session published an empty edition, and its own acquisition is stated on the line below
             // rather than in a count the legacy page used to supply.
             guard case .legacy(let facts) = self else {
+                if isUnanswered { return String(localized: "Couldn't load feeds", comment: "Empty state title") }
                 return String(localized: "No articles yet", comment: "Empty state title")
             }
             if facts.isInitial {
@@ -175,7 +180,10 @@ enum FeedEmptyDisplay: Equatable {
         case .noResults:
             return String(localized: "These sources may not have published recently. Try a different topic or check back later.", comment: "Empty state description — no results")
         case .generic:
-            guard case .legacy(let facts) = self else { return circadian }
+            guard case .legacy(let facts) = self else {
+                guard isUnanswered else { return circadian }
+                return String(localized: "The site that hosts these sources is not answering right now. Try again in a few minutes.", comment: "Empty state description")
+            }
             if facts.isInitial {
                 return String(localized: "Fetching articles from \(facts.sourceCount) sources.", comment: "Empty state description")
             } else if facts.fetchErrorCount > 0 && facts.totalFetched == 0 {
@@ -199,7 +207,7 @@ enum FeedEmptyDisplay: Equatable {
         if case .legacy(let facts) = self, case .fetching(_, let fetched, let total) = facts.mode, total > 0 {
             return String(localized: "Fetched \(fetched) of \(total) sources...")
         }
-        guard case .session(let statement) = self, case .generic = statement.mode else { return nil }
+        guard case .session(let statement) = self, case .generic = statement.mode, !isUnanswered else { return nil }
         guard case .noCatalogue = statement.acquisition else {
             return FeedLoadingDisplay.session(statement.acquisition).detail
         }

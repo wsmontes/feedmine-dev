@@ -203,6 +203,11 @@ actor V2Acquisition: FeedCompositionAcquiring {
     /// Says each answer as it comes. Set before `watch`, which composes the sources that will answer.
     func reportArrivals(to handler: @escaping @Sendable (FeedArrival) -> Void) { onArrival = handler }
 
+    private var onSitesDown: (@Sendable (Set<String>) -> Void)?
+
+    /// Says which sites are down each time that changes.
+    func reportSitesDown(to handler: @escaping @Sendable (Set<String>) -> Void) { onSitesDown = handler }
+
     // MARK: - Composition
 
     /// Takes the sources this launch will acquire from and registers the window that starts at the head
@@ -358,6 +363,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
         }
         if isBack || wasDown != refused.isDown(host) {
             Log.feed.info("runtime-v2 site \(isBack ? "back" : "down")")
+            onSitesDown?(refused.sitesDown)
         }
     }
 

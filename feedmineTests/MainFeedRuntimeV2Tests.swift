@@ -1273,6 +1273,31 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         XCTAssertNil(none.disabledSourcesTip)
     }
 
+    /// An empty page whose every site is down says so. "All caught up" would be false: nobody answered.
+    func testAnEmptyPageWhoseSitesAreAllDownSaysTheyAreNotAnswering() throws {
+        let loader = FeedLoader(store: FeedStore.empty())
+        func page(of hosts: Set<String>, down: Set<String>) throws -> FeedEmptyDisplay {
+            let statement = try XCTUnwrap(FeedEmptyStatement.forSession(
+                surface: .empty(.generic), state: .acquiring(sources: 118), report: V2AcquisitionReport(),
+                hosts: hosts, sitesDown: down
+            ))
+            return FeedEmptyDisplay.forSurface(session: statement, mode: .generic, loader: loader)
+        }
+        let videos = try page(of: ["www.youtube.com"], down: ["www.youtube.com"])
+        XCTAssertEqual(videos.title, "Couldn't load feeds")
+        XCTAssertEqual(
+            videos.description(circadian: "circadian"),
+            "The site that hosts these sources is not answering right now. Try again in a few minutes."
+        )
+        XCTAssertNil(videos.progressText)
+        XCTAssertTrue(videos.showActions)
+
+        let mixed = try page(of: ["www.youtube.com", "blog.example.test"], down: ["www.youtube.com"])
+        XCTAssertEqual(mixed.title, "No articles yet")
+        XCTAssertEqual(mixed.description(circadian: "circadian"), "circadian")
+        XCTAssertEqual(try page(of: [], down: []).title, "No articles yet")
+    }
+
     /// Every mode whose runtime owns no acquisition — and the acquiring mode on a selection the session's
     /// plan was not built for — keeps the legacy empty surface: no statement, so the surface reads the same
     /// loader properties it read before this entry point existed.

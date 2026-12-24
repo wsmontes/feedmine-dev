@@ -249,6 +249,7 @@ struct RefusedSources {
     var concernsAnyone: Bool { !refusals.isEmpty || !sites.isEmpty }
 
     func isDown(_ host: String) -> Bool { sites[host].map { $0.refusedInARow >= Self.refusalsOfASiteThatIsDown } ?? false }
+    var sitesDown: Set<String> { Set(sites.keys.filter(isDown)) }
     func mayProbe(_ host: String, at now: Date) -> Bool { sites[host].map { now >= $0.nextProbe } ?? true }
 
     func sitesToProbe(at now: Date) -> [String] { sites.keys.filter { isDown($0) && mayProbe($0, at: now) } }

@@ -1482,6 +1482,22 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(site.asked().count, asked + 1)
     }
 
+    /// The screen is told which sites are down, and told again when they are back.
+    func testTheOwnerSaysWhichSitesAreDown() async throws {
+        let clock = AdvancingClock()
+        let status = Mutex(503)
+        let site = try await watchedSite(channels: 40, others: 0, clock: clock) { status.withLock { $0 } }
+        let told = Mutex<[Set<String>]>([])
+        await site.acquisition.reportSitesDown { sites in told.withLock { $0.append(sites) } }
+        let plan = try resolvedMainPlan(clock: clock)
+        _ = await site.acquisition.acquire(for: plan, reason: .cold, at: clock.now)
+        XCTAssertEqual(told.withLock { $0 }, [["www.youtube.com"]])
+        status.withLock { $0 = 200 }
+        clock.advance(90)
+        _ = await site.acquisition.acquire(for: plan, reason: .replenishment, at: clock.now)
+        XCTAssertEqual(told.withLock { $0 }, [["www.youtube.com"], []])
+    }
+
     /// One request brings a channel's latest fifteen videos, and all of them are kept: the feed lives on them
     /// while the site does not answer.
     func testAChannelsWholeListIsKept() async throws {

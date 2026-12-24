@@ -120102,6 +120102,220 @@
           }
         }
       }
+    },
+    "The site that hosts these sources is not answering right now. Try again in a few minutes.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الموقع الذي يستضيف هذه المصادر لا يستجيب الآن. حاول مرة أخرى بعد بضع دقائق."
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El lloc que allotja aquestes fonts no respon ara mateix. Torna-ho a provar d’aquí a uns minuts."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web, na kterém jsou tyto zdroje, teď neodpovídá. Zkuste to znovu za pár minut."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webstedet med disse kilder svarer ikke lige nu. Prøv igen om et par minutter."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Website, auf der diese Quellen liegen, antwortet gerade nicht. Versuche es in ein paar Minuten erneut."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο ιστότοπος που φιλοξενεί αυτές τις πηγές δεν απαντά αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγα λεπτά."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El sitio que aloja estas fuentes no responde en este momento. Inténtalo de nuevo en unos minutos."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Näiden lähteiden sivusto ei vastaa juuri nyt. Yritä uudelleen muutaman minuutin kuluttua."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le site qui héberge ces sources ne répond pas pour le moment. Réessayez dans quelques minutes."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "האתר שמארח את המקורות האלה לא מגיב כרגע. אפשר לנסות שוב בעוד כמה דקות."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इन स्रोतों को होस्ट करने वाली साइट अभी जवाब नहीं दे रही है। कुछ मिनट बाद फिर कोशिश करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web-mjesto na kojem su ovi izvori trenutačno ne odgovara. Pokušajte ponovno za nekoliko minuta."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az ezeket a forrásokat tároló webhely most nem válaszol. Próbáld újra néhány perc múlva."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Situs yang menampung sumber-sumber ini sedang tidak merespons. Coba lagi dalam beberapa menit."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il sito che ospita queste fonti al momento non risponde. Riprova tra qualche minuto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらのソースを提供しているサイトが現在応答していません。数分後にもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 소스를 제공하는 사이트가 지금 응답하지 않습니다. 몇 분 후에 다시 시도하세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laman yang menempatkan sumber-sumber ini tidak memberi respons sekarang. Cuba lagi dalam beberapa minit."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettstedet med disse kildene svarer ikke akkurat nå. Prøv igjen om noen minutter."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De site waarop deze bronnen staan, reageert nu niet. Probeer het over een paar minuten opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Witryna, na której znajdują się te źródła, teraz nie odpowiada. Spróbuj ponownie za kilka minut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O site que hospeda estas fontes não está respondendo agora. Tente de novo em alguns minutos."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O site que aloja estas fontes não está a responder neste momento. Tente novamente dentro de alguns minutos."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Site-ul care găzduiește aceste surse nu răspunde acum. Încearcă din nou peste câteva minute."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сайт, на котором размещены эти источники, сейчас не отвечает. Попробуйте снова через несколько минут."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web, na ktorom sú tieto zdroje, teraz neodpovedá. Skúste to znova o pár minút."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webbplatsen med de här källorna svarar inte just nu. Försök igen om några minuter."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เว็บไซต์ที่ให้บริการแหล่งข้อมูลเหล่านี้ไม่ตอบสนองในขณะนี้ ลองอีกครั้งในอีกไม่กี่นาที"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kaynakları barındıran site şu anda yanıt vermiyor. Birkaç dakika sonra yeniden deneyin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сайт, на якому розміщено ці джерела, зараз не відповідає. Спробуйте ще раз за кілька хвилин."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trang web lưu trữ các nguồn này hiện không phản hồi. Hãy thử lại sau vài phút."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "托管这些来源的网站目前没有响应。请几分钟后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "託管這些來源的網站目前沒有回應。請幾分鐘後再試。"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El sitio que aloja estas fuentes no responde en este momento. Inténtalo de nuevo en unos minutos."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le site qui héberge ces sources ne répond pas pour le moment. Réessayez dans quelques minutes."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

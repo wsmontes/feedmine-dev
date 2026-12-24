@@ -173,6 +173,8 @@ struct FeedEmptyStatement: Equatable {
     /// it: the figures are the catalogue the session was offered and how many sources the acquisition
     /// owner took on.
     let acquisition: MainFeedLoadingStatement
+    /// Every site of this feed is refusing requests: the page is empty because nobody answered.
+    var isUnanswered = false
 
     /// The statement one session's surface and acquisition state produce.
     ///
@@ -181,12 +183,15 @@ struct FeedEmptyStatement: Equatable {
     static func forSession(
         surface: MainFeedSessionSurface,
         state: MainFeedSessionState,
-        report: V2AcquisitionReport?
+        report: V2AcquisitionReport?,
+        hosts: Set<String> = [],
+        sitesDown: Set<String> = []
     ) -> FeedEmptyStatement? {
         guard case .empty(let mode) = surface else { return nil }
         return FeedEmptyStatement(
             mode: mode,
-            acquisition: MainFeedLoadingStatement.forSession(state: state, report: report)
+            acquisition: MainFeedLoadingStatement.forSession(state: state, report: report),
+            isUnanswered: !hosts.isEmpty && hosts.isSubset(of: sitesDown)
         )
     }
 }
@@ -225,6 +230,9 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// Both are the waiting screen's, and nothing else reads them.
     private(set) var arrivals = FeedArrivals()
     private(set) var catalogueKinds: [MediaKind: Int] = [:]
+    /// The sites this feed asks, and the ones that are down. Only the empty page reads them.
+    private var catalogueHosts: Set<String> = []
+    private var sitesDown: Set<String> = []
     /// The session's own counters, when this launch has one, for the diagnostics line.
     var sessionDiagnostics: String { sessionState.diagnostic }
 
@@ -251,7 +259,9 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         return FeedEmptyStatement.forSession(
             surface: surface,
             state: sessionState,
-            report: acquisitionReport
+            report: acquisitionReport,
+            hosts: catalogueHosts,
+            sitesDown: sitesDown
         )
     }
 
@@ -589,7 +599,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 : await self?.launchSources(for: surface.plan.plan, loader: loader)
             guard !Task.isCancelled, let self else { return }
             if let launch, case .acquiring = self.sessionState {
-                self.catalogueKinds = launch.descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
+                self.catalogueChanged(to: launch.descriptors)
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
             await full.planReplaced(surface.plan, descriptors: launch?.descriptors, sources: launch?.facts)
@@ -792,6 +802,9 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             await full.reportArrivals { [weak self] arrival in
                 Task { @MainActor in self?.arrivals.add(arrival) }
             }
+            await full.reportSitesDown { [weak self] sites in
+                Task { @MainActor in self?.sitesDown = sites }
+            }
             self.presentation.sourcesChanged()
             await full.watch(
                 descriptors: launch.descriptors,
@@ -804,7 +817,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 // written even when the restore already painted: the surface reads its own snapshot, and
                 // the statement is what the loading chrome would say if there were no page.
                 self.acquisitionReport = report
-                self.catalogueKinds = launch.descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
+                self.catalogueChanged(to: launch.descriptors)
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
             await full.waitForDelivery()
@@ -818,6 +831,12 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             }
             self.openingEnded()
         }
+    }
+
+    private func catalogueChanged(to descriptors: [V2AcquisitionSourceDescriptor]) {
+        catalogueKinds = descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
+        // One without a host is never down.
+        catalogueHosts = Set(descriptors.map { $0.host ?? "" })
     }
 
     /// The app's durable user-state port for a runtime card: the two databases a bookmark has to be
