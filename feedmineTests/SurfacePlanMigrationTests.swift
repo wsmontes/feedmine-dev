@@ -462,6 +462,60 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertEqual(searched.count, 2, "a search from inside the term still asks every source")
     }
 
+    /// "Madonna" brought every post of a Catholic publisher, a university and a podcast that had once spoken of her.
+    func testAFollowedTermHoldsWhatIsAboutIt() async throws {
+        func source(_ title: String, _ about: String = "", tags: [String] = []) -> FeedSource {
+            FeedSource(
+                title: title, url: "https://\(title.filter(\.isLetter).lowercased()).example.com/feed", category: "",
+                region: "global", mediaKind: .text, language: "en", sourceDescription: about, tags: tags
+            )
+        }
+        let about = [source("Madonna"), source("Madonna Covers", tags: ["Madonna", "design"])]
+        let mentioning = [
+            source("88 Podcast", "Albums from Radiohead and Madonna to Dr. Dre"),
+            source("Panama Blog", tags: ["madonna"]),
+            source("Madonna House", tags: ["catholic"]),
+        ]
+        let store = try FeedStore(inMemory: true)
+        store.registry.sources = about + mentioning
+        _ = await store.persistFetchedItems((about + mentioning).flatMap { source in
+            ["Unrelated", "Madonna sings"].map { title in
+                FeedItem(
+                    id: source.title + title, sourceTitle: source.title, sourceURL: source.url, category: "",
+                    title: title, excerpt: "", url: source.url + "/" + title.filter(\.isLetter), imageURL: nil,
+                    publishedAt: Date(), language: "en"
+                )
+            }
+        })
+        let everything = Set((about + mentioning).map { $0.title + "Madonna sings" })
+        let expected = everything.union(about.map { $0.title + "Unrelated" })
+
+        let followed = try await store.createSmartFeed(
+            name: "Madonna", query: "madonna", includeSources: true, includeContents: true
+        )
+        var held = try await store.smartFeedStore.cachedItems(smartFeedID: followed.id)
+        XCTAssertEqual(Set(held.map(\.id)), expected)
+
+        // One followed before this rule still holds the others, and loses them when it is opened.
+        try await store.smartFeedStore.cache(itemIDs: ["Panama BlogUnrelated"], for: followed.id)
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+        store.setPreset(.smartFeed(smartFeedID: followed.id, smartFeedName: followed.name))
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            try await Task.sleep(for: .milliseconds(20))
+            held = try await store.smartFeedStore.cachedItems(smartFeedID: followed.id)
+        } while Set(held.map(\.id)) != expected && Date() < deadline
+        XCTAssertEqual(Set(held.map(\.id)), expected)
+
+        // Whoever searches among the sources alone follows the sources.
+        let sourcesOnly = try await store.createSmartFeed(
+            name: "Sources", query: "madonna", includeSources: true, includeContents: false
+        )
+        held = try await store.smartFeedStore.cachedItems(smartFeedID: sourcesOnly.id)
+        XCTAssertTrue(held.contains { $0.id == "Panama BlogUnrelated" })
+    }
+
     /// The word on everyone's lips is in the newspapers first.
     func testASearchAsksTheReadersNewspapersBeforeTheRest() {
         func source(_ name: String, language: String, nature: String, activity: String) -> FeedSource {

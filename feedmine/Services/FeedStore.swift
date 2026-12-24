@@ -7656,8 +7656,11 @@ final class FeedStore {
                 [item.sourceTitle, item.sourceURL, item.category].joined(separator: " ")
             )
         }
-        let sourceMatch = definition.includeSources
-            && (positiveExpression.matchesWords(sourceText) || positiveExpression.isJoined(in: source?.title ?? item.sourceTitle))
+        // Among the sources alone, all the search lists are followed. Otherwise the posts speak for themselves, and
+        // only a source about the term brings the ones that do not name it.
+        let sourceMatch = definition.includeSources && (definition.includeContents
+            ? positiveExpression.isSubject(ofSourceNamed: source?.title ?? item.sourceTitle, tags: source?.tags)
+            : positiveExpression.matchesWords(sourceText) || positiveExpression.isJoined(in: source?.title ?? item.sourceTitle))
         let searchedText = [
             definition.includeContents ? contentText : "",
             definition.includeSources ? sourceText : "",
@@ -7818,7 +7821,16 @@ final class FeedStore {
                 scheduleSourceEnablementRefresh()
                 return
             }
-            let items = try await smartFeedStore.cachedItems(smartFeedID: id)
+            var items = try await smartFeedStore.cachedItems(smartFeedID: id)
+            // What an earlier rule let in goes out.
+            let allowedURLs = try await smartFeedAllowedSourceURLs(smartFeed.definition)
+            let strangers = Set(items.filter {
+                !smartFeedMatches($0, definition: smartFeed.definition, allowedSourceURLs: allowedURLs)
+            }.map(\.id))
+            if !strangers.isEmpty {
+                try await smartFeedStore.remove(itemIDs: strangers, from: id)
+                items.removeAll { strangers.contains($0.id) }
+            }
             guard case .smartFeed(let activeID, _) = activePreset,
                   activeID == id else { return }
             activeSmartFeedItemIDs = Set(items.map(\.id))

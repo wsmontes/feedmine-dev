@@ -82,6 +82,19 @@ struct SearchExpression: Equatable, Hashable, Sendable {
         requiredTerms.count > 1 && Self.normalized(name).contains(Self.normalized(requiredTerms.joined()))
     }
 
+    /// Whether a source is about the term, and not only a mention of it: it is called that, or carries it in its name
+    /// and has it as a subject. Without known subjects (`nil`) the name is enough.
+    nonisolated func isSubject(ofSourceNamed name: String, tags: [String]?) -> Bool {
+        if isJoined(in: name) || Self.normalized(name) == Self.normalized(requiredTerms.joined(separator: " ")) {
+            return true
+        }
+        guard matchesWords(name) else { return false }
+        guard let tags else { return true }
+        let subjects = Set(tags.map(Self.normalized))
+        return subjects.contains(Self.normalized(requiredTerms.joined(separator: " ")))
+            || requiredTerms.allSatisfy { subjects.contains(Self.normalized($0)) }
+    }
+
     var terms: [SearchTerm] {
         requiredTerms.compactMap { SearchTerm(text: $0, isExcluded: false) }
             + excludedTerms.compactMap { SearchTerm(text: $0, isExcluded: true) }

@@ -787,6 +787,33 @@ final class SmartFeedStore {
         }
     }
 
+    /// Takes items out, and forgets the sources learned from them alone.
+    func remove(itemIDs: Set<String>, from smartFeedID: Int64) async throws {
+        try await contentDB.write { db in
+            for itemID in itemIDs {
+                try db.execute(
+                    sql: "DELETE FROM smart_feed_item WHERE smart_feed_id = ? AND item_id = ?",
+                    arguments: [smartFeedID, itemID]
+                )
+            }
+            let kept = try Set(String.fetchAll(db, sql: """
+                SELECT DISTINCT fi.source_url
+                FROM smart_feed_item sfi
+                JOIN feed_item fi ON fi.id = sfi.item_id
+                WHERE sfi.smart_feed_id = ?
+                """, arguments: [smartFeedID]).map(OPMLParser.normalizeURL))
+            let learned = try String.fetchAll(
+                db, sql: "SELECT source_url FROM smart_feed_source WHERE smart_feed_id = ?", arguments: [smartFeedID]
+            )
+            for sourceURL in learned where !kept.contains(sourceURL) {
+                try db.execute(
+                    sql: "DELETE FROM smart_feed_source WHERE smart_feed_id = ? AND source_url = ?",
+                    arguments: [smartFeedID, sourceURL]
+                )
+            }
+        }
+    }
+
     func prioritizedSourceURLs(smartFeedID: Int64) async throws -> [String] {
         try await contentDB.read { db in
             try String.fetchAll(db, sql: """
