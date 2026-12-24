@@ -351,5 +351,11 @@ final class CatalogIdentityContractTests: XCTestCase {
 
         imported = try store.userRepo.loadImportedSources()
         XCTAssertEqual(imported.count, 0, "SQLite imported_source table should be empty")
+
+        let relaunched = FeedLoader(store: store)
+        XCTAssertEqual(relaunched.removedSourceURLs, loader.removedSourceURLs, "its stored cards stay away")
+        relaunched.importPipeline = loader.importPipeline
+        _ = await relaunched.importFeeds(urls: ["https://example.com/feed.xml?auth=secret"])
+        XCTAssertTrue(FeedLoader(store: store).removedSourceURLs.isEmpty, "added again, it is back")
     }
 }

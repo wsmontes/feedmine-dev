@@ -155,11 +155,13 @@ final class FunctionalJourneyTests: XCTestCase {
         launch()
         let card = try findCard()
         let source = source(of: card)
+        // Papers of one group share their name and their stories: the card itself is what must go.
+        let turnedOff = app.descendants(matching: .any)[card.identifier]
         openMenu(of: card, "View Source")
         tap(app.buttons["Disable"], "Disable", timeout: 20)
         XCTAssertTrue(app.buttons["Enable"].waitForExistence(timeout: 10))
         tap(app.navigationBars.buttons["Done"], "Done")
-        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 && !self.sourcesOnScreen().contains(source) },
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 && !turnedOff.exists },
                       "\(source) was turned off and is still in the feed")
         for _ in 0..<12 {
             app.swipeUp()
@@ -247,13 +249,13 @@ final class FunctionalJourneyTests: XCTestCase {
         // Clear of the home indicator, which takes the touches at the edge of the screen.
         for _ in 0..<6 where !clear.isHittable || clear.frame.maxY > app.frame.height - 60 { app.swipeUp() }
         XCTAssertFalse(app.staticTexts["0 articles read"].exists, "An opened article was read")
-        XCTAssertFalse(app.staticTexts["0 bookmarks"].exists, "A saved card is a bookmark")
+        XCTAssertFalse(app.staticTexts["Bookmarks: 0"].exists, "A saved card is a bookmark")
         tap(app.buttons["Clear Read History"], "Clear Read History")
         tap(app.buttons["Clear All"].firstMatch, "Clear All")
         XCTAssertTrue(app.staticTexts["0 articles read"].waitForExistence(timeout: 10))
         tap(clear, "Clear All Bookmarks")
         tap(app.buttons["Clear All"].firstMatch, "Clear All")
-        XCTAssertTrue(app.staticTexts["0 bookmarks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Bookmarks: 0"].waitForExistence(timeout: 10))
         tap(app.navigationBars.buttons["Done"], "Done")
 
         choosePreset("Last clicked")

@@ -624,6 +624,8 @@ final class FeedLoader {
             let lists = try await store.allBookmarkLists()
             bookmarkLists = lists
             await store.reloadBookmarks()
+            // The open box shows what it holds now: it may have been opened while a card was still being saved.
+            if let openBox = selectedBookmarkListID { selectedBookmarkListID = openBox }
         } catch {
             Log.feed.error("refreshBookmarkState error: \(error)")
         }
@@ -1299,8 +1301,6 @@ final class FeedLoader {
         Task {
             try? await store.toggleBookmark(itemID: itemID, listID: listID ?? openBox)
             await refreshBookmarkState()
-            // The open box shows what it holds now.
-            if let openBox, selectedBookmarkListID == openBox { selectedBookmarkListID = openBox }
         }
     }
 
@@ -1467,7 +1467,8 @@ final class FeedLoader {
     /// Sources join the reader's list in one way, whatever they came from.
     private func add(_ sources: [FeedSource]) async {
         guard !sources.isEmpty else { return }
-        removedSourceURLs.subtract(sources.map { OPMLParser.normalizeURL($0.url) })
+        let back = removedSourceURLs.intersection(sources.map { OPMLParser.normalizeURL($0.url) })
+        if !back.isEmpty { keepRemoved(removedSourceURLs.subtracting(back)) }
         store.registry.append(sources)
         await addedSourcesChanged()
         await fetchAndReloadAfterImport(sources)
@@ -1484,15 +1485,25 @@ final class FeedLoader {
     /// The sources the reader brought, which are the ones the reader can take away.
     var addedSources: [FeedSource] { store.registry.sources.filter { $0.region == "imported" } }
 
-    /// Taken away in this launch: their cards leave the page on screen too.
-    @ObservationIgnored private(set) var removedSourceURLs: Set<String> = []
+    /// Taken away by the reader: their cards leave the page on screen, and those stored do not come back at the
+    /// next launch.
+    @ObservationIgnored private(set) lazy var removedSourceURLs = store.userRepo.removedSourceURLs()
+
+    private func keepRemoved(_ urls: Set<String>) {
+        removedSourceURLs = urls
+        do {
+            try store.userRepo.saveRemovedSourceURLs(urls)
+        } catch {
+            Log.import_.error("Failed to persist removed sources: \(error)")
+        }
+    }
 
     func removeAddedSource(_ sourceURL: String) async {
         let identity = OPMLParser.normalizeURL(sourceURL)
         guard addedSources.contains(where: { OPMLParser.normalizeURL($0.url) == identity }) else { return }
         // Off is a mark kept by address: added again, the source must not come back turned off.
         if !store.registry.isSourceEnabled(sourceURL) { store.registry.toggleSource(sourceURL) }
-        removedSourceURLs.insert(identity)
+        keepRemoved(removedSourceURLs.union([identity]))
         await store.registry.remove(normalizedURL: identity)
         await addedSourcesChanged()
     }

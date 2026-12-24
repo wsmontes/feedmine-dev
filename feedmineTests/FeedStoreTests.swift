@@ -4639,6 +4639,28 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(store.visibleItems.map(\.id), [])
     }
 
+    /// Saving a card of the feed takes a moment: a box opened meanwhile shows it when it is stored.
+    func testABoxOpenedWhileACardIsBeingSavedShowsIt() async throws {
+        let store = try FeedStore(inMemory: true)
+        let loader = FeedLoader(store: store)
+        let post = FeedItem(id: "saved", sourceTitle: "S", sourceURL: "https://coffee.com/feed",
+                            category: "Coffee", title: "Saved", excerpt: "E",
+                            url: "https://coffee.com/1", imageURL: nil, publishedAt: Date(),
+                            audioURL: nil, duration: nil, region: "global")
+        _ = await store.persistFetchedItems([post])
+        let lists = try await store.allBookmarkLists()
+        let box = try XCTUnwrap(lists.first?.id)
+        loader.selectedBookmarkListID = box
+        for _ in 0..<50 where !store.isBookmarkFeed { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(store.visibleItems.map(\.id), [])
+
+        // What the runtime does: it writes the box itself, and then tells the loader.
+        try await store.toggleBookmark(itemID: "saved", listID: box)
+        await loader.refreshBookmarkState()
+        for _ in 0..<50 where store.visibleItems.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(store.visibleItems.map(\.id), ["saved"])
+    }
+
     /// A box takes no reload, so a filter chosen over it left "Loading your feed" on the screen for good.
     func testChoosingAFilterOverAnOpenBoxShowsTheFeed() async throws {
         try await assertLeavesTheBox { $0.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"]) }

@@ -971,6 +971,29 @@ extension UserStateStore {
         }
     }
 
+    private static let removedSourcesKey = "removed_sources"
+
+    /// The sources the reader added and then took away.
+    func removedSourceURLs() -> Set<String> {
+        let stored = try? db.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT value FROM user_metadata WHERE key = ?", arguments: [Self.removedSourcesKey]
+            )
+        }
+        guard let stored else { return [] }
+        return (try? JSONDecoder().decode(Set<String>.self, from: Data(stored.utf8))) ?? []
+    }
+
+    func saveRemovedSourceURLs(_ urls: Set<String>) throws {
+        let value = String(decoding: try JSONEncoder().encode(urls), as: UTF8.self)
+        try db.write { db in
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO user_metadata (key, value) VALUES (?, ?)",
+                arguments: [Self.removedSourcesKey, value]
+            )
+        }
+    }
+
     /// Load imported sources from user.sqlite.
     func loadImportedSources() throws -> [FeedSource] {
         try db.read { db in
