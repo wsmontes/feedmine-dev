@@ -9,7 +9,7 @@ build 63 replaces build 60 in the version. Send nothing before the recording exi
 ```text
 Hello,
 
-Thank you for the review. The information you asked for is below, and we attach a screen recording made on a physical iPhone. We have also replaced build 60 with build 63, which fixes podcasts whose publishers serve audio over http, fixes a screen that could stay loading after a filter change, improves search, and removes sexually explicit sources from the catalog.
+Thank you for the review. The information you asked for is below, and we attach a screen recording made on a physical iPhone. We have also replaced build 60 with build 63, which fixes podcasts whose publishers serve audio over http, fixes a screen that could stay loading after a filter change, improves search, and removes several sources with sexually explicit content from the catalog.
 
 1. SCREEN RECORDING
 Attached. It starts with launching the app and shows first-launch setup, the feed, an article, a podcast, a video, search, filters and saved items. The app has no accounts, no content posted by users and no paid features, so there are no such flows to show.
