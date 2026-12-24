@@ -57,6 +57,24 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertFalse(cardTitled(secondTitle).exists, "\(secondTitle) was taken out of the box")
     }
 
+    /// It stayed on "Loading your feed" for good: the box refused the page the filter asked for.
+    func testALanguageChosenOverAnOpenBoxBringsItsFeed() throws {
+        launch()
+        let card = try findCard()
+        let title = title(of: card)
+        card.buttons["card.bookmark"].tap()
+        openFirstBox()
+        XCTAssertTrue(cardTitled(title).waitForExistence(timeout: 20), "\(title) must be in its box")
+
+        tap(app.buttons["filter-button"], "Filters")
+        let portuguese = app.buttons["language-pt"]
+        for _ in 0..<8 where !portuguese.isHittable { app.swipeUp(velocity: 400) }
+        tap(portuguese, "Portuguese")
+        tap(app.buttons["filter-done"], "Done")
+        XCTAssertTrue(waitUntil(60) { self.cards.count > 1 && !self.cardTitled(title).exists }, "The feed must come")
+        XCTAssertFalse(app.staticTexts["Favorites"].exists, "The box is closed")
+    }
+
     func testACollectedSourceHasItsOwnFeedAndFilter() throws {
         launch()
         let card = try findCard()

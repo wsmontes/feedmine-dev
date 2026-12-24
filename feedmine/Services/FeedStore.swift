@@ -252,6 +252,19 @@ final class FeedStore {
         reservoir.clear()
     }
 
+    /// Choosing what the feed shows closes the open box. A box takes no reload (see `applyUpdate`), so a filter
+    /// chosen over it emptied the screen and left it loading for good.
+    private func leaveBookmarkBox() {
+        guard isBookmarkFeed || selectedBookmarkListID != nil else { return }
+        selectedBookmarkListID = nil
+        guard isBookmarkFeed else { return }
+        isBookmarkFeed = false
+        currentMode = .main
+        // The box's posts are not the feed's: none may stay under the new choice, or be kept as its language's page.
+        setVisibleItems([], settlesPhase: false, isUserInitiated: true)
+        startBackgroundRefresh()
+    }
+
     /// Clear bookmark mode and reload the normal feed.
     func clearBookmarkFeed() {
         isBookmarkFeed = false
@@ -3726,6 +3739,7 @@ final class FeedStore {
     }
 
     func setFilter(region: String?, nodeIDs: Set<String>, type: FeedLoader.ContentType, mood: FeedLoader.MoodFilter = .all, languages: Set<String>? = nil) {
+        leaveBookmarkBox()
         // Increment generation BEFORE updating state — every async operation
         // captures this and discards results if a newer filter supersedes it.
         filterGeneration &+= 1
@@ -3990,6 +4004,7 @@ final class FeedStore {
     }
 
     func clearAllFilters() {
+        leaveBookmarkBox()
         filterGeneration &+= 1
         _ = display.advanceEpoch(mode: currentMode, filterGeneration: filterGeneration, presetGeneration: presetGeneration)
         let generation = filterGeneration
@@ -4767,6 +4782,7 @@ final class FeedStore {
     /// "Open Collection Feed") and seeds the main feed with results.
     func setPreset(_ preset: PresetSelector) {
         guard preset != activePreset else { return }
+        leaveBookmarkBox()
         // Its stories take a moment to be read, and until then the screen must not say there are none.
         if preset.isSmartFeed {
             display.setLoadingState(.refreshing)
@@ -8470,6 +8486,8 @@ final class FeedStore {
     /// User refresh: persist threshold-visible cards, then reload/fetch a page
     /// that excludes every durably consumed item.
     func shakeToRefresh() {
+        // A box is a fixed list, with nothing to ask for.
+        guard !isBookmarkFeed else { return }
         if let smartFeedID = activePreset.smartFeedID {
             Task { await refreshSmartFeed(id: smartFeedID) }
             return

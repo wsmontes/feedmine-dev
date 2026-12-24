@@ -4573,6 +4573,53 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(store.visibleItems.map(\.id), [])
     }
 
+    /// A box takes no reload, so a filter chosen over it left "Loading your feed" on the screen for good.
+    func testChoosingAFilterOverAnOpenBoxShowsTheFeed() async throws {
+        try await assertLeavesTheBox { $0.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"]) }
+    }
+
+    func testClearingTheFiltersOverAnOpenBoxShowsTheFeed() async throws {
+        try await assertLeavesTheBox { $0.clearAllFilters() }
+    }
+
+    func testChoosingAPresetOverAnOpenBoxShowsTheFeed() async throws {
+        try await assertLeavesTheBox { $0.setPreset(.editorial(.evergreen)) }
+    }
+
+    /// Shaking the phone over a box has nothing to ask for: the box stays as it is.
+    func testAShakeOverAnOpenBoxLeavesItAlone() async throws {
+        let store = try FeedStore(inMemory: true)
+        store.selectedBookmarkListID = 1
+        store.loadBookmarkFeed(items: [])
+        store.shakeToRefresh()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(store.isBookmarkFeed)
+        if case .preparing = store.feedDisplayPhase { XCTFail("the box is left loading") }
+        XCTAssertNotEqual(store.loadingState, .refreshing)
+    }
+
+    private func assertLeavesTheBox(
+        by choose: (FeedStore) -> Void, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let store = try FeedStore(inMemory: true)
+        let post = FeedItem(id: "kept", sourceTitle: "S", sourceURL: "https://coffee.com/feed",
+                            category: "Coffee", title: "Kept", excerpt: "E",
+                            url: "https://coffee.com/1", imageURL: nil, publishedAt: Date(),
+                            audioURL: nil, duration: nil, region: "global")
+        store.selectedBookmarkListID = 1
+        store.loadBookmarkFeed(items: [post])
+        choose(store)
+        XCTAssertNil(store.selectedBookmarkListID, "the box is still open", file: file, line: line)
+        XCTAssertFalse(store.isBookmarkFeed, file: file, line: line)
+        var isPreparing = true
+        for _ in 0..<600 where isPreparing {
+            try await Task.sleep(for: .milliseconds(10))
+            if case .preparing = store.feedDisplayPhase { isPreparing = true } else { isPreparing = false }
+        }
+        XCTAssertFalse(isPreparing, "the screen never stops loading", file: file, line: line)
+        XCTAssertFalse(store.visibleItems.contains { $0.id == "kept" }, file: file, line: line)
+    }
+
     /// The catalogue does not know what the reader added, and the search has to.
     func testSearchFindsASourceTheReaderAdded() async throws {
         let store = try FeedStore(inMemory: true)

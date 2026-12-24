@@ -2,29 +2,29 @@
   "fileCount": 118,
   "files": [
     {
-      "bytes": 1655048,
+      "bytes": 1655044,
       "path": "Feeds/01_News_&_Current_Affairs/01_News_&_Current_Affairs.opml",
-      "sha256": "3e379487f89fbd2782f2ab517fa744fa037da933e9dfc55938e1846aa915c9f6"
+      "sha256": "464b289fb78af80ae0ba57ba69da0b41c883fd6685aa989ea58b9fcf97f9f678"
     },
     {
-      "bytes": 786742,
+      "bytes": 786738,
       "path": "Feeds/02_Arts_&_Culture/02_Arts_&_Culture.opml",
-      "sha256": "4446914c46da6bbfa71a67a73340c02b167e5a8a9136413b88ba368834e7980c"
+      "sha256": "d7f2de7313591dc561719b2311b8cd47c82ad739a8de509f6d1ac6beabd46678"
     },
     {
-      "bytes": 1419456,
+      "bytes": 1419447,
       "path": "Feeds/03_Entertainment/03_Entertainment.opml",
-      "sha256": "a5043622c0ce1e96c17b4763ad9f4b03901d60cefd3d4e942344b6a0db4a624a"
+      "sha256": "1e005b7bab44c203abd4ede4d1dee698cf269f06e79973795557adc709471a55"
     },
     {
-      "bytes": 940008,
+      "bytes": 940005,
       "path": "Feeds/04_Technology_&_Science/04_Technology_&_Science.opml",
-      "sha256": "1a4e1b6b3ab1dd71bbdd804b3a87268bfd8f514d7de7219686f9921dd72d92b6"
+      "sha256": "3bde09036a59aa024507efc8ec19d807c9ca87e5c7d5a24429faacf8717dfd8c"
     },
     {
-      "bytes": 567048,
+      "bytes": 567042,
       "path": "Feeds/05_Business_&_Industry/05_Business_&_Industry.opml",
-      "sha256": "05ab7f4c5766cbf670dde5253adc71afdb829fa960acf431723424ae6efad0fd"
+      "sha256": "22fb217e5c7ad630db06b5543a283b95b60453ac410a49693706a9ce35fe7f3d"
     },
     {
       "bytes": 497322,
@@ -37,19 +37,19 @@
       "sha256": "2b68d06e9a100613d3d11ed8cfdf2f2fe15ceaee3b7feeaaa5504c88bda879d6"
     },
     {
-      "bytes": 353330,
+      "bytes": 353329,
       "path": "Feeds/08_Food_&_Drink/08_Food_&_Drink.opml",
-      "sha256": "c5defc12ecaaec80012f3c107d8238d5b86310aec77bfd6c3d7285ccea8422df"
+      "sha256": "f3f494cf7d194117b0f0f9bd743eb73b09492a335cf0e2a02fa618dc4a3cc7c9"
     },
     {
       "bytes": 1011339,
       "path": "Feeds/09_Home_&_Living/09_Home_&_Living.opml",
-      "sha256": "ef1d0d5380f6a96b38bbdddf8b80c2d375d23458e6a8edc7ea42a7a5ecbfc3fa"
+      "sha256": "66ec716f61619f47c67f82a84e19b37881b6e7fede11769e48f9517afaccd9df"
     },
     {
-      "bytes": 499995,
+      "bytes": 499993,
       "path": "Feeds/10_Travel_&_Transport/10_Travel_&_Transport.opml",
-      "sha256": "785bd042c3a7e60a0532879428c3d27769603eedf99cca2530b139cd6547ebb2"
+      "sha256": "54da75d9955bfb22f8d881653ee1a9d5a97096486757e2e3b6cd0e647f132a7e"
     },
     {
       "bytes": 605198,
@@ -67,9 +67,9 @@
       "sha256": "caf884e14a200a06cb646d58de392808441b28fbcf9eab2b0899ee7ed6d27454"
     },
     {
-      "bytes": 546257,
+      "bytes": 546244,
       "path": "Feeds/14_Games_&_Hobbies/14_Games_&_Hobbies.opml",
-      "sha256": "d0f6e01d5b4a8ef545c5130090253fd26cc994fccbf1606c64dba6a7024a3632"
+      "sha256": "f6d4e1373bd8d6d307fdb111e240e53a7d7ceb40c58c7d2a5e613691ea658dc6"
     },
     {
       "bytes": 346624,
@@ -82,9 +82,9 @@
       "sha256": "f46faef5ea9608c68559cf833ff9baa6e09948c326f837fe92e1fa12ec00dba5"
     },
     {
-      "bytes": 2800516,
+      "bytes": 2800489,
       "path": "Feeds/17_General_Interests/17_General_Interests.opml",
-      "sha256": "1814383d13439c19ee9ed7e2a7154e4517bb7c2d3f51fde4e39e2453f9324255"
+      "sha256": "f762b782a1fb6c29d20aa00286cb90b40f39c4f8b564eed271c1014b68419adb"
     },
     {
       "bytes": 254931,
@@ -142,9 +142,9 @@
       "sha256": "981eb5d8afaa4f74e38289532be2da44426b7f49fd2fbc9a86bcfd6b642af13f"
     },
     {
-      "bytes": 1482883,
+      "bytes": 1482882,
       "path": "Feeds/90_countries/brazil/brazil.opml",
-      "sha256": "a1e034eb11754967b49aadd341f96806aee7d8a52facf8885e27c21ccac3d83f"
+      "sha256": "16e057fa8daab94ea1cce9df0d04144bc2895d06d208b737d7c20b0d28b0c8ca"
     },
     {
       "bytes": 225193,
@@ -322,9 +322,9 @@
       "sha256": "8f417d72cb3f2778db214bba4f2fdac37c1c384187b2517dfecd9e56ca4ede57"
     },
     {
-      "bytes": 1193349,
+      "bytes": 1193348,
       "path": "Feeds/90_countries/italy/italy.opml",
-      "sha256": "44200c0e02623b91ccc4ef257f8746c6027ae16c6f1b6bdf5f292b5166c4805c"
+      "sha256": "08f835333eb755b772d79d8886f356919880e779d00221f58353bfc04f33df51"
     },
     {
       "bytes": 146976,
@@ -442,9 +442,9 @@
       "sha256": "25fa0d2f9c88a3828619ec249b8dfc636000012751865413e5faafeb7b42999b"
     },
     {
-      "bytes": 554137,
+      "bytes": 554136,
       "path": "Feeds/90_countries/philippines/philippines.opml",
-      "sha256": "1f08ac71a63f83c68faba507f7bc02e585b9f90489d806477e1ccd6a3f2dffab"
+      "sha256": "f7f8483a3aef2a74f05acc8f147c63e46ba11d55e4affca68def0df664fb6992"
     },
     {
       "bytes": 1027247,
@@ -502,9 +502,9 @@
       "sha256": "5285a8aad74e2cafd3e6d83a5617161d20670c465777a3a6b925a0d46a2b0447"
     },
     {
-      "bytes": 318817,
+      "bytes": 318816,
       "path": "Feeds/90_countries/south_africa/south_africa.opml",
-      "sha256": "c95450fc67621b0c9d915b95ef999fccaea0eca8be335f68a510003a583f6d32"
+      "sha256": "97e83fd59c12ea78a0c79e3d622b189720f6290813b398d51b716cc5f9d706d6"
     },
     {
       "bytes": 341116,
@@ -567,14 +567,14 @@
       "sha256": "367235133cf700707674e25b763391ca6a7b898bc2aec16d15473fd2d8c99369"
     },
     {
-      "bytes": 892434,
+      "bytes": 892433,
       "path": "Feeds/90_countries/united_kingdom/united_kingdom.opml",
-      "sha256": "10b459692cb8122f3addb08f0b59789f0a89f8c53eccd248953f2b09c3421cd1"
+      "sha256": "7946d0afa9f834e81edfaae6b6f794cfce6a5eaef7637ce0d8108bde2fef2ecd"
     },
     {
       "bytes": 218089,
       "path": "Feeds/90_countries/uruguay/uruguay.opml",
-      "sha256": "9ff06b7d15297904c3c1717a4122e125f030c0438523c2f79c49cd777a566bbd"
+      "sha256": "58203b11b86d4d66e6918cc3c6187ab579e4ddfbbfa5e5a63071e4d439afdc38"
     },
     {
       "bytes": 971181,
@@ -592,8 +592,8 @@
       "sha256": "152308d0dc6727e4d321caefffc61949e8b0be58f9191234a81576338c93ae04"
     }
   ],
-  "generatedAt": "2026-12-23T15:45:17Z",
-  "revision": 8,
+  "generatedAt": "2026-12-24T04:16:46Z",
+  "revision": 9,
   "schemaVersion": 1,
   "sourceCount": 77254
 }
