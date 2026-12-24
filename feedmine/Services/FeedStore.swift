@@ -4163,7 +4163,8 @@ final class FeedStore {
         return zip(results, isForeign).filter { !$0.1 }.map(\.0) + zip(results, isForeign).filter(\.1).map(\.0)
     }
 
-    /// The one called exactly that, then the ones that carry the words in their name, then the ones that only mention them.
+    /// The one called exactly that, then the ones that carry the words in their name, then the ones that only
+    /// mention them. In each group the ones that stopped publishing go last.
     private func bestSourcesFirst(
         _ sources: [SourceSearchResult], for expression: SearchExpression
     ) -> [SourceSearchResult] {
@@ -4172,7 +4173,8 @@ final class FeedStore {
         }
         let name = SearchExpression.normalized(expression.requiredTerms.joined(separator: " "))
         let isExact = { (source: SourceSearchResult) in SearchExpression.normalized(source.title) == name }
-        let others = sources.filter { !isExact($0) }
+        let others = sources.filter { !isExact($0) && $0.activity != "dormant" }
+            + sources.filter { !isExact($0) && $0.activity == "dormant" }
         return sources.filter(isExact)
             + readersLanguageFirst(others.filter(isNamed), \.language)
             + readersLanguageFirst(others.filter { !isNamed($0) }, \.language)
@@ -4209,7 +4211,7 @@ final class FeedStore {
         var ids = Set(listed.map(\.id))
         var links = Set(listed.map(\.url).filter { !$0.isEmpty })
         let new = applyFilters(found, searching: true)
-            .sorted { $0.publishedAt > $1.publishedAt }
+            .sorted { ($0.statedDate ?? .distantPast) > ($1.statedDate ?? .distantPast) }
             .filter { ids.insert($0.id).inserted && ($0.url.isEmpty || links.insert($0.url).inserted) }
             .prefix(Self.searchStoriesPerSource)
         guard !new.isEmpty else { return }
@@ -4295,6 +4297,7 @@ final class FeedStore {
         let cards = unifiedSearchResults.sources.map { registry.source(forURL: $0.feedURL) ?? $0.sourceReference.feedSource }
         let listedIDs = Set(cards.map(\.id))
         let first = Array(cards.prefix(Self.searchReadySources))
+        let readyIDs = Set(first.map(\.id))
         for source in first { searchSourcePosts[source.id] = .loading }
 
         var sources = first
@@ -4325,7 +4328,7 @@ final class FeedStore {
             guard let self, isCurrentSearch(generation) else { return false }
             let isListed = listedIDs.contains(source.id)
             let posts = await RSSFetcher.$sharesAnswers.withValue(!aboutTerm.contains(source.id)) {
-                await askForSearch(source, isListed: isListed)
+                await askForSearch(source, isListed: isListed, waits: readyIDs.contains(source.id))
             }
             guard isCurrentSearch(generation) else { return false }
             if isListed {
@@ -4353,14 +4356,16 @@ final class FeedStore {
     }
 
     /// Asks one source for its posts and stores them all, matching or not. `nil` when it did not answer.
-    private func askForSearch(_ source: FeedSource, isListed: Bool) async -> [FeedItem]? {
+    private func askForSearch(_ source: FeedSource, isListed: Bool, waits: Bool) async -> [FeedItem]? {
         // P3/P8: the search leads only what no other producer is already refilling.
         let grant = claimSourceDemand([source.url], purpose: .searchSweep)
         guard !grant.led.isEmpty else {
             await waitForRefill(of: source.url)
             return await cachedSourceItems(sourceURLs: [source.url], limit: nil)
         }
-        let result = await LegacyAcquisitionGate.$readerAsked.withValue(true) { await fetcher.fetch(source) }
+        let result = await LegacyAcquisitionGate.$readerAsked.withValue(true) {
+            waits ? await fetcher.fetch(source) : await fetcher.fetchQuickly(source)
+        }
         guard !Task.isCancelled else {
             finishSourceDemand(grant, outcomes: [:])
             return nil

@@ -324,6 +324,42 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertEqual(titles.first, "Madonna", "\(titles)")
     }
 
+    /// "Music" opened with podcasts that stopped years ago. They stay in the list, after the ones still going.
+    func testTheSourcesThatStoppedComeAfterTheOnesStillGoing() async throws {
+        let store = try FeedStore(inMemory: true)
+        let catalogue = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catalogue-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: catalogue) }
+        try Self.writeCatalogue(at: catalogue, title: "Music", feedURL: "https://example.com/exact.xml", activity: "dormant")
+        try Self.writeCatalogue(at: catalogue, id: 2, title: "Music Talk", feedURL: "https://example.com/old.xml", activity: "dormant")
+        try Self.writeCatalogue(at: catalogue, id: 3, title: "The Good Old Music Programme", feedURL: "https://example.com/new.xml")
+        store.searchEngine.replaceCatalog(at: catalogue)
+        store.search("music", includeContents: false, demandOnlineContent: false)
+        await waitUntilSearchSettles(store)
+        XCTAssertEqual(
+            store.unifiedSearchResults.sources.map(\.title), ["Music", "The Good Old Music Programme", "Music Talk"]
+        )
+    }
+
+    /// The first ones listed are worth waiting for; one that does not answer must not hold up the other hundreds.
+    func testOnlyTheFirstSourcesOfASearchAreWaitedForAtLength() async throws {
+        let patient = RecordingFeedTransport(body: Self.feed(titles: ["One"]))
+        let quick = RecordingFeedTransport(body: Self.feed(titles: ["Two"]))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: patient, starterTransport: quick))
+        let podcast = "https://podcast.example.com/feed.xml", newspaper = "https://example.com/news.xml"
+        store.registry.sources = [Self.exampleSource(url: podcast), Self.exampleSource(url: newspaper)]
+        let catalogue = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catalogue-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: catalogue) }
+        try Self.writeCatalogue(at: catalogue, title: "NerdCast", feedURL: podcast)
+        store.searchEngine.replaceCatalog(at: catalogue)
+        store.search("nerd cast", includeContents: true, demandOnlineContent: true)
+        await waitUntilSweepEnds(store)
+        let waited = await patient.requestedURLs(), notWaited = await quick.requestedURLs()
+        XCTAssertEqual(waited, [podcast])
+        XCTAssertEqual(notWaited, [newspaper])
+    }
+
     /// A search fills the feed with the newspapers it asked, and not with the sources about its term.
     func testTheSourcesAboutTheTermDoNotFillTheFeed() async throws {
         let transport = RecordingFeedTransport(body: Self.feed(titles: ["One", "Two"]))
@@ -467,23 +503,25 @@ final class SurfacePlanMigrationTests: XCTestCase {
     }
 
     /// A catalogue of one source, in the shape the source search reads.
-    private static func writeCatalogue(at url: URL, title: String, feedURL: String) throws {
+    private static func writeCatalogue(
+        at url: URL, id: Int = 1, title: String, feedURL: String, activity: String = "active"
+    ) throws {
         let queue = try DatabaseQueue(path: url.path)
         try queue.write { db in
             try db.execute(sql: """
-                CREATE TABLE catalog_source (id INTEGER PRIMARY KEY, title TEXT, request_url TEXT, site_url TEXT,
+                CREATE TABLE IF NOT EXISTS catalog_source (id INTEGER PRIMARY KEY, title TEXT, request_url TEXT, site_url TEXT,
                     display_host TEXT, media_kind TEXT, language TEXT, description TEXT, tags TEXT, nature TEXT,
                     activity TEXT, quality_score REAL, default_enabled INTEGER);
-                CREATE VIRTUAL TABLE catalog_source_fts USING fts5(title, a, b, c, d, e, f);
+                CREATE VIRTUAL TABLE IF NOT EXISTS catalog_source_fts USING fts5(title, a, b, c, d, e, f);
                 """)
             try db.execute(
                 sql: """
                     INSERT INTO catalog_source VALUES
-                        (1, ?, ?, NULL, 'example.com', 'text', 'en', NULL, '', NULL, 'active', 1, 1)
+                        (?, ?, ?, NULL, 'example.com', 'text', 'en', NULL, '', NULL, ?, 1, 1)
                     """,
-                arguments: [title, feedURL]
+                arguments: [id, title, feedURL, activity]
             )
-            try db.execute(sql: "INSERT INTO catalog_source_fts (rowid, title) VALUES (1, ?)", arguments: [title])
+            try db.execute(sql: "INSERT INTO catalog_source_fts (rowid, title) VALUES (?, ?)", arguments: [id, title])
         }
         try queue.close()
     }

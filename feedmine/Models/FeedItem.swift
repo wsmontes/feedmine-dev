@@ -11,8 +11,13 @@ struct FeedItem: Identifiable, Sendable, Codable, Equatable {
     let url: String
     var imageURL: String?
     let publishedAt: Date
-    /// The date a card may show. A source that states none arrives as the epoch.
-    var statedDate: Date? { publishedAt.timeIntervalSince1970 > 366 * 86_400 ? publishedAt : nil }
+    /// The date a card may show. A source that states none arrives as the epoch, and one that is more than a
+    /// day ahead is wrong; less than that is a time zone.
+    var statedDate: Date? {
+        let now = Date()
+        guard publishedAt.timeIntervalSince1970 > 366 * 86_400, publishedAt < now.addingTimeInterval(86_400) else { return nil }
+        return min(publishedAt, now)
+    }
     let audioURL: String?
     let duration: TimeInterval?
     let region: String   // "global" | "countries/brazil/sao-paulo"

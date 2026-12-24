@@ -158,7 +158,8 @@ struct SettingsSheetView: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text("\(stats.read) articles read").font(.subheadline)
-                            Text("\(loader.bookmarkedIDs.count) bookmarks")
+                            // A name and a number: "1 bookmarks" is wrong in most of the languages.
+                            Text("\(String(localized: "Bookmarks")): \(loader.bookmarkedIDs.count)" as String)
                                 .font(.caption).foregroundStyle(.quiet)
                         }
                         Spacer()

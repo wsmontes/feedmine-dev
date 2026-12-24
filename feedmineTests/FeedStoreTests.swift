@@ -4234,6 +4234,17 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(item(real).statedDate, real)
     }
 
+    /// "in 1 week" was on a card. A clock a few hours ahead is a time zone, and reads as now.
+    func testAPostFromTheFutureStatesNoDate() throws {
+        func item(_ date: Date) -> FeedItem {
+            FeedItem(id: "d", sourceTitle: "s", sourceURL: "https://s.example/feed", category: "", title: "t",
+                     excerpt: "", url: "", imageURL: nil, publishedAt: date, region: "global", language: nil)
+        }
+        XCTAssertNil(item(Date().addingTimeInterval(7 * 86_400)).statedDate)
+        let ahead = try XCTUnwrap(item(Date().addingTimeInterval(3 * 3_600)).statedDate)
+        XCTAssertLessThanOrEqual(ahead, Date())
+    }
+
     /// A search asks the sources on its subject, not all 17,000 a reader may have on.
     func testASearchAsksABoundedNumberOfSources() {
         XCTAssertEqual(FeedStore.searchReach(of: 50, onSubject: 3), 50)

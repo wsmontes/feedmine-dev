@@ -45,6 +45,22 @@ final class SyndicationTranslatorTests: XCTestCase {
         return String(decoding: bytes[versionStart...], as: UTF8.self)
     }
 
+    // MARK: - Sample posts
+
+    /// WordPress starts every blog with the same post, and a blog that never went further offers only that.
+    func testThePostWordPressComesWithIsNotAStory() throws {
+        func headlines(title: String, text: String) throws -> [String] {
+            try translate("""
+                <rss version="2.0"><channel><title>C</title><item><title>\(title)</title><guid>g</guid>
+                <link>https://example.com/hello-world/</link><description>\(text)</description></item></channel></rss>
+                """).items.compactMap(\.observation.payload.headline)
+        }
+        XCTAssertEqual(try headlines(title: "Hello world!", text: "Welcome to WordPress. This is your first post."), [])
+        XCTAssertEqual(try headlines(title: "Olá, mundo!", text: "Boas-vindas ao WordPress. Esse é o seu primeiro post."), [])
+        XCTAssertEqual(try headlines(title: "Hello world!", text: "Our first episode is out."), ["Hello world!"])
+        XCTAssertEqual(try headlines(title: "WordPress 7 is out", text: "Welcome to WordPress 7."), ["WordPress 7 is out"])
+    }
+
     // MARK: - Images
 
     private func images(rssItem: String, channel: String = "") throws -> [String] {

@@ -239,6 +239,10 @@ actor RSSFetcher {
         await fetch(source, validators: HTTPValidators(), transport: starterTransport, skipAudioValidation: true)
     }
 
+    /// One of the hundreds a search asks: a publisher that has not answered in five seconds is left behind, and
+    /// its episodes are not tried one by one.
+    func fetchQuickly(_ source: FeedSource) async -> FeedFetchResult { await fetchStarterSource(source) }
+
     /// Fetch multiple feeds concurrently with a real concurrency cap.
     func fetchAll(_ sources: [FeedSource], maxConcurrent: Int = 5) async -> FeedFetchBatch {
         var allItems: [FeedItem] = []

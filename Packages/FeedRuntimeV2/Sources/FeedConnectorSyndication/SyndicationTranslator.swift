@@ -407,6 +407,21 @@ public struct SyndicationTranslator: Sendable {
         let mediaCandidates: [MediaCandidateClaim]
     }
 
+    /// The post WordPress puts in every new blog, in its own words: "Hello world!", and a text that names it.
+    /// A blog whose author wrote under that title is left alone.
+    private static func isSamplePost(_ parsed: ParsedItem) -> Bool {
+        guard let headline = parsed.headline, headline.count < 40 else { return false }
+        let words = headline.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }.joined(separator: " ")
+        guard samplePostTitles.contains(words) else { return false }
+        return [parsed.excerpt, parsed.body].contains { $0?.range(of: "wordpress", options: .caseInsensitive) != nil }
+    }
+
+    private static let samplePostTitles: Set<String> = [
+        "hello world", "ola mundo", "hola mundo", "bonjour tout le monde", "hallo welt", "ciao mondo",
+        "hallo wereld", "witaj swiecie", "hej varlden", "hei verden", "hej verden", "merhaba dunya", "salut lume",
+    ]
+
     private func assemble(
         _ parsed: ParsedItem,
         scope: ExternalScopeKey,
@@ -414,6 +429,7 @@ public struct SyndicationTranslator: Sendable {
         previous: [String: SyndicationRepresentationStamp],
         enrollment: SyndicationSourceEnrollment?
     ) -> Result<SyndicationTranslatedItem, SyndicationItemFailure> {
+        guard !Self.isSamplePost(parsed) else { return .failure(SyndicationItemFailure("samplePost")) }
         // A missing headline or a missing link is admissible input and is never synthesized
         // (ADR-003 D16/D17): `link` stays nil unless the document declared one.
         let link = parsed.declaredLink.flatMap { $0.isEmpty ? nil : URL(string: $0) }
