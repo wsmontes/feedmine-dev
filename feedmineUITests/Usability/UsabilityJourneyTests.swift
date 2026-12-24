@@ -60,6 +60,15 @@ final class UsabilityJourneyTests: XCTestCase {
         try openPageAndReturn(from: findCard(badge: "Video"), named: "video")
     }
 
+    /// The feed has no end: it must still answer after a long scroll, where the screen once froze under the finger.
+    func testALongScrollKeepsAnswering() {
+        launchOnRealFeed()
+        for swipe in 1...80 {
+            app.swipeUp(velocity: swipe.isMultiple(of: 3) ? .default : 500)
+            XCTAssertTrue(app.buttons[ScreenID.filterButton].exists, "The screen must answer after \(swipe) swipes")
+        }
+    }
+
     // MARK: - UX-007: A podcast plays, and keeps playing over the feed
 
     func testUX007_PodcastPlaysOverTheFeed() throws {
