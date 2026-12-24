@@ -8201,19 +8201,41 @@ final class FeedStore {
                     ORDER BY published_at DESC
                     """, arguments: StatementArguments(chunk)))
             }
-            let sorted = result.sorted { $0.publishedAt > $1.publishedAt }
-            if let limit { return Array(sorted.prefix(limit)) }
-            return sorted
+            return result.sorted { $0.publishedAt > $1.publishedAt }
         }) ?? []
         // Async variant — the synchronous GRDB read blocks the main actor
         // (FeedStore is @MainActor). bookmarkStore shares userRepo's DB.
         let bookmarked = await bookmarkStore.allBookmarkedItemIDsAsync()
-        return records.map { record in
+        let posts = Self.onePerPost(records, saved: bookmarked)
+        return (limit.map { Array(posts.prefix($0)) } ?? posts).map { record in
             record.toFeedItem().stamped(
                 readItemIDs: record.isRead ? [record.id] : [],
                 bookmarkItemIDs: bookmarked.contains(record.id) ? [record.id] : []
             )
         }
+    }
+
+    /// A card the reader acted on is stored under its own id, and the source's payload brings the same post
+    /// under another. The saved copy is the one shown, else the one the source wrote, which has a category;
+    /// read in either is read. The address alone does not tell a post: a source may link them all to its front page.
+    private static func onePerPost(_ records: [FeedItemRecord], saved: Set<String>) -> [FeedItemRecord] {
+        func rank(_ record: FeedItemRecord) -> Int {
+            (saved.contains(record.id) ? 2 : 0) + (record.category.isEmpty ? 0 : 1)
+        }
+        var places: [[String]: Int] = [:]
+        var posts: [FeedItemRecord] = []
+        for record in records {
+            let key = [record.sourceURL, record.url, record.title]
+            guard !record.url.isEmpty, let place = places[key] else {
+                places[key] = posts.count
+                posts.append(record)
+                continue
+            }
+            let isRead = posts[place].isRead || record.isRead
+            if rank(record) > rank(posts[place]) { posts[place] = record }
+            posts[place].isRead = isRead
+        }
+        return posts
     }
 
     // MARK: - Maintenance

@@ -2603,6 +2603,38 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(retained.last?.id, "archive-74")
     }
 
+    /// A card opened in the feed is stored under the card's own id, and the source's page reads the same
+    /// post under the feed's. Seen as the same video twice, one under the other.
+    func testAPostOpenedInTheFeedIsShownOnceOnItsSourcesPage() async throws {
+        let store = try FeedStore(inMemory: true)
+        let sourceURL = "https://channel.example/feed.xml"
+        let home = "https://channel.example/"
+        func post(_ id: String, _ title: String, _ url: String, category: String = "Music") -> FeedItem {
+            FeedItem(
+                id: id, sourceTitle: "Channel", sourceURL: sourceURL, category: category, title: title,
+                excerpt: "", url: url, imageURL: nil, publishedAt: Date(timeIntervalSince1970: 1_790_000_000),
+                region: "global", language: "en"
+            )
+        }
+        _ = await store.persistFetchedItems([
+            post("card", "A video", home + "v/1", category: ""), post("feed", "A video", home + "v/1"),
+            post("saved-card", "Saved", home + "v/2", category: ""), post("saved-feed", "Saved", home + "v/2"),
+            // A source may link every post to its front page: these are two posts.
+            post("news-1", "Monday", home), post("news-2", "Tuesday", home),
+        ])
+        try await store.db.write { try $0.execute(sql: "UPDATE feed_item SET is_read = 1 WHERE id = 'card'") }
+        try await store.bookmarkStore.toggleBookmark(itemID: "saved-card")
+
+        let shown = await store.sourceContentFromCache(
+            SourceReference(title: "Channel", feedURL: sourceURL, mediaKind: .video)
+        )
+
+        XCTAssertEqual(Set(shown.map(\.id)), ["feed", "saved-card", "news-1", "news-2"])
+        XCTAssertEqual(shown.count, 4)
+        XCTAssertEqual(shown.first { $0.id == "feed" }?.isRead, true, "Opened in the feed, it is read here too")
+        XCTAssertEqual(shown.first { $0.id == "saved-card" }?.isBookmarked, true, "The copy that was saved is the one shown")
+    }
+
     // MARK: - Collection preset round-trip
 
     /// Insert a single cached post directly into SQLite for an external source.
