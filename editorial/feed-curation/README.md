@@ -36,6 +36,13 @@ domains and spam blogs. `scripts/apply_policy_exclusions.py` removed them from t
 about sex work, poker news and sports betting shows were read and kept.
 `scripts/test_apply_policy_exclusions.py` fails if a listed source, or an unmistakable one, comes back.
 
+### Scams and leftovers, 2026-12-23 (catalog revision 11)
+
+Every title and description was searched for explicit terms in twenty languages and for the marks of an
+advertisement (telephone numbers, spells, betting, reservations). Nineteen feeds that sell spells or imitate a
+company's telephone line were removed, with four whose subject is erotic. That leaves 77,213 sources. 7,397 sources
+have no description of their own and could only be judged by title.
+
 ### Explicit sexual content, 2026-12-23 (catalog revision 10)
 
 Eighteen podcasts and blogs whose subject is explicit sexual content (explicit confessions, the adult industry,
