@@ -28,7 +28,7 @@ No login, credentials or sample files are needed. An internet connection is requ
 
 4. EXTERNAL SERVICES
 - The public feeds, web pages, images and audio files of each publisher, requested directly by the device.
-- YouTube: public channel feeds and thumbnails. Videos open on YouTube's own web page inside the app.
+- YouTube: public channel feeds and thumbnails. Videos open on YouTube's own web page inside the app. YouTube sometimes refuses requests for its channel feeds (HTTP 503) from a given network. The app then shows fewer videos or, if there are none, a message that the site is not answering; videos return when YouTube answers again.
 - Apple's iTunes Lookup API: finds the feed of a podcast when the reader adds an Apple Podcasts link.
 There is no authentication service, payment processor, advertising, analytics or AI service, and we run no server that receives user data. Reading history and preferences stay on the device.
 Because publishers choose their own addresses, and some still use http, the app allows such loads (NSAllowsArbitraryLoads) in this build.
