@@ -45,7 +45,8 @@ struct SourceRotation: Sendable {
 
         var shown = lastShown
         var turn = now + 1
-        var lastKind = previousKind
+        // A turn for each of the others comes before the next one from the reserve.
+        let otherKinds = Set(queues.values.lazy.compactMap(\.first).map { kind($0.candidate) }).subtracting(reservedKinds)
         var kindTurns: [String: Int64] = previousKind.map { [$0: turn] } ?? [:]
         var taken: [EditorialSourceKey: Int] = [:]
         var result: [SelectionChoice] = []
@@ -57,8 +58,10 @@ struct SourceRotation: Sendable {
                 guard round < perSource else { continue }
                 let kind = kind(choice.candidate)
                 let isReserved = reserved.contains(source)
-                if rationed, isReserved, kind == lastKind, !result.isEmpty { continue }
-                let waits = (shown[source] == nil || (isReserved && kind != lastKind) ? 0 : 1, kindTurns[kind] ?? -1, shown[source] ?? -1)
+                let hasTurn = isReserved
+                    && (kindTurns[kind].map { turn - $0 >= Int64(max(1, otherKinds.count)) } ?? true)
+                if isReserved, !hasTurn, rationed, !result.isEmpty { continue }
+                let waits = (hasTurn || (shown[source] == nil && !isReserved) ? 0 : 1, kindTurns[kind] ?? -1, shown[source] ?? -1)
                 if let best {
                     if round != best.round { if round > best.round { continue } }
                     else if waits != best.waits { if waits > best.waits { continue } }
@@ -73,7 +76,6 @@ struct SourceRotation: Sendable {
             taken[source, default: 0] += 1
             shown[source] = turn
             kindTurns[best.kind] = turn
-            lastKind = best.kind
             result.append(best.choice)
         }
         return result

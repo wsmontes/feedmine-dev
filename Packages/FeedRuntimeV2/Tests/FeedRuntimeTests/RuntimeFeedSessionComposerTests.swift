@@ -616,6 +616,14 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         for (left, right) in zip(kinds, kinds.dropFirst()) { XCTAssertNotEqual(left, right) }
     }
 
+    /// Every kind has the same share: with texts and podcasts to show, one card in three is from the reserve,
+    /// when all of them come from sources shown a while ago.
+    func testAReserveTakesNoMoreThanTheTurnOfItsKind() async throws {
+        let kinds = try await pageWithReserve(texts: 12, videos: 12, oddTextsArePodcasts: true, allWereShown: true)
+        XCTAssertEqual(kinds.count, 12)
+        XCTAssertEqual(kinds.filter { $0 }.count, 4)
+    }
+
     /// A reader who asks for videos alone gets a page of them.
     func testAReserveFillsAPageThatHasNoOtherKind() async throws {
         let stored = try await pageWithReserve(texts: 0, videos: 12)
@@ -629,7 +637,9 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
     }
 
     /// One page of as many texts, just admitted, over videos admitted before them. True where a card is a video.
-    private func pageWithReserve(texts: Int, videos: Int, allAreVideos: Bool = false) async throws -> [Bool] {
+    private func pageWithReserve(
+        texts: Int, videos: Int, allAreVideos: Bool = false, oddTextsArePodcasts: Bool = false, allWereShown: Bool = false
+    ) async throws -> [Bool] {
         let names = (0..<12).map { "catalog:text\($0)" } + (0..<12).map { "https://www.youtube.com/feeds/\($0)" }
         let sources = try names.map { try insertSource($0) }
         let keys = try names.map { try sourceKey($0) }
@@ -651,12 +661,37 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
             plans: FeedPlanSource { _ in composition },
             coordinator: PublicationCoordinator(repository: repository, clock: clock),
             acquisition: OpenCatalogue(),
-            kind: { allAreVideos || isVideo($0.sourceKey) ? "video" : "text" },
+            kind: { candidate in
+                if allAreVideos || isVideo(candidate.sourceKey) { return "video" }
+                let isOdd = candidate.sourceKey.catalogIdentity.last?.wholeNumberValue.map { $0 % 2 == 1 } ?? false
+                return oddTextsArePodcasts && isOdd ? "audio" : "text"
+            },
             reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/")
         )
+        if allWereShown {
+            // Every source speaks once, and then another for a hundred cards.
+            let filler = try insertSource("catalog:filler")
+            for (index, source) in sources.enumerated() { try admitItems(1, prefix: "old\(index)", source: source) }
+            try admitItems(100, prefix: "filler", source: filler)
+            for shown in [keys, [try sourceKey("catalog:filler")]] {
+                let past = self.projections(catalogKeys: shown)
+                let page = compositionPlan(try resolver.resolve(try makePlan(
+                    sourceSelection: shown.map { SourceSelection(sourceKey: $0, enabled: true) },
+                    budget: try makeBudget(cardLimit: 100, poolLimit: 100, providerQuota: 100),
+                    applySeen: false
+                ), projections: past), projections: past)
+                let cards = try await RuntimeFeedSessionComposer(
+                    database: database, repository: repository, plans: FeedPlanSource { _ in page },
+                    coordinator: PublicationCoordinator(repository: repository, clock: clock)
+                ).compose(context: page.plan.context, reason: .refresh, at: clockDate).cards
+                XCTAssertEqual(cards.count, shown.count == 1 ? 100 : shown.count)
+            }
+        }
         for index in 12..<(12 + videos) { try admitItems(3, prefix: "v\(index)", source: sources[index]) }
         for index in 0..<texts { try admitItems(36 / texts, prefix: "t\(index)", source: sources[index]) }
-        let page = try await composer.compose(context: resolved.context, reason: .cold, at: clockDate).cards
+        let page = try await composer.compose(
+            context: resolved.context, reason: allWereShown ? .refresh : .cold, at: clockDate
+        ).cards
         return try page.map { try XCTUnwrap(sources.firstIndex { [id = $0.payload.origin.sourceID] in $0 == id }) >= 12 }
     }
 
