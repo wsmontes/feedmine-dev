@@ -27,6 +27,8 @@ import FeedRuntime
 ///
 /// It holds no canonical state and writes no database.
 struct SyndicationAcquisitionSource: AcquisitionSource {
+    /// Not every feed has a validator to say "nothing changed" with: YouTube's lists have none.
+    var answersAtOnce: Bool { true }
     let ingredient: SyndicationAcquisitionIngredient
     /// The throttle the last pull learned, consulted and updated by the next one (ADR-005 D13).
     let hostGate: SyndicationHostGateStore
@@ -235,7 +237,9 @@ enum SiteReply: Equatable, Sendable {
 /// The sources a site refused, and the sites that refuse everybody.
 ///
 /// A refused source comes back in minutes, later each time. A site that refuses several sources in a row is
-/// down: one source asks now and then whether it is back, and the others wait instead of wasting their turn.
+/// down: two sources ask now and then whether it is back, and the others wait instead of wasting their turn.
+/// Two, and soon, because a site can refuse nine requests in ten for days, as YouTube's channel lists did in
+/// December 2026, and each answer is worth fifteen videos.
 struct RefusedSources {
     private struct Refusal { var times: Int; var until: Date; let host: String; var isQueued = false }
     private struct Site { var refusedInARow: Int; var probes = 0; var nextProbe = Date.distantPast }
@@ -245,6 +249,7 @@ struct RefusedSources {
 
     /// So many sources in a row are the site's trouble and not theirs.
     private static let refusalsOfASiteThatIsDown = 4
+    static let probesAtATime = 2
 
     var concernsAnyone: Bool { !refusals.isEmpty || !sites.isEmpty }
 
@@ -275,7 +280,7 @@ struct RefusedSources {
             // The ones already on their way when it went down are not probes.
             if site.refusedInARow >= Self.refusalsOfASiteThatIsDown, now >= site.nextProbe {
                 site.probes += 1
-                site.nextProbe = now.addingTimeInterval(Self.wait(from: 60, times: site.probes, atMost: 900))
+                site.nextProbe = now.addingTimeInterval(Self.wait(from: 20, times: site.probes, atMost: 300))
             }
             sites[host] = site
             return false

@@ -696,6 +696,12 @@ final class V2FullRuntime {
     /// Puts what the reader's own surfaces downloaded where the feed takes its stories from.
     func keep(_ answer: FeedAnswer) async { await acquisition.keep(answer) }
 
+    /// The page is empty because its site does not answer: asks again, as often as the site's waits allow.
+    func askUnansweredSites() async {
+        guard let session, sourceFacts.current() != nil else { return }
+        await session.supplyStated()
+    }
+
     /// The reader came back to the app, or the network did: a feed that had ended or given up is asked again.
     func readerReturned() async {
         guard let session, sourceFacts.current() != nil else { return }

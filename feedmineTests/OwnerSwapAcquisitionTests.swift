@@ -235,20 +235,26 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         await harness.session.start()
         await harness.session.drainPendingWork()
         XCTAssertEqual(try count("origin_record"), 1)
-        let before = try XCTUnwrap(AcquisitionTargetStore().snapshot(for: Self.targetID, in: database))
 
-        // The next episode, on the epoch the launch carries, with the same page upstream.
+        // The next episodes, on the epoch the launch carries, with the same page upstream. The first of them
+        // says "duplicate" where the launch said "make current", and that is committed once.
         StubURLProtocol.answer(status: 200, headers: ["ETag": "\"v1\""], body: Data(Self.rss.utf8))
-        let second = await harness.coordinator.run(
-            AcquisitionDemand(
-                purpose: .bootstrap,
-                holderID: "second-episode",
-                deficit: SupplyDeficit(items: 24),
-                deadline: Date().addingTimeInterval(20)
-            ),
-            catalogue: harness.catalogue,
-            in: database
-        )
+        func anotherEpisode() async -> AcquisitionRunSummary {
+            await harness.coordinator.run(
+                AcquisitionDemand(
+                    purpose: .bootstrap,
+                    holderID: "another-episode",
+                    deficit: SupplyDeficit(items: 24),
+                    deadline: Date().addingTimeInterval(20)
+                ),
+                catalogue: harness.catalogue,
+                in: database
+            )
+        }
+        let redelivered = await anotherEpisode()
+        XCTAssertEqual(redelivered.refusedBatches, 0)
+        let before = try XCTUnwrap(AcquisitionTargetStore().snapshot(for: Self.targetID, in: database))
+        let second = await anotherEpisode()
 
         if case .refused(let result) = second.stop {
             XCTFail("a re-delivery of unchanged content is not a refusal: \(result)")
@@ -1414,6 +1420,17 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         })
     }
 
+    /// A feed is one document: having just answered, it is not asked again to hear the same thing.
+    func testAListThatJustAnsweredIsNotAskedAgain() async throws {
+        let clock = AdvancingClock()
+        let site = try await watchedSite(channels: 40, others: 0, clock: clock) { 200 }
+        let plan = try resolvedMainPlan(clock: clock)
+        _ = await site.acquisition.acquire(for: plan, reason: .cold, at: clock.now)
+        let asked = site.asked()
+        XCTAssertGreaterThan(asked.count, 0)
+        XCTAssertEqual(asked.count, Set(asked).count, "one request for each channel")
+    }
+
     /// A channel the site refused is asked again in minutes, and waits longer each time it is refused.
     func testARefusedChannelIsAskedAgainAfterAWaitThatGrows() async throws {
         let clock = AdvancingClock()
@@ -1429,9 +1446,9 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(asked, [1, 1, 2, 2, 3])
     }
 
-    /// When channel after channel is refused it is the site that is down: one request finds out whether it is
-    /// back, and the channels that were waiting are asked once it is.
-    func testASiteThatIsDownIsProbedByOneChannelUntilItAnswers() async throws {
+    /// When channel after channel is refused it is the site that is down: two channels find out now and then
+    /// whether it is back, since it may answer one and not the other, and the rest are asked once it is.
+    func testASiteThatIsDownIsProbedByTwoChannelsUntilItAnswers() async throws {
         let clock = AdvancingClock()
         let status = Mutex(503)
         let site = try await watchedSite(channels: 60, others: 400, clock: clock) { status.withLock { $0 } }
@@ -1439,7 +1456,6 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         func episode() async -> Int {
             let before = site.asked().count
             _ = await site.acquisition.acquire(for: plan, reason: .replenishment, at: clock.now)
-            // Channels, not requests: a list without a validator is read again until it repeats itself.
             return Set(site.asked().dropFirst(before)).count
         }
         let first = await episode()
@@ -1448,16 +1464,19 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
             let more = await episode()
             XCTAssertEqual(more, 0, "the site is down: its channels are not asked")
         }
-        clock.advance(90)
+        clock.advance(10)
+        let early = await episode()
+        XCTAssertEqual(early, 0)
+        clock.advance(20)
         let probe = await episode()
-        XCTAssertEqual(probe, 1)
+        XCTAssertEqual(probe, 2)
         let afterProbe = await episode()
         XCTAssertEqual(afterProbe, 0)
 
         status.withLock { $0 = 200 }
         clock.advance(180)
         let answered = await episode()
-        XCTAssertEqual(answered, 1)
+        XCTAssertEqual(answered, 2)
         var back = 0
         for _ in 0..<4 { back += await episode() }
         XCTAssertGreaterThanOrEqual(back, 12, "its channels take their turn again")
@@ -1479,7 +1498,39 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(summary?.catalogueRemains, true)
         clock.advance(90)
         _ = await site.acquisition.acquire(for: plan, reason: .replenishment, at: clock.now)
-        XCTAssertEqual(site.asked().count, asked + 1)
+        XCTAssertEqual(site.asked().count, asked + 2)
+    }
+
+    /// The empty page of a site that is down gets its cards when it asks again and the site answers.
+    func testAnEmptyPageFillsWhenItsSiteAnswers() async throws {
+        let clock = AdvancingClock()
+        let status = Mutex(503)
+        let page = Data(Self.rss(items: 15).utf8)
+        StubURLProtocol.answer { _ in let now = status.withLock { $0 }; return (now, [:], now == 200 ? page : Data()) }
+        let transport = PolicyEnforcingHTTPTransport(session: stubSession)
+        let full = V2FullRuntime(
+            database: database,
+            acquisition: V2Acquisition(database: database, transport: transport, clock: clock),
+            transport: transport,
+            assetRoot: directory.appendingPathComponent("assets", isDirectory: true),
+            clock: clock
+        )
+        await full.start(
+            plan: FeedSurfaceContext(plan: try resolvedMainPlan(clock: clock), editionID: try EditionID(1)),
+            renderEnvironment: MainFeedPresentation.renderEnvironment(),
+            userActions: UnusedUserActions(),
+            onSnapshot: { _, _ in }
+        )
+        let channels = (0..<20).map { Self.source(url: "https://www.youtube.com/feeds/videos.xml?channel_id=UC\($0)") }
+        await full.watch(descriptors: V2AcquisitionSourceDescriptor.descriptors(for: channels)) { _ in }
+        let empty = await full.currentSnapshot()
+        XCTAssertEqual(empty?.cards.count ?? 0, 0)
+        status.withLock { $0 = 200 }
+        clock.advance(25)
+        await full.askUnansweredSites()
+        let filled = await full.currentSnapshot()
+        XCTAssertGreaterThan(filled?.cards.count ?? 0, 0)
+        await full.teardown()
     }
 
     /// The screen is told which sites are down, and told again when they are back.

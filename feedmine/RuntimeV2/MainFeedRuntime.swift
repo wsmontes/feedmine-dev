@@ -233,6 +233,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// The sites this feed asks, and the ones that are down. Only the empty page reads them.
     private var catalogueHosts: Set<String> = []
     private var sitesDown: Set<String> = []
+    private var unansweredTask: Task<Void, Never>?
     /// The session's own counters, when this launch has one, for the diagnostics line.
     var sessionDiagnostics: String { sessionState.diagnostic }
 
@@ -803,7 +804,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 Task { @MainActor in self?.arrivals.add(arrival) }
             }
             await full.reportSitesDown { [weak self] sites in
-                Task { @MainActor in self?.sitesDown = sites }
+                Task { @MainActor in self?.sitesDownChanged(to: sites) }
             }
             self.presentation.sourcesChanged()
             await full.watch(
@@ -1081,6 +1082,21 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             return
         }
         await loader?.pullToRefresh()
+    }
+
+    /// While the page is empty because its site does not answer, the reader has nothing to scroll and so
+    /// nothing that would ask again. The page asks by itself until it has something.
+    private func sitesDownChanged(to sites: Set<String>) {
+        sitesDown = sites
+        guard !sites.isEmpty, unansweredTask == nil else { return }
+        unansweredTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                guard let self, !Task.isCancelled, !self.sitesDown.isEmpty else { break }
+                if self.sessionEmptyStatement?.isUnanswered == true { await self.full?.askUnansweredSites() }
+            }
+            self?.unansweredTask = nil
+        }
     }
 
     /// The reader came back to the app, or the network did. One owner answers: the old engine's own refresh

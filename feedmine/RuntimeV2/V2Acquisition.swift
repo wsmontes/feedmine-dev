@@ -303,7 +303,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
     /// that reached the end would start asking the beginning again instead of the sources it had not
     /// reached. Reaching the end restarts the walk at the beginning, which is the cycle, not a window.
     ///
-    /// The sources of a site that is down are stepped over and stay next in line, but for one that asks
+    /// The sources of a site that is down are stepped over and stay next in line, but for the two that ask
     /// whether it is back.
     private func windowDescriptors() -> [V2AcquisitionSourceDescriptor] {
         guard !descriptors.isEmpty else { return [] }
@@ -312,13 +312,14 @@ actor V2Acquisition: FeedCompositionAcquiring {
         for start in Set([min(catalogueCursor, descriptors.count - 1), 0]).sorted(by: >) {
             var window: [V2AcquisitionSourceDescriptor] = []
             var held: [V2AcquisitionSourceDescriptor] = []
-            var probed: Set<String> = []
+            var probes: [String: Int] = [:]
             var end = start
             while end < descriptors.count, window.count < windowWidth {
                 let descriptor = descriptors[end]
-                if let host = descriptor.host, refused.isDown(host),
-                   !(refused.mayProbe(host, at: now) && probed.insert(host).inserted) {
-                    held.append(descriptor)
+                if let host = descriptor.host, refused.isDown(host) {
+                    let mayProbe = refused.mayProbe(host, at: now) && probes[host, default: 0] < RefusedSources.probesAtATime
+                    probes[host, default: 0] += 1
+                    if mayProbe { window.append(descriptor) } else { held.append(descriptor) }
                 } else {
                     window.append(descriptor)
                 }
@@ -333,16 +334,22 @@ actor V2Acquisition: FeedCompositionAcquiring {
     }
 
     /// Puts next in line the refused sources whose wait is over, a few at a time so the page stays a mix, and
-    /// one source of each site that is down and due to be asked whether it is back.
+    /// two sources of each site that is down and due to be asked whether it is back.
     private func queueWhoIsDue(at now: Date) {
         for key in refused.takeDue(at: now, atMost: 2) {
             if let index = descriptors.firstIndex(where: { $0.catalogKey == key }) { putNext(index) }
         }
         for host in refused.sitesToProbe(at: now) {
-            let isOfSite: (V2AcquisitionSourceDescriptor) -> Bool = { $0.host == host }
-            let index = descriptors[min(catalogueCursor, descriptors.count)...].firstIndex(where: isOfSite)
-                ?? descriptors.firstIndex(where: isOfSite)
-            if let index { putNext(index) }
+            let next = min(catalogueCursor, descriptors.count)
+            let ofSite = Array(descriptors[next...].indices.lazy.filter { self.descriptors[$0].host == host }
+                .prefix(RefusedSources.probesAtATime))
+            let probes = ofSite.isEmpty
+                ? Array(descriptors.indices.lazy.filter { self.descriptors[$0].host == host }.prefix(RefusedSources.probesAtATime))
+                : ofSite
+            // By name: putting one next moves the others.
+            for key in probes.map({ descriptors[$0].catalogKey }).reversed() {
+                if let index = descriptors.firstIndex(where: { $0.catalogKey == key }) { putNext(index) }
+            }
         }
     }
 

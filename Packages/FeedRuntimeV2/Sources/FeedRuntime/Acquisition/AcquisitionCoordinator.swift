@@ -78,7 +78,14 @@ public enum AcquisitionSourceError: Error, Equatable, Sendable {
 /// source that cannot suspend stops at a durable checkpoint instead of reading on and discarding
 /// (ADR-005 D3; `invariant 3`).
 public protocol AcquisitionSource: Sendable {
+    /// Whether one answer is all the source has at the moment, as with a feed, which is one document. A run
+    /// that pulled it again would download the same thing.
+    var answersAtOnce: Bool { get }
     func pull(_ request: AcquisitionPull) async throws -> AcquisitionSourceEvent
+}
+
+extension AcquisitionSource {
+    public var answersAtOnce: Bool { false }
 }
 
 /// Resolves a target to the connector composed for it.
@@ -399,6 +406,7 @@ public actor AcquisitionCoordinator {
 
         var admitted = 0
         var consecutiveReplays = 0
+        let answersAtOnce = resolver.source(for: item.target)?.answersAtOnce ?? false
         while true {
             // Cancellation saves work and never grants authority: a batch that arrived anyway is not
             // admitted, and nothing already committed is undone (ADR-006 D9).
@@ -452,12 +460,13 @@ public actor AcquisitionCoordinator {
                 tally.bytes += bytes
                 admitted += observations
                 consecutiveReplays = 0
-                if admitted >= item.observationBudget { return (nil, tally) }
+                if admitted >= item.observationBudget || answersAtOnce { return (nil, tally) }
 
             case .duplicate(_, let bytes):
                 if refill.led { charge(plan.purpose, bytes: bytes) }
                 tally.duplicateBatches += 1
                 consecutiveReplays += 1
+                if answersAtOnce { return (nil, tally) }
                 // A replay is a batch the ledger already holds. One is normal — the lost-response
                 // replay ADR-006 D2 describes — and the stream is expected to continue past it, which
                 // is why this is a count and not a stop. Two in a row means the source is re-sending
