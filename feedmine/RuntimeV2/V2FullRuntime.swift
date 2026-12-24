@@ -551,6 +551,8 @@ final class V2FullRuntime {
                 if candidate.sourceKey.catalogIdentity.contains("youtube.com/feeds/") { return "video" }
                 return candidate.mediaRoles.contains(.audio) ? "audio" : "text"
             },
+            // YouTube's channel lists stop answering for hours or days at a time.
+            reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/"),
             // One line per composition, always. A publication path that logs nothing is a path nobody
             // can diagnose: a successor loop at seventeen editions a second produced a log with no
             // repeated line at all.

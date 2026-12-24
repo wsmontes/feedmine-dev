@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 import Foundation
 import GRDB
@@ -1388,6 +1389,113 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertFalse(asked[0].isEmpty)
         XCTAssertFalse(asked[1].isEmpty)
         XCTAssertTrue(asked[1].isDisjoint(with: asked[0]), "asked \(asked.map { $0.map { $0.suffix(8) }.sorted() })")
+    }
+
+    /// A catalogue of channels of one site among other feeds, taking turns, and what the site answers.
+    private func watchedSite(
+        channels: Int, others: Int, clock: any EditorialClock, answers status: @escaping @Sendable () -> Int
+    ) async throws -> (acquisition: V2Acquisition, asked: @Sendable () -> [String]) {
+        let page = Data(Self.rss.utf8)
+        StubURLProtocol.answer { request in
+            guard request.url?.host() == "www.youtube.com" else { return (200, [:], page) }
+            return (status(), [:], status() == 200 ? page : Data())
+        }
+        let videos = (0..<channels).map { Self.source(url: "https://www.youtube.com/feeds/videos.xml?channel_id=UC\($0)") }
+        let texts = (0..<others).map { Self.source(url: "https://site\($0).example.test/feed.xml") }
+        let sources = (0..<max(channels, others)).flatMap { turn in
+            [videos, texts].compactMap { turn < $0.count ? $0[turn] : nil }
+        }
+        let acquisition = V2Acquisition(
+            database: database, transport: PolicyEnforcingHTTPTransport(session: stubSession), clock: clock
+        )
+        _ = await acquisition.watch(V2AcquisitionSourceDescriptor.descriptors(for: sources))
+        return (acquisition, {
+            StubURLProtocol.requests().compactMap(\.url).filter { $0.host() == "www.youtube.com" }.map(\.absoluteString)
+        })
+    }
+
+    /// A channel the site refused is asked again in minutes, and waits longer each time it is refused.
+    func testARefusedChannelIsAskedAgainAfterAWaitThatGrows() async throws {
+        let clock = AdvancingClock()
+        let site = try await watchedSite(channels: 1, others: 200, clock: clock) { 503 }
+        let plan = try resolvedMainPlan(clock: clock)
+        var asked: [Int] = []
+        for minutes in [0.0, 1, 2, 2, 3] {
+            clock.advance(minutes * 60)
+            _ = await site.acquisition.acquire(for: plan, reason: .replenishment, at: clock.now)
+            asked.append(site.asked().count)
+        }
+        // At 0 min refused; 1 min is too soon; 3 min asks again; 5 min is too soon now; 8 min asks again.
+        XCTAssertEqual(asked, [1, 1, 2, 2, 3])
+    }
+
+    /// When channel after channel is refused it is the site that is down: one request finds out whether it is
+    /// back, and the channels that were waiting are asked once it is.
+    func testASiteThatIsDownIsProbedByOneChannelUntilItAnswers() async throws {
+        let clock = AdvancingClock()
+        let status = Mutex(503)
+        let site = try await watchedSite(channels: 60, others: 400, clock: clock) { status.withLock { $0 } }
+        let plan = try resolvedMainPlan(clock: clock)
+        func episode() async -> Int {
+            let before = site.asked().count
+            _ = await site.acquisition.acquire(for: plan, reason: .replenishment, at: clock.now)
+            // Channels, not requests: a list without a validator is read again until it repeats itself.
+            return Set(site.asked().dropFirst(before)).count
+        }
+        let first = await episode()
+        XCTAssertEqual(first, 4, "half of the first eight")
+        for _ in 0..<3 {
+            let more = await episode()
+            XCTAssertEqual(more, 0, "the site is down: its channels are not asked")
+        }
+        clock.advance(90)
+        let probe = await episode()
+        XCTAssertEqual(probe, 1)
+        let afterProbe = await episode()
+        XCTAssertEqual(afterProbe, 0)
+
+        status.withLock { $0 = 200 }
+        clock.advance(180)
+        let answered = await episode()
+        XCTAssertEqual(answered, 1)
+        var back = 0
+        for _ in 0..<4 { back += await episode() }
+        XCTAssertGreaterThanOrEqual(back, 12, "its channels take their turn again")
+        XCTAssertLessThanOrEqual(back, 24, "with the refused ones, and not everybody else's")
+        XCTAssertTrue(
+            Set(site.asked().prefix(4)).isSubset(of: site.asked().dropFirst(4)), "the refused ones were asked again"
+        )
+    }
+
+    /// With nothing to ask but a site that is down, the feed is waiting and has not ended.
+    func testAFeedOfASiteThatIsDownHasNotEnded() async throws {
+        let clock = AdvancingClock()
+        let site = try await watchedSite(channels: 40, others: 0, clock: clock) { 503 }
+        let plan = try resolvedMainPlan(clock: clock)
+        _ = await site.acquisition.acquire(for: plan, reason: .cold, at: clock.now)
+        let asked = site.asked().count
+        let summary = await site.acquisition.acquire(for: plan, reason: .replenishment, at: clock.now)
+        XCTAssertEqual(site.asked().count, asked)
+        XCTAssertEqual(summary?.catalogueRemains, true)
+        clock.advance(90)
+        _ = await site.acquisition.acquire(for: plan, reason: .replenishment, at: clock.now)
+        XCTAssertEqual(site.asked().count, asked + 1)
+    }
+
+    /// One request brings a channel's latest fifteen videos, and all of them are kept: the feed lives on them
+    /// while the site does not answer.
+    func testAChannelsWholeListIsKept() async throws {
+        let page = Data(Self.rss(items: 15).utf8)
+        StubURLProtocol.answer { _ in (200, [:], page) }
+        let clock = SystemEditorialClock()
+        let acquisition = V2Acquisition(
+            database: database, transport: PolicyEnforcingHTTPTransport(session: stubSession), clock: clock
+        )
+        let sources = (0..<8).map { Self.source(url: "https://www.youtube.com/feeds/videos.xml?channel_id=UC\($0)") }
+        _ = await acquisition.watch(V2AcquisitionSourceDescriptor.descriptors(for: sources))
+        _ = await acquisition.acquire(for: try resolvedMainPlan(clock: clock), reason: .cold, at: clock.now)
+        XCTAssertEqual(StubURLProtocol.requests().count, 8)
+        XCTAssertEqual(try count("origin_record"), 8 * 15)
     }
 
     /// A source the reader added stands before a catalogue of thousands, and comes round again every hour:

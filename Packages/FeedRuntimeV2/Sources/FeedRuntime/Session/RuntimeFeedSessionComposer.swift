@@ -196,6 +196,18 @@ private actor CompositionLedger {
     func lastWindow(context: String) -> Window? { windows[context] }
 }
 
+/// A kind of content whose site does not always answer. What is stored of it is spent when little new comes.
+public struct FeedReserve: Sendable {
+    public let kind: String
+    /// What the keys of its sources have in common.
+    public let sourceKeyContains: String
+
+    public init(kind: String, sourceKeyContains: String) {
+        self.kind = kind
+        self.sourceKeyContains = sourceKeyContains
+    }
+}
+
 public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let database: RuntimeDatabase
     private let repository: PublicationRepository
@@ -206,6 +218,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let engine: SelectionEngine
     private let sequencer: EditorialSequencer
     private let kind: @Sendable (SupplyCandidate) -> String
+    private let reserve: FeedReserve?
     private let coordinator: PublicationCoordinator
     private let supply: SelectionSupplyRepository
     private let ledger = CompositionLedger()
@@ -223,6 +236,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         engine: SelectionEngine = SelectionEngine(),
         sequencer: EditorialSequencer = EditorialSequencer(),
         kind: (@Sendable (SupplyCandidate) -> String)? = nil,
+        reserve: FeedReserve? = nil,
         observe: (@Sendable (FeedCompositionEvent) -> Void)? = nil
     ) {
         self.database = database
@@ -235,6 +249,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         self.engine = engine
         self.sequencer = sequencer
         self.kind = kind ?? SourceRotation.declaredKind
+        self.reserve = reserve
         self.supply = SelectionSupplyRepository()
         self.observe = observe
     }
@@ -399,12 +414,17 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //    exclude — and one box's membership is the same kind of fact.
         //    The turns come first: which source speaks next, and with what kind of content.
         let editionID = opened.edition.editionID
+        let poolIsEmpty = draft.choices.isEmpty
         if isFeed {
+            draft = draft.offering(draft.choices + (try reserved(
+                input, past: past, admitting: admits, besides: draft.choices
+            )))
             draft = draft.offering(SourceRotation(
                 lastShown: past.lastShown,
                 previousKind: await ledger.lastKind(of: editionID),
                 previousSource: reason == .replenishment ? past.lastShown.max { $0.value < $1.value }?.key : nil,
-                kind: kind
+                kind: kind,
+                reservedKind: reserve?.kind
             ).arrange(
                 draft.choices,
                 limit: input.plan.budget.cardLimit,
@@ -418,7 +438,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         await ledger.record(
             context: ledgerKey(context, input.plan.editorialRevision),
             window: CompositionLedger.Window(
-                cursor: draft.choices.isEmpty ? (draft.readReport.nextCursor ?? windowCursor) : windowCursor,
+                cursor: poolIsEmpty || draft.choices.isEmpty ? (draft.readReport.nextCursor ?? windowCursor) : windowCursor,
                 generation: supplyGeneration
             )
         )
@@ -555,6 +575,48 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         }
     }
 
+    /// What the page takes from the reserve: posts the pool did not reach, one source at a time, when the pool
+    /// has too few of that kind to take its turns. Its sources rest between cards like any other.
+    private func reserved(
+        _ input: FeedCompositionPlan,
+        past: ReaderPast,
+        admitting admits: FeedEligibilitySource.Rule?,
+        besides pool: [SelectionChoice]
+    ) throws -> [SelectionChoice] {
+        guard let reserve else { return [] }
+        let lastShown = past.lastShown
+        let now = lastShown.values.max() ?? 0
+        let isRested: @Sendable (EditorialSourceKey) -> Bool = { source in
+            lastShown[source].map { now - $0 >= SourceRotation.rest } ?? true
+        }
+        let ready = Set(pool.filter { kind($0.candidate) == reserve.kind }.map(\.candidate.sourceKey).filter(isRested))
+        // With another kind to alternate with, half a page is all it can take.
+        guard ready.count < input.plan.budget.cardLimit / 2 else { return [] }
+        let recent = Set(
+            past.history.occurrences.suffix(input.plan.repetitionPolicy.window).map(\.originRevisionID)
+        )
+        let dealtWith = past.dealtWith
+        do {
+            return try engine.draft(
+                plan: input.plan,
+                projections: input.projections,
+                seed: input.seed,
+                newestFirst: true,
+                sourceKeyContains: reserve.sourceKeyContains,
+                admitting: { candidate in
+                    !ready.contains(candidate.sourceKey)
+                        && isRested(candidate.sourceKey)
+                        && !dealtWith.contains(candidate.originRecordID)
+                        && !recent.contains(candidate.originRevisionID)
+                        && admits?(candidate) ?? true
+                },
+                in: database
+            ).choices
+        } catch let error as SelectionError {
+            throw FeedSessionComposerError.revisionNotReproducible("\(error)")
+        }
+    }
+
     /// Whether other filters can be answered from here: a screenful, each card from a source the reader is
     /// not coming from. A guess that cannot be made is answered by the network, as before.
     private func hasLocalPage(
@@ -566,11 +628,12 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
               let active = try? repository.activeEdition(for: context),
               active.editorialRevision != input.plan.editorialRevision,
               let past = try? readerPast(of: input.plan, context: context, in: nil),
-              let pool = try? select(input, past: past, admitting: admits, from: nil).draft
+              let pool = try? select(input, past: past, admitting: admits, from: nil).draft,
+              let reserved = try? reserved(input, past: past, admitting: admits, besides: pool.choices)
         else { return false }
         let page = SourceRotation(
-            lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind
-        ).arrange(pool.choices, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true)
+            lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind, reservedKind: reserve?.kind
+        ).arrange(pool.choices + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true)
         // Fewer than this is what the rotation gives when every source here was just shown.
         return page.count > SourceRotation.returning
     }

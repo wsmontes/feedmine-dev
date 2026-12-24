@@ -4,6 +4,7 @@ import FeedDomain
 ///
 /// A source that was shown goes to the end of the queue, and one that never was stands at its head.
 /// Among the sources never shown, and then among the others, the kind shown longest ago goes first.
+/// The kind that has a reserve keeps its turn even when only sources already shown can take it.
 struct SourceRotation: Sendable {
     /// Where each source last appeared in the published log. An absent source was never shown.
     let lastShown: [EditorialSourceKey: Int64]
@@ -11,6 +12,7 @@ struct SourceRotation: Sendable {
     /// The source of the card right above, when this page continues one.
     let previousSource: EditorialSourceKey?
     let kind: @Sendable (SupplyCandidate) -> String
+    var reservedKind: String?
 
     /// Orders a pool, best ranked first, and keeps what one segment may publish.
     ///
@@ -49,7 +51,7 @@ struct SourceRotation: Sendable {
                 let round = taken[source, default: 0]
                 guard round < perSource else { continue }
                 let kind = kind(choice.candidate)
-                let waits = (shown[source] == nil ? 0 : 1, kindTurns[kind] ?? -1, shown[source] ?? -1)
+                let waits = (shown[source] == nil || kind == reservedKind ? 0 : 1, kindTurns[kind] ?? -1, shown[source] ?? -1)
                 if let best {
                     if round != best.round { if round > best.round { continue } }
                     else if waits != best.waits { if waits > best.waits { continue } }
@@ -70,7 +72,7 @@ struct SourceRotation: Sendable {
     }
 
     /// How many cards pass before a source speaks again while there are others to bring.
-    private static let rest: Int64 = 100
+    static let rest: Int64 = 100
     /// How many come back early when no new source came: the feed goes on, and the next ones are asked.
     static let returning = 4
 

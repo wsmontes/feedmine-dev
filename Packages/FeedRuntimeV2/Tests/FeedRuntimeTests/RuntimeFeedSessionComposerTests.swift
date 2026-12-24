@@ -598,6 +598,42 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         XCTAssertEqual(third, Array(first.prefix(4)), "the longest waiting, and not all of them")
     }
 
+    /// Videos kept from when their site answered reach the page however much came in since: buried behind the
+    /// newest posts, and from channels already shown, they still take the turn of their kind.
+    func testAReserveTakesTheTurnOfItsKindWhenNothingNewOfItCame() async throws {
+        let names = (0..<12).map { "catalog:text\($0)" } + (0..<12).map { "https://www.youtube.com/feeds/\($0)" }
+        let sources = try names.map { try insertSource($0) }
+        let keys = try names.map { try sourceKey($0) }
+        let projections = projections(catalogKeys: keys)
+        let resolved = try resolver.resolve(try makePlan(
+            sourceSelection: keys.map { SourceSelection(sourceKey: $0, enabled: true) },
+            // A page reads the 36 rows admitted last: the videos, admitted before them, are out of sight.
+            budget: try SelectionBudget(
+                cardLimit: 12, oversampleFactor: 1, poolLimit: 12, scanRowsPerStep: 36, maxScanSteps: 1,
+                providerQuota: 8, diversityTarget: 2
+            ),
+            applySeen: false
+        ), projections: projections)
+        let composition = compositionPlan(resolved, projections: projections)
+        let isVideo: @Sendable (EditorialSourceKey) -> Bool = { $0.catalogIdentity.contains("youtube.com/feeds/") }
+        let composer = RuntimeFeedSessionComposer(
+            database: database,
+            repository: repository,
+            plans: FeedPlanSource { _ in composition },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock),
+            acquisition: OpenCatalogue(),
+            kind: { isVideo($0.sourceKey) ? "video" : "text" },
+            reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/")
+        )
+        for index in 12..<24 { try admitItems(5, prefix: "v\(index)", source: sources[index]) }
+        for index in 0..<12 { try admitItems(3, prefix: "t\(index)", source: sources[index]) }
+        let page = try await composer.compose(context: resolved.context, reason: .cold, at: clockDate).cards
+        let kinds = page.map { sources.firstIndex(of: $0.payload.origin.sourceID!)! >= 12 }
+        XCTAssertEqual(kinds.count, 12)
+        XCTAssertEqual(kinds.filter { $0 }.count, 6, "one card in two is a video, as there are two kinds")
+        for (left, right) in zip(kinds, kinds.dropFirst()) { XCTAssertNotEqual(left, right) }
+    }
+
     /// Counts what the network was asked, over a catalogue with sources still to ask.
     private actor CountingCatalogue: FeedCompositionAcquiring {
         private(set) var asked: [FeedSessionCompositionReason] = []

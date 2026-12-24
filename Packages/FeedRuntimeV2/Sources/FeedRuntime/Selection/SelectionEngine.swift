@@ -40,12 +40,14 @@ public struct SelectionEngine: Sendable {
     ///   - newestFirst: reads the supply from the last admitted record down.
     ///   - admits: the reader's own rule for this plan (`FeedEligibilitySource`). Hard eligibility like the
     ///     others: a candidate it refuses never enters the pool and is never relaxed back in.
+    ///   - sourceKeyContains: reads only the posts of the sources whose key contains this.
     public func draft(
         plan: ResolvedFeedPlan,
         projections: PlanProjections,
         seed: Data,
         from cursor: Int64? = nil,
         newestFirst: Bool = false,
+        sourceKeyContains: String? = nil,
         admitting admits: FeedEligibilitySource.Rule? = nil,
         in database: RuntimeDatabase
     ) throws -> SelectionDraft {
@@ -62,6 +64,7 @@ public struct SelectionEngine: Sendable {
             seed: seed,
             from: cursor,
             newestFirst: newestFirst,
+            sourceKeyContains: sourceKeyContains,
             admitting: admits,
             in: database
         )
@@ -112,6 +115,7 @@ public struct SelectionEngine: Sendable {
         seed: Data,
         from start: Int64? = nil,
         newestFirst: Bool = false,
+        sourceKeyContains: String? = nil,
         admitting admits: FeedEligibilitySource.Rule? = nil,
         in database: RuntimeDatabase
     ) throws -> Walk {
@@ -133,7 +137,8 @@ public struct SelectionEngine: Sendable {
                     subjectSelection: plan.plan.subjectSelection,
                     after: cursor,
                     newestFirst: newestFirst,
-                    windowRows: windowRows
+                    windowRows: windowRows,
+                    sourceKeyContains: sourceKeyContains
                 ),
                 in: database
             )

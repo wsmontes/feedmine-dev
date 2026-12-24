@@ -25,6 +25,8 @@ struct V2AcquisitionSourceDescriptor: Hashable, Sendable {
     var kind: MediaKind = .text
     /// The reader added this source; it did not come with the app.
     var isPersonal = false
+
+    var host: String? { endpoint.host()?.lowercased() }
 }
 
 /// What composing the owner did, so a launch can report it rather than assert it.
@@ -156,6 +158,8 @@ actor V2Acquisition: FeedCompositionAcquiring {
     /// walk is actually near, so a long session that crosses the whole catalogue does not accumulate one
     /// connector per source it has ever reached.
     private var composed: [String: (target: AcquisitionTarget, source: any AcquisitionSource)] = [:]
+    /// Who was refused, and which sites are down. It outlives a `watch`: other filters do not bring a site back.
+    private var refused = RefusedSources()
     private var report = V2AcquisitionReport()
     private var counters = V2AcquisitionCounters()
 
@@ -226,7 +230,10 @@ actor V2Acquisition: FeedCompositionAcquiring {
     }
 
     /// Every source may have something again: the reader came back, or the network did.
-    func startNewLap() { quietSources = 0 }
+    func startNewLap() {
+        quietSources = 0
+        refused.probeNow()
+    }
 
     /// The line the sources wait in: the ones never asked, then the others from the longest ago. Without
     /// it every launch, and every filter, starts again at the same first few names.
@@ -290,17 +297,88 @@ actor V2Acquisition: FeedCompositionAcquiring {
     /// the frontier prefers the lowest target id — which is the earliest-registered source — so a walk
     /// that reached the end would start asking the beginning again instead of the sources it had not
     /// reached. Reaching the end restarts the walk at the beginning, which is the cycle, not a window.
-    private var windowDescriptors: [V2AcquisitionSourceDescriptor] {
+    ///
+    /// The sources of a site that is down are stepped over and stay next in line, but for one that asks
+    /// whether it is back.
+    private func windowDescriptors() -> [V2AcquisitionSourceDescriptor] {
         guard !descriptors.isEmpty else { return [] }
-        let start = min(catalogueCursor, descriptors.count - 1)
-        return Array(descriptors[start...].prefix(windowWidth))
+        let now = clock.now
+        queueWhoIsDue(at: now)
+        for start in Set([min(catalogueCursor, descriptors.count - 1), 0]).sorted(by: >) {
+            var window: [V2AcquisitionSourceDescriptor] = []
+            var held: [V2AcquisitionSourceDescriptor] = []
+            var probed: Set<String> = []
+            var end = start
+            while end < descriptors.count, window.count < windowWidth {
+                let descriptor = descriptors[end]
+                if let host = descriptor.host, refused.isDown(host),
+                   !(refused.mayProbe(host, at: now) && probed.insert(host).inserted) {
+                    held.append(descriptor)
+                } else {
+                    window.append(descriptor)
+                }
+                end += 1
+            }
+            guard !window.isEmpty else { continue }
+            if !held.isEmpty { descriptors.replaceSubrange(start..<end, with: window + held) }
+            catalogueCursor = start
+            return window
+        }
+        return []
+    }
+
+    /// Puts next in line the refused sources whose wait is over, a few at a time so the page stays a mix, and
+    /// one source of each site that is down and due to be asked whether it is back.
+    private func queueWhoIsDue(at now: Date) {
+        for key in refused.takeDue(at: now, atMost: 2) {
+            if let index = descriptors.firstIndex(where: { $0.catalogKey == key }) { putNext(index) }
+        }
+        for host in refused.sitesToProbe(at: now) {
+            let isOfSite: (V2AcquisitionSourceDescriptor) -> Bool = { $0.host == host }
+            let index = descriptors[min(catalogueCursor, descriptors.count)...].firstIndex(where: isOfSite)
+                ?? descriptors.firstIndex(where: isOfSite)
+            if let index { putNext(index) }
+        }
+    }
+
+    private func putNext(_ index: Int) {
+        let descriptor = descriptors.remove(at: index)
+        if index < catalogueCursor { catalogueCursor -= 1 }
+        descriptors.insert(descriptor, at: catalogueCursor)
+    }
+
+    private func heard(_ reply: SiteReply, from descriptor: V2AcquisitionSourceDescriptor) {
+        guard let host = descriptor.host else { return }
+        let wasDown = refused.isDown(host)
+        let isBack = refused.heard(reply, from: descriptor.catalogKey, host: host, at: clock.now)
+        if isBack {
+            // The ones that waited stand together behind the window being asked: they take turns with the rest again.
+            let next = min(catalogueCursor + catalogue.count, descriptors.count)
+            descriptors.replaceSubrange(next..., with: Self.takingTurns(Array(descriptors[next...])))
+        }
+        if isBack || wasDown != refused.isDown(host) {
+            Log.feed.info("runtime-v2 site \(isBack ? "back" : "down")")
+        }
+    }
+
+    /// One of each kind of content at a time, each kind in the order it was.
+    private static func takingTurns(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+        var order: [MediaKind] = []
+        var kinds: [MediaKind: [V2AcquisitionSourceDescriptor]] = [:]
+        for descriptor in descriptors {
+            if kinds[descriptor.kind] == nil { order.append(descriptor.kind) }
+            kinds[descriptor.kind, default: []].append(descriptor)
+        }
+        return (0..<(kinds.values.map(\.count).max() ?? 0)).flatMap { turn in
+            order.compactMap { kind in kinds[kind].flatMap { turn < $0.count ? $0[turn] : nil } }
+        }
     }
 
     /// Makes the window at the cursor the catalogue the coordinator sees, composing the sources that
     /// entered it and reusing the ones already composed for this launch.
     private func registerWindow() {
         var targets: [AcquisitionTarget] = []
-        for descriptor in windowDescriptors {
+        for descriptor in windowDescriptors() {
             if let existing = composed[descriptor.catalogKey] {
                 targets.append(existing.target)
                 report.reused += 1
@@ -422,6 +500,13 @@ actor V2Acquisition: FeedCompositionAcquiring {
         let source = SyndicationAcquisitionSource(
             ingredient: ingredient,
             hostGate: SyndicationHostGateStore(),
+            // A channel's list has its latest fifteen videos and costs one request. All of them are kept, for
+            // when the site does not answer.
+            keepsAtLeast: descriptor.kind == .video ? 15 : 1,
+            onReply: { [weak self] reply in
+                guard answered == nil else { return }
+                await self?.heard(reply, from: descriptor)
+            },
             onArrival: { [onArrival, watchGeneration] fingerprint, items in
                 guard answered == nil else { return }
                 onArrival?(FeedArrival(
@@ -498,8 +583,15 @@ actor V2Acquisition: FeedCompositionAcquiring {
         reason: FeedSessionCompositionReason,
         at: Date
     ) async -> AcquisitionRunSummary? {
-        guard !catalogue.isEmpty else { return nil }
+        if refused.concernsAnyone { registerWindow() }
         let purpose = Self.purpose(for: reason)
+        guard !catalogue.isEmpty else {
+            guard !descriptors.isEmpty, report.refused.isEmpty else { return nil }
+            // Every source left is of a site that is down: they are still to be asked.
+            var waiting = AcquisitionRunSummary(purpose: purpose, stop: .planCompleted)
+            waiting.catalogueRemains = true
+            return waiting
+        }
         let budget = budgets[purpose]
         // One window per episode: usage is counted per purpose per window, and a composition is the
         // window (ADR-005 D9). It is reset once here, so the slices registered below share the same
@@ -536,7 +628,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
             guard episode.admittedBatches == 0 || episode.targets < budget.targets,
                   passes < Self.maximumCataloguePassesPerEpisode,
                   extensions < Self.maximumCatalogueExtensionsPerEpisode,
-                  !descriptors.isEmpty,
+                  !catalogue.isEmpty,
                   Self.hasBudgetLeft(summary.stop)
             else { break }
             passes += 1
@@ -590,6 +682,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
         deadline: Date,
         at: Date
     ) async -> AcquisitionRunSummary? {
+        if refused.concernsAnyone { registerWindow() }
         guard !catalogue.isEmpty else { return nil }
         let purpose = AcquisitionPurpose.backgroundMaintenance
         let budget = budgets[purpose]
@@ -615,7 +708,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
             guard summary.admittedBatches == 0,
                   passes < Self.maximumCataloguePassesPerEpisode,
                   extensions < Self.maximumCatalogueExtensionsPerEpisode,
-                  !descriptors.isEmpty,
+                  !catalogue.isEmpty,
                   Self.hasBudgetLeft(summary.stop),
                   Date() < deadline
             else { break }

@@ -45,19 +45,23 @@ public struct SupplyPageRequest: Hashable, Sendable {
     /// the page returns every eligible candidate inside it, because a result cap would silently drop
     /// eligible rows and make a diverse pool impossible to assemble in the next step.
     public let windowRows: Int
+    /// Only the posts of sources whose key contains this. They are found however far back they are.
+    public let sourceKeyContains: String?
 
     public init(
         sourceSelection: [SourceSelection],
         subjectSelection: SubjectSelection? = nil,
         after: Int64?,
         newestFirst: Bool = false,
-        windowRows: Int
+        windowRows: Int,
+        sourceKeyContains: String? = nil
     ) {
         self.sourceSelection = sourceSelection
         self.subjectSelection = subjectSelection
         self.after = after
         self.newestFirst = newestFirst
         self.windowRows = windowRows
+        self.sourceKeyContains = sourceKeyContains
     }
 }
 
@@ -111,12 +115,17 @@ public struct SelectionSupplyRepository: Sendable {
         let sql = Self.eligibilitySQL(for: request)
         let page = try database.read { database in
             // The window is fixed first: it is what bounds the page's cost.
+            let ofSources = request.sourceKeyContains == nil
+                ? "" : "AND source_id IN (SELECT id FROM source WHERE instr(editorial_key, ?) > 0)"
+            var windowArguments: StatementArguments = [after]
+            if let part = request.sourceKeyContains { windowArguments += [part] }
+            windowArguments += [request.windowRows]
             let windowIDs = try Int64.fetchAll(database, sql: """
                 SELECT origin_record_id FROM selection_supply
-                WHERE origin_record_id \(request.newestFirst ? "<" : ">") ?
+                WHERE origin_record_id \(request.newestFirst ? "<" : ">") ? \(ofSources)
                 ORDER BY origin_record_id \(request.newestFirst ? "DESC" : "ASC")
                 LIMIT ?
-                """, arguments: [after, request.windowRows])
+                """, arguments: windowArguments)
             guard let windowEnd = windowIDs.last else {
                 let plan = try Self.queryPlan(database, sql: sql, arguments: Self.arguments(
                     for: request,
@@ -314,6 +323,9 @@ public struct SelectionSupplyRepository: Sendable {
                     """)
             }
         }
+        if request.sourceKeyContains != nil {
+            parts.append("s.source_id IN (SELECT id FROM source WHERE instr(editorial_key, ?) > 0)")
+        }
         let predicates = parts.map { "  AND \($0)" }.joined(separator: "\n")
         return """
             \(cte)SELECT s.origin_record_id, s.origin_revision_id, s.observed_at, s.published_at_claim,
@@ -353,6 +365,7 @@ public struct SelectionSupplyRepository: Sendable {
         if case .savedSubjects(let kind, let listKey) = request.subjectSelection {
             arguments.append(listKey ?? kind.rawValue)
         }
+        if let part = request.sourceKeyContains { arguments.append(part) }
         return StatementArguments(arguments)
     }
 
