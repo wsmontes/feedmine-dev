@@ -416,17 +416,15 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let editionID = opened.edition.editionID
         let poolIsEmpty = draft.choices.isEmpty
         if isFeed {
-            draft = draft.offering(draft.choices + (try reserved(
-                input, past: past, admitting: admits, besides: draft.choices
-            )))
+            let reserved = try reserved(input, past: past, admitting: admits, besides: draft.choices)
             draft = draft.offering(SourceRotation(
                 lastShown: past.lastShown,
                 previousKind: await ledger.lastKind(of: editionID),
                 previousSource: reason == .replenishment ? past.lastShown.max { $0.value < $1.value }?.key : nil,
                 kind: kind,
-                reservedKind: reserve?.kind
+                reserved: Set(reserved.map(\.candidate.sourceKey))
             ).arrange(
-                draft.choices,
+                draft.choices + reserved,
                 limit: input.plan.budget.cardLimit,
                 moreSourcesMayCome: supplyRemains
             ))
@@ -632,7 +630,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
               let reserved = try? reserved(input, past: past, admitting: admits, besides: pool.choices)
         else { return false }
         let page = SourceRotation(
-            lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind, reservedKind: reserve?.kind
+            lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind,
+            reserved: Set(reserved.map(\.candidate.sourceKey))
         ).arrange(pool.choices + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true)
         // Fewer than this is what the rotation gives when every source here was just shown.
         return page.count > SourceRotation.returning

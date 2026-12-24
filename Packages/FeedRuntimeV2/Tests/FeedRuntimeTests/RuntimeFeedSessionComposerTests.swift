@@ -601,6 +601,35 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
     /// Videos kept from when their site answered reach the page however much came in since: buried behind the
     /// newest posts, and from channels already shown, they still take the turn of their kind.
     func testAReserveTakesTheTurnOfItsKindWhenNothingNewOfItCame() async throws {
+        let kinds = try await pageWithReserve(texts: 12, videos: 12)
+        XCTAssertEqual(kinds.count, 12)
+        XCTAssertEqual(kinds.filter { $0 }.count, 6, "one card in two is a video, as there are two kinds")
+        for (left, right) in zip(kinds, kinds.dropFirst()) { XCTAssertNotEqual(left, right) }
+    }
+
+    /// It is spent a turn at a time. When the others have nothing more to say the page ends, and the next ones
+    /// are asked: it is not a page of twenty videos in a row.
+    func testAReserveDoesNotFillThePageTheOthersLeaveShort() async throws {
+        let kinds = try await pageWithReserve(texts: 3, videos: 12)
+        XCTAssertEqual(kinds.filter { !$0 }.count, 3)
+        XCTAssertGreaterThanOrEqual(kinds.filter { $0 }.count, 3)
+        for (left, right) in zip(kinds, kinds.dropFirst()) { XCTAssertNotEqual(left, right) }
+    }
+
+    /// A reader who asks for videos alone gets a page of them.
+    func testAReserveFillsAPageThatHasNoOtherKind() async throws {
+        let stored = try await pageWithReserve(texts: 0, videos: 12)
+        XCTAssertEqual(stored.count, 12)
+    }
+
+    /// And so it does when a few of them have just come.
+    func testAReserveCompletesAPageOfItsOwnKind() async throws {
+        let page = try await pageWithReserve(texts: 3, videos: 12, allAreVideos: true)
+        XCTAssertEqual(page.count, 12)
+    }
+
+    /// One page of as many texts, just admitted, over videos admitted before them. True where a card is a video.
+    private func pageWithReserve(texts: Int, videos: Int, allAreVideos: Bool = false) async throws -> [Bool] {
         let names = (0..<12).map { "catalog:text\($0)" } + (0..<12).map { "https://www.youtube.com/feeds/\($0)" }
         let sources = try names.map { try insertSource($0) }
         let keys = try names.map { try sourceKey($0) }
@@ -622,16 +651,13 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
             plans: FeedPlanSource { _ in composition },
             coordinator: PublicationCoordinator(repository: repository, clock: clock),
             acquisition: OpenCatalogue(),
-            kind: { isVideo($0.sourceKey) ? "video" : "text" },
+            kind: { allAreVideos || isVideo($0.sourceKey) ? "video" : "text" },
             reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/")
         )
-        for index in 12..<24 { try admitItems(5, prefix: "v\(index)", source: sources[index]) }
-        for index in 0..<12 { try admitItems(3, prefix: "t\(index)", source: sources[index]) }
+        for index in 12..<(12 + videos) { try admitItems(3, prefix: "v\(index)", source: sources[index]) }
+        for index in 0..<texts { try admitItems(36 / texts, prefix: "t\(index)", source: sources[index]) }
         let page = try await composer.compose(context: resolved.context, reason: .cold, at: clockDate).cards
-        let kinds = page.map { sources.firstIndex(of: $0.payload.origin.sourceID!)! >= 12 }
-        XCTAssertEqual(kinds.count, 12)
-        XCTAssertEqual(kinds.filter { $0 }.count, 6, "one card in two is a video, as there are two kinds")
-        for (left, right) in zip(kinds, kinds.dropFirst()) { XCTAssertNotEqual(left, right) }
+        return try page.map { try XCTUnwrap(sources.firstIndex { [id = $0.payload.origin.sourceID] in $0 == id }) >= 12 }
     }
 
     /// Counts what the network was asked, over a catalogue with sources still to ask.

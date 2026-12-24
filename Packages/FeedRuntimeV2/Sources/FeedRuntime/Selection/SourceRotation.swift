@@ -4,7 +4,8 @@ import FeedDomain
 ///
 /// A source that was shown goes to the end of the queue, and one that never was stands at its head.
 /// Among the sources never shown, and then among the others, the kind shown longest ago goes first.
-/// The kind that has a reserve keeps its turn even when only sources already shown can take it.
+/// What comes from the reserve keeps the turn of its kind even when its sources were shown already, and it is
+/// spent a turn at a time: it never stands next to its own kind while there are others.
 struct SourceRotation: Sendable {
     /// Where each source last appeared in the published log. An absent source was never shown.
     let lastShown: [EditorialSourceKey: Int64]
@@ -12,7 +13,8 @@ struct SourceRotation: Sendable {
     /// The source of the card right above, when this page continues one.
     let previousSource: EditorialSourceKey?
     let kind: @Sendable (SupplyCandidate) -> String
-    var reservedKind: String?
+    /// The sources whose choices were taken from the reserve.
+    var reserved: Set<EditorialSourceKey> = []
 
     /// Orders a pool, best ranked first, and keeps what one segment may publish.
     ///
@@ -38,9 +40,12 @@ struct SourceRotation: Sendable {
             }
         }
         let perSource = moreSourcesMayCome ? 1 : limit
+        let reservedKinds = Set(choices.lazy.map(\.candidate).filter { reserved.contains($0.sourceKey) }.map(kind))
+        let rationed = moreSourcesMayCome && choices.contains { !reservedKinds.contains(kind($0.candidate)) }
 
         var shown = lastShown
         var turn = now + 1
+        var lastKind = previousKind
         var kindTurns: [String: Int64] = previousKind.map { [$0: turn] } ?? [:]
         var taken: [EditorialSourceKey: Int] = [:]
         var result: [SelectionChoice] = []
@@ -51,7 +56,9 @@ struct SourceRotation: Sendable {
                 let round = taken[source, default: 0]
                 guard round < perSource else { continue }
                 let kind = kind(choice.candidate)
-                let waits = (shown[source] == nil || kind == reservedKind ? 0 : 1, kindTurns[kind] ?? -1, shown[source] ?? -1)
+                let isReserved = reserved.contains(source)
+                if rationed, isReserved, kind == lastKind, !result.isEmpty { continue }
+                let waits = (shown[source] == nil || (isReserved && kind != lastKind) ? 0 : 1, kindTurns[kind] ?? -1, shown[source] ?? -1)
                 if let best {
                     if round != best.round { if round > best.round { continue } }
                     else if waits != best.waits { if waits > best.waits { continue } }
@@ -66,6 +73,7 @@ struct SourceRotation: Sendable {
             taken[source, default: 0] += 1
             shown[source] = turn
             kindTurns[best.kind] = turn
+            lastKind = best.kind
             result.append(best.choice)
         }
         return result
