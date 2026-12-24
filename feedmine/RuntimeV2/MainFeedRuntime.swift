@@ -329,7 +329,12 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// The page at hand is about to be replaced: other filters were chosen, the stored page is of another view,
     /// or a refresh is taking its time. It is not drawn meanwhile.
     var isTurningPage: Bool { turningTo != nil || opensOnAnotherPage || awaitsTopics || coversForRefresh }
-    private var turningTo: ReaderFilterRule?
+    private var turningTo: ReaderFilterRule? {
+        didSet {
+            guard (turningTo == nil) != (oldValue == nil) else { return }
+            FeedMetrics.stopwatch(turningTo == nil ? "filter end" : "filter begin")
+        }
+    }
     /// The filters the session is being opened under, until it has a plan of its own.
     private var openingRule: ReaderFilterRule?
     private var opensOnAnotherPage = false
@@ -486,6 +491,10 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     ///
     /// It belongs to one set of reader filters: a filter narrows what is worth fetching.
     private var launchDescriptors: LaunchSources?
+    /// Those worked out since the catalogue last moved, by filters.
+    private var launches: [ReaderFilterRule: LaunchSources] = [:]
+    private var launchesStamp: [Int] = []
+    private var aheadTask: Task<Void, Never>?
     /// The sources last worked out, kept while the next ones are.
     private var letIn: LaunchSources?
 
@@ -496,6 +505,9 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         let facts: [String: FeedSource]
         /// Whether `facts` is a list the reader made, where being absent means being taken out.
         let isCollection: Bool
+        let kinds: [MediaKind: Int]
+        /// One without a host is never down.
+        let hosts: Set<String>
     }
     private var editorialTask: Task<Void, Never>?
     private var isCatalogueObservationAttached = false
@@ -594,6 +606,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         }
         // The latest filter wins: one still working out its sources is not worth fetching for.
         editorialTask?.cancel()
+        aheadTask?.cancel()
         editorialTask = Task { [weak self] in
             // Before the catalogue loads there is nothing to narrow; `startSession` watches it when it does.
             let launch = loader.sourceRegistry.sources.isEmpty
@@ -601,12 +614,15 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 : await self?.launchSources(for: surface.plan.plan, loader: loader)
             guard !Task.isCancelled, let self else { return }
             if let launch, case .acquiring = self.sessionState {
-                self.catalogueChanged(to: launch.descriptors)
+                self.catalogueChanged(to: launch)
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
+            FeedMetrics.stopwatch("sources ready")
             await full.planReplaced(surface.plan, descriptors: launch?.descriptors, sources: launch?.facts)
             self.editorialRestartCount += 1
-            if !Task.isCancelled { self.turningTo = nil }
+            guard !Task.isCancelled else { return }
+            self.turningTo = nil
+            self.prepareOtherKinds()
         }
     }
 
@@ -627,10 +643,63 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// The acquisition work for a plan's filters, reused while neither the filters nor the catalogue move.
     private func launchSources(for plan: FeedPlan, loader: FeedLoader) async -> LaunchSources {
         let rule = ReaderFilterRule(plan: plan)
-        if let launchDescriptors, launchDescriptors.rule == rule { return launchDescriptors }
-        let revision = loader.sourceRegistry.sourceRevision
-        let enablement = loader.sourceRegistry.enablementRevision
-        let presetRevision = loader.presetSourcesRevision
+        let stamp = catalogueStamp(loader)
+        if let ready = launches[rule], stamp == launchesStamp {
+            letIn = ready
+            launchDescriptors = ready
+            return ready
+        }
+        let launch = await workOutSources(for: plan, rule: rule, loader: loader)
+        if stamp == catalogueStamp(loader) {
+            remember(launch, stamp: stamp)
+            launchDescriptors = launch
+            letIn = launch
+        }
+        return launch
+    }
+
+    private func catalogueStamp(_ loader: FeedLoader) -> [Int] {
+        [
+            Int(loader.sourceRegistry.sourceRevision), Int(loader.sourceRegistry.enablementRevision),
+            loader.presetSourcesRevision
+        ]
+    }
+
+    private func remember(_ launch: LaunchSources, stamp: [Int]) {
+        // One for each kind of content. More would be other filters', and each is a list of the whole catalogue.
+        if stamp != launchesStamp || launches.count >= 5 { launches = [:] }
+        launchesStamp = stamp
+        launches[launch.rule] = launch
+    }
+
+    /// What the reader is most likely to ask next is another kind of content: its sources and the first pictures of
+    /// its page are got ready while they read, and the change is there when they make it.
+    private func prepareOtherKinds() {
+        aheadTask?.cancel()
+        guard ownsAcquisition, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        aheadTask = Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            for kind in [FeedLoader.ContentType.video, .audio, .text, .all] {
+                guard !Task.isCancelled, let self, let full = self.full, let loader = self.loader,
+                      Self.composes(loader) else { return }
+                guard kind != loader.selectedContentType,
+                      let plan = self.surfaceContexts.mainFeedPlan(loader: loader, showing: kind) else { continue }
+                let rule = ReaderFilterRule(plan: plan.plan)
+                let stamp = self.catalogueStamp(loader)
+                let launch: LaunchSources
+                if let ready = self.launches[rule], stamp == self.launchesStamp {
+                    launch = ready
+                } else {
+                    launch = await self.workOutSources(for: plan.plan, rule: rule, loader: loader)
+                    guard !Task.isCancelled, stamp == self.catalogueStamp(loader) else { return }
+                    self.remember(launch, stamp: stamp)
+                }
+                await full.prepareAhead(plan, sources: launch.facts)
+            }
+        }
+    }
+
+    private func workOutSources(for plan: FeedPlan, rule: ReaderFilterRule, loader: FeedLoader) async -> LaunchSources {
         var preset: PresetSources?
         do {
             preset = try await loader.presetSources()
@@ -644,24 +713,20 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         let narrows = rule.isPreset && preset != nil
         var isCollection = false
         if narrows, case .members = preset { isCollection = true }
-        let launch = await Task.detached(priority: .userInitiated) {
+        return await Task.detached(priority: .userInitiated) {
             let facts = !narrows && rule.readsWholeCatalogue
-                ? lookup.sourcesByNormalizedURL.filter { !lookup.explicitlyDisabledURLs.contains($0.key) }
+                ? lookup.withoutDisabled
                 : Dictionary((narrows ? sources : enabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: sources)
             return LaunchSources(
                 rule: rule,
-                descriptors: V2AcquisitionSourceDescriptor.descriptors(for: sources),
+                descriptors: descriptors,
                 facts: facts,
-                isCollection: isCollection
+                isCollection: isCollection,
+                kinds: descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 },
+                hosts: Set(descriptors.map { $0.host ?? "" })
             )
         }.value
-        if presetRevision == loader.presetSourcesRevision,
-           revision == loader.sourceRegistry.sourceRevision,
-           enablement == loader.sourceRegistry.enablementRevision {
-            launchDescriptors = launch
-            letIn = launch
-        }
-        return launch
     }
 
     /// Adopts a selection the reader moved to, when its cards are ones the runtime can compose.
@@ -822,7 +887,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 // written even when the restore already painted: the surface reads its own snapshot, and
                 // the statement is what the loading chrome would say if there were no page.
                 self.acquisitionReport = report
-                self.catalogueChanged(to: launch.descriptors)
+                self.catalogueChanged(to: launch)
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
             await full.waitForDelivery()
@@ -835,13 +900,13 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 guard !Task.isCancelled else { return }
             }
             self.openingEnded()
+            self.prepareOtherKinds()
         }
     }
 
-    private func catalogueChanged(to descriptors: [V2AcquisitionSourceDescriptor]) {
-        catalogueKinds = descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
-        // One without a host is never down.
-        catalogueHosts = Set(descriptors.map { $0.host ?? "" })
+    private func catalogueChanged(to launch: LaunchSources) {
+        catalogueKinds = launch.kinds
+        catalogueHosts = launch.hosts
     }
 
     /// The app's durable user-state port for a runtime card: the two databases a bookmark has to be
@@ -888,8 +953,12 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     private func catalogue(_ loader: FeedLoader, within timeout: Duration = .seconds(30)) async -> [FeedSource] {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         while ContinuousClock.now < deadline {
-            let sources = loader.enabledSources
-            if !sources.isEmpty { return sources }
+            if !loader.sourceRegistry.sources.isEmpty {
+                // Counted away from the main actor: asked for before that, they are counted here and now.
+                await loader.sourceRegistry.settleActiveCounts()
+                let sources = loader.enabledSources
+                if !sources.isEmpty { return sources }
+            }
             if Task.isCancelled { return [] }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -1061,6 +1130,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// Runs a refresh. The page it replaces stays while the new one is nearly ready; past that it is covered,
     /// so that the reader does not start on cards about to be taken away.
     func coverWhileRefreshing(_ work: () async -> Void) async {
+        FeedMetrics.stopwatch("refresh begin")
+        defer { FeedMetrics.stopwatch("refresh end") }
         refreshCount += 1
         let refresh = refreshCount
         refreshing = (refresh, presentation.snapshot?.editionID)

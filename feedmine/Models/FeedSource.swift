@@ -53,8 +53,18 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
     /// Uses parsed host comparison — rejects spoofed hosts like
     /// `youtube.com.evil.example/feeds/videos.xml`.
     var isYouTube: Bool {
-        guard url.contains("/feeds/"), let host = URL(string: url)?.host?.lowercased() else { return false }
+        // As nearly all of them are written. Asked of every source at each filter, reading the address adds up.
+        if url.hasPrefix("https://www.youtube.com/feeds/") { return true }
+        guard Self.mentionsFeeds(url), let host = URL(string: url)?.host?.lowercased() else { return false }
         return host == "youtube.com" || host.hasSuffix(".youtube.com")
+    }
+
+    private static func mentionsFeeds(_ url: String) -> Bool {
+        let mark: StaticString = "/feeds/"
+        return url.utf8.withContiguousStorageIfAvailable {
+            guard let start = $0.baseAddress else { return false }
+            return memmem(start, $0.count, mark.utf8Start, mark.utf8CodeUnitCount) != nil
+        } ?? url.contains("/feeds/")
     }
 
     /// Only text news/blog sources are "country feeds" that should be opt-in.

@@ -30,6 +30,13 @@ final class SourceRegistry {
     struct LookupSnapshot: Sendable {
         let sourcesByNormalizedURL: [String: FeedSource]
         let explicitlyDisabledURLs: Set<String>
+
+        /// All but those the reader turned off by hand.
+        var withoutDisabled: [String: FeedSource] {
+            var sources = sourcesByNormalizedURL
+            for url in explicitlyDisabledURLs { sources[url] = nil }
+            return sources
+        }
     }
     struct LanguageCountSnapshot {
         let sourceRevision: UInt64
@@ -195,6 +202,15 @@ final class SourceRegistry {
             codes[raw] = .some(code)
             if let code { languageCounts[code, default: 0] += 1 }
         }
+
+        /// Adds those not there yet, and tells which they were.
+        fileprivate mutating func addUnknown(_ sources: [FeedSource]) -> [FeedSource] {
+            sources.filter { source in
+                guard sourceByURL[source.id] == nil else { return false }
+                add(source)
+                return true
+            }
+        }
     }
 
     /// Pure and `nonisolated`, so a caller may run it in a detached task. Walks
@@ -226,12 +242,7 @@ final class SourceRegistry {
             normalizedURLs: normalizedSourceURLs,
             sharedCountrySourceURLs: sharedCountrySourceURLs
         )
-        var new: [FeedSource] = []
-        for source in added {
-            guard derived.sourceByURL[source.id] == nil else { continue }
-            derived.add(source)
-            new.append(source)
-        }
+        let new = derived.addUnknown(added)
         guard !new.isEmpty else { return }
         preparedCaches = derived
         sources += new
@@ -680,8 +691,9 @@ final class SourceRegistry {
 
     /// Brings the enabled sources up to date away from the main actor. Whoever can wait asks this first: reading
     /// `enabledSources` right after a change walks the whole catalogue there and then, with the screen stopped.
+    /// A cancelled caller waits too: it reads them next, and would count them itself.
     func settleActiveCounts() async {
-        while !activeCountsAreCurrent, !Task.isCancelled {
+        while !activeCountsAreCurrent {
             let generation = activeCountsGeneration, revision = sourceRevision
             let (sources, urls, byURL) = (sources, normalizedSourceURLs, sourceByURL)
             let (disabled, overrides) = (disabled, enabledOverrides)
@@ -846,7 +858,9 @@ final class SourceRegistry {
                 return Self.sourceKey(key)
             })
         }
-        recomputeActiveCounts()
+        _enabledSources = nil
+        activeCountsAreCurrent = false
+        activeCountsGeneration &+= 1
     }
 
     // MARK: - Region lookup
@@ -898,6 +912,12 @@ final class SourceRegistry {
 
     var availableCountries: [Country] {
         if let cached = _availableCountries { return cached }
+        let countries = Self.countries(of: sources)
+        _availableCountries = countries
+        return countries
+    }
+
+    private nonisolated static func countries(of sources: [FeedSource]) -> [Country] {
         let grouped = Dictionary(grouping: sources, by: \.region)
         let countryRegions = grouped.keys.filter { key in
             guard key.hasPrefix("countries/") else { return false }
@@ -933,7 +953,6 @@ final class SourceRegistry {
             )
         }
         .sorted { $0.name < $1.name }
-        _availableCountries = countries
         return countries
     }
 
@@ -948,32 +967,38 @@ final class SourceRegistry {
 
     // MARK: - Load
 
-    func loadFromOPML() async {
+    /// - Parameter added: the reader's own sources, which join the catalogue in the same pass: as a second one they
+    ///   made everything that follows the list work twice at each launch.
+    func loadFromOPML(adding added: [FeedSource] = []) async {
         let result = await OPMLParser.parseAll()
         // The derived caches are a pure function of the parsed sources, and over
         // 77,443 entries they used to cost ~6.5 s on the main actor right after
         // the first page painted — the app looked ready and ignored taps for the
         // rest of startup. Derive them off the main actor and hand them to the
         // `sources` assignment, which installs them without recomputing.
-        let parsedSources = result.sources
+        let catalogued = result.sources
         let parsedSharedURLs = result.sharedCountrySourceURLs
         let deriveStarted = ContinuousClock().now
         let prepared = await Task.detached(priority: .userInitiated) {
-            SourceRegistry.deriveCaches(
-                from: parsedSources,
+            var derived = SourceRegistry.deriveCaches(
+                from: catalogued,
                 sharedCountrySourceURLs: parsedSharedURLs
             )
+            let new = derived.addUnknown(added)
+            let all = catalogued + new
+            return (sources: all, caches: derived, countries: SourceRegistry.countries(of: all))
         }.value
         let deriveElapsed = ContinuousClock().now - deriveStarted
         let deriveMs = Int(deriveElapsed.components.seconds * 1_000
             + deriveElapsed.components.attoseconds / 1_000_000_000_000_000)
-        preparedCaches = prepared
+        preparedCaches = prepared.caches
         // This block is the prime suspect for the ~8,6 s that `OPML.load` spends *after* its cache read. It is
         // separated here because "I/O under a full volume" does not only show up in a file read: decoding and
         // deriving 77 443 objects allocates heavily and can spend its time in VM/page faults, which looks like
         // slow CPU. Measured beside `[PerfEnv] freeImportant=…` this line says which one it was.
-        Log.feed.info("[PerfEnv] deriveCaches sources=\(parsedSources.count) ms=\(deriveMs)")
-        sources = result.sources   // didSet installs the prepared caches
+        Log.feed.info("[PerfEnv] deriveCaches sources=\(prepared.sources.count) ms=\(deriveMs)")
+        sources = prepared.sources   // didSet installs the prepared caches
+        _availableCountries = prepared.countries
         opmlFileCount = result.fileCount
         opmlErrorCount = result.failedFileCount
         invalidSourceCount = result.invalidSourceCount
@@ -987,16 +1012,10 @@ final class SourceRegistry {
             disabled.formUnion(Self.countriesOffAtFirst(sources, deviceRegion: Locale.current.region?.identifier))
             saveState()
             Settings.hasInitializedSourceDefaults = true
-            // Only this branch needs a second pass: it changes `disabled` *after* `loadState()` already
-            // published its counts, and publishing a stale count is a real defect (a source reads "off"
-            // while the list says on). On every other launch the call here was a full walk of 77 443 sources
-            // for nothing — `loadState()` ends in exactly this call, and it leaves
-            // `activeCountsAreCurrent == true`.
-            recomputeActiveCounts()
         }
 
-        // `prepareFilterCaches()` warms the filter caches and calls `ensureActiveCounts()`, which is a
-        // no-op when the counts are already current.
+        // Once every switch is known, and away from the main actor: it walks the whole catalogue.
+        await settleActiveCounts()
         prepareFilterCaches()
     }
 }

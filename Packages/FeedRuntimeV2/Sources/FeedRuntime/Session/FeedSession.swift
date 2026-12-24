@@ -301,6 +301,8 @@ public actor FeedSession: RunwayRefilling {
     public func planReplaced(with revision: EditorialRevision) async {
         guard !closed else { return }
         owedRevision = revision
+        // The page being made is under the filters the reader just left.
+        if state.pending[state.context] != nil { composing?.cancel() }
         await composeOwedRevision()
     }
 
@@ -614,11 +616,10 @@ public actor FeedSession: RunwayRefilling {
     ) async {
         statistics.compositions += 1
         do {
-            let composition = try await composer.compose(
-                context: context,
-                reason: reason,
-                at: editorialClock.now
-            )
+            let at = editorialClock.now
+            let work = Task { [composer] in try await composer.compose(context: context, reason: reason, at: at) }
+            composing = work
+            let composition = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
             if reason == .replenishment {
                 supplyRemains = composition.supplyRemains
                 if composition.cards.isEmpty {
@@ -858,6 +859,7 @@ public actor FeedSession: RunwayRefilling {
 
     static let maximumCompositionsPerRefill = 3
     private var suppliesStated: UInt64 = 0
+    private var composing: Task<FeedSessionComposition, any Error>?
 
     /// States where the reader is to the supply-pressure owner. Cheap by construction: it reads the window
     /// the session already holds and hands over numbers, and the owner's `observeViewport` touches no port.

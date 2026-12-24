@@ -270,16 +270,19 @@ final class SearchEngine {
             return .empty
         }
 
-        let sourceResults = includeSources ? await searchSources(expression, isTyping: isTyping) : []
+        // The catalogue is a database of its own: it answers while the stories are looked up.
+        async let listed = includeSources ? searchSources(expression, isTyping: isTyping) : []
         let savedIDs = includeContents ? await loadBookmarkedIDs() : []
+        FeedMetrics.stopwatch("search bookmarks read")
         let savedRecords = includeContents
             ? await searchSavedRecords(expression, itemIDs: savedIDs, isTyping: isTyping)
             : []
         let localItems = includeContents
             ? await localContentItems(expression, excluding: savedIDs, isTyping: isTyping)
             : []
+        FeedMetrics.stopwatch("search stories read")
         return UnifiedSearchResults(
-            sources: sourceResults,
+            sources: await listed,
             savedItems: savedRecords.prefix(40).map {
                 $0.toFeedItem().stamped(
                     readItemIDs: $0.isRead ? [$0.id] : [],
@@ -307,6 +310,7 @@ final class SearchEngine {
         let own = await searchLocalRecords(expression, isTyping: isTyping).map {
             $0.toFeedItem().stamped(readItemIDs: $0.isRead ? [$0.id] : [], bookmarkItemIDs: [])
         }
+        FeedMetrics.stopwatch("search own read")
         let feed = await canonicalContentSearch?.items(
             matching: Self.canonicalContentFTSQuery(for: expression, isTyping: isTyping),
             limit: Self.localContentLimit

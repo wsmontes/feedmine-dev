@@ -752,6 +752,139 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         XCTAssertEqual(asked, [.cold, .refresh, .refresh], "the reader's own refresh still goes for news")
     }
 
+    /// A network that answers when it is told to.
+    private actor SlowCatalogue: FeedCompositionAcquiring {
+        private(set) var asked = 0
+        private var isSlow = false
+        func slowDown() { isSlow = true }
+        func acquire(
+            for plan: ResolvedFeedPlan, reason: FeedSessionCompositionReason, at: Date
+        ) async -> AcquisitionRunSummary? {
+            asked += 1
+            if isSlow { try? await Task.sleep(for: .seconds(20)) }
+            return await OpenCatalogue().acquire(for: plan, reason: reason, at: at)
+        }
+    }
+
+    private actor MediaCalls: FeedCompositionMediaPreparing {
+        private(set) var sizes: [Int] = []
+        private(set) var ahead: [[OriginRevisionID]] = []
+        private(set) var asked: [[OriginRevisionID]] = []
+        func prepareAhead(for sequence: EditorialSequence) {
+            ahead.append(sequence.cards.map(\.choice.originRevisionID))
+        }
+        func prepareMedia(for sequence: EditorialSequence, at: Date) async -> [PublishedCardMediaPlan] {
+            sizes.append(sequence.cards.count)
+            asked.append(sequence.cards.map(\.choice.originRevisionID))
+            return []
+        }
+    }
+
+    private func manySources(
+        _ count: Int, acquisition: any FeedCompositionAcquiring, media: (any FeedCompositionMediaPreparing)? = nil,
+        openingCards: Int?, eligibility: FeedEligibilitySource? = nil
+    ) throws -> (composer: RuntimeFeedSessionComposer, plan: ResolvedFeedPlan, box: ComposerPlanBox, other: FeedCompositionPlan) {
+        let names = (0..<count).map { "catalog:many\($0)" }
+        let sources = try names.map { try insertSource($0) }
+        let keys = try names.map { try sourceKey($0) }
+        for index in 0..<count { try admitItems(2, prefix: "m\(index)", source: sources[index]) }
+        let projections = projections(catalogKeys: keys)
+        func view(_ region: String) throws -> FeedCompositionPlan {
+            compositionPlan(try resolver.resolve(try makePlan(
+                sourceSelection: keys.map { SourceSelection(sourceKey: $0, enabled: true) },
+                budget: try makeBudget(cardLimit: 24, poolLimit: 96, providerQuota: 8),
+                applySeen: false,
+                region: region
+            ), projections: projections), projections: projections)
+        }
+        let box = ComposerPlanBox(try view(""))
+        let composer = RuntimeFeedSessionComposer(
+            database: database, repository: repository, plans: FeedPlanSource { _ in box.current() },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock),
+            acquisition: acquisition, media: media, eligibility: eligibility, openingCards: openingCards
+        )
+        return (composer, try view("").plan, box, try view("br"))
+    }
+
+    /// The page opens with the cards that fill the screen, and the refills bring the rest of the same page.
+    func testAPageOpensWithItsFirstCardsAndTheRefillsBringTheRestInOrder() async throws {
+        let media = MediaCalls()
+        let (composer, plan, _, _) = try manySources(24, acquisition: OpenCatalogue(), media: media, openingCards: 5)
+        func compose(_ reason: FeedSessionCompositionReason) async throws -> FeedSessionComposition {
+            try await composer.compose(context: plan.context, reason: reason, at: clockDate)
+        }
+        let opening = try await compose(.cold)
+        XCTAssertEqual(opening.cards.count, 5)
+        XCTAssertTrue(opening.supplyRemains)
+        let second = try await compose(.replenishment)
+        let third = try await compose(.replenishment)
+        XCTAssertEqual([second.cards.count, third.cards.count], [10, 9])
+        let page = opening.cards + second.cards + third.cards
+        XCTAssertEqual(Set(page.map(\.payload.origin.sourceID)).count, 24, "one card of each source, as in the whole page")
+        XCTAssertEqual(page.map(\.payload.absoluteOrdinal), Array(page[0].payload.absoluteOrdinal..<(page[0].payload.absoluteOrdinal + 24)))
+        XCTAssertEqual(second.edition.editionID, opening.edition.editionID)
+        let sizes = await media.sizes
+        XCTAssertEqual(sizes, [5, 10, 9], "no picture is asked for twice")
+    }
+
+    /// Another filter's first pictures can be got ready before it is chosen, and that alone publishes nothing.
+    func testThePicturesGotReadyAheadAreTheOnesThePageThenAsksFor() async throws {
+        let media = MediaCalls()
+        let (composer, plan, box, other) = try manySources(24, acquisition: OpenCatalogue(), media: media, openingCards: 5)
+        let first = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        await composer.prepareAhead(other, admitting: nil)
+        XCTAssertEqual(try repository.activeEdition(for: plan.context)?.editionID, first.edition.editionID)
+        box.store(other)
+        _ = try await composer.compose(context: plan.context, reason: .refresh, at: clockDate)
+        let (ahead, asked) = await (media.ahead, media.asked)
+        XCTAssertEqual(ahead.count, 1)
+        XCTAssertEqual(ahead[0].count, 5)
+        XCTAssertTrue(asked.contains(ahead[0]))
+    }
+
+    /// The parts still to come leave with a page that is replaced.
+    func testARefreshForgetsTheRestOfThePageBefore() async throws {
+        let (composer, plan, box, other) = try manySources(24, acquisition: OpenCatalogue(), openingCards: 5)
+        _ = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        box.store(other)
+        let page = try await composer.compose(context: plan.context, reason: .refresh, at: clockDate)
+        XCTAssertEqual(page.cards.count, 5)
+        let rest = try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate)
+        XCTAssertEqual(rest.edition.editionID, page.edition.editionID)
+        XCTAssertTrue(Set(records(rest.cards)).isDisjoint(with: records(page.cards)))
+    }
+
+    /// The reader's refresh gives the news a moment, and then shows what is here that they have not seen.
+    func testARefreshDoesNotWaitForASlowNetworkWhenThereIsAPageHere() async throws {
+        let network = SlowCatalogue()
+        let (composer, plan, _, _) = try manySources(24, acquisition: network, openingCards: 5)
+        let first = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        await network.slowDown()
+        let started = ContinuousClock.now
+        let page = try await composer.compose(context: plan.context, reason: .refresh, at: clockDate)
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
+        XCTAssertEqual(page.cards.count, 5)
+        XCTAssertTrue(Set(records(page.cards)).isDisjoint(with: records(first.cards)))
+        let asked = await network.asked
+        XCTAssertEqual(asked, 2, "the news were asked for all the same")
+    }
+
+    /// Filters changed while a page waits for the network: that page is made for nobody.
+    func testACompositionThatIsCancelledPublishesNothingAndEndsAtOnce() async throws {
+        let network = SlowCatalogue()
+        await network.slowDown()
+        let (composer, plan, _, _) = try manySources(8, acquisition: network, openingCards: 5)
+        let clockDate = clockDate
+        let work = Task { try await composer.compose(context: plan.context, reason: .cold, at: clockDate) }
+        try await Task.sleep(for: .milliseconds(100))
+        let started = ContinuousClock.now
+        work.cancel()
+        let result = await work.result
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
+        XCTAssertThrowsError(try result.get())
+        XCTAssertNil(try repository.activeEdition(for: plan.context))
+    }
+
     /// With other sources still to come, one source never stands next to itself, in a page or across two.
     func testOneSourceNeverFollowsItselfWhileOthersMayCome() async throws {
         let names = ["catalog:alone", "catalog:later"]

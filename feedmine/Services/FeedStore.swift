@@ -2253,7 +2253,7 @@ final class FeedStore {
         }
 
         let endOPMLMetric = FeedMetrics.beginInterval("OPML.load")
-        await registry.loadFromOPML()
+        await registry.loadFromOPML(adding: storedAddedSources())
         // The runtime's first page waits for the filters. Only a saved topic needs the taxonomy to be
         // validated, so every other launch settles them here rather than after the taxonomy is built.
         if !legacyOwnsMainFeedPage, Settings.filterTaxonomyNodes.isEmpty {
@@ -2665,15 +2665,24 @@ final class FeedStore {
         }
     }
 
+    /// The sources the reader brought, as `user.sqlite` has them.
+    private func storedAddedSources() -> [FeedSource] {
+        // One-time migration from legacy JSON to SQLite
+        userRepo.migrateImportedSourcesFromJSONIfNeeded()
+        do {
+            return try userRepo.loadImportedSources()
+        } catch {
+            Log.import_.error("Failed to restore imported sources: \(error)")
+            return []
+        }
+    }
+
     /// Rebind runtime consumers after a verified managed snapshot is activated.
     /// Feed items, bookmarks, history, collections, and user-imported sources
     /// live outside the managed catalog and are deliberately preserved.
     func reloadActiveCatalogAfterUpdate() async {
         let importedSources = registry.sources.filter { $0.region == "imported" }
-        await registry.loadFromOPML()
-        if !importedSources.isEmpty {
-            registry.append(importedSources)
-        }
+        await registry.loadFromOPML(adding: importedSources)
 
         reservoir.sourceRegionMap = registry.regionMap
         await TaxonomyStore.shared.build(
@@ -3094,6 +3103,11 @@ final class FeedStore {
             if !usePreparedPipeline {
                 cardQueue.reset()
                 display.setVisibleCards([])
+            }
+            guard !runtimeComposesPage else {
+                display.setLoadingState(.idle)
+                display.setFeedDisplayPhase(.empty(contextID: presentationEpoch))
+                return
             }
             Log.feed.info("[TaxonomyTrace] flush gen=\(generation) clearing visible+reservoir, will reloadFromSQLite")
             pipelineTask = Task { [weak self] in
@@ -3829,7 +3843,7 @@ final class FeedStore {
         // Persistent storage only. In-memory mode is the unit-test affordance (`usePreparedPipeline`) and must never
         // publish a page it did not compose: the cache file lives in the host's caches directory, shared across tests.
         // The language buffer wins when it published — its items are in memory and fresher than any cached page.
-        if usePreparedPipeline, !publishedFromLanguageBuffer {
+        if usePreparedPipeline, !publishedFromLanguageBuffer, !runtimeComposesPage {
             Task { [weak self] in
                 guard let self else { return }
                 _ = await self.restorePreparedPageIfAny(generation: generation, reason: "filter")
@@ -3891,6 +3905,12 @@ final class FeedStore {
         }
     }
 
+    /// The runtime draws every selection that is not made of stored posts. A page composed here for one of those is
+    /// never on screen, and composing it stopped the screen for half a second after each filter.
+    private var runtimeComposesPage: Bool {
+        LegacyAcquisitionGate.isClosed && !activePreset.isSmartFeed && !activePreset.isLastClicked
+    }
+
     private func scheduleFilterReload(generation: Int64, delay: Duration) {
         filterDebounceTask?.cancel()
         let capturedPreset = activePreset
@@ -3900,6 +3920,10 @@ final class FeedStore {
             guard !Task.isCancelled, let self,
                   generation == self.filterGeneration else { return }
 
+            guard !self.runtimeComposesPage else {
+                self.applyUpdate(.flush(generation: generation))
+                return
+            }
             self.refreshCachedTaxonomyFeedURLsIfNeeded()
             let priorityURLs = self.cachedTaxonomyFeedURLs
             display.setLoadingState(.refreshing)
@@ -4091,6 +4115,7 @@ final class FeedStore {
         // A submitted search is direct user intent. Keep its local query and
         // live source sweep at the highest practical structured-task priority
         // until the search is changed or closed.
+        FeedMetrics.stopwatch("search begin")
         searchTask = Task(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             await self.refreshUnifiedSearchResults(
@@ -4157,6 +4182,7 @@ final class FeedStore {
             localItems: readersLanguageFirst(applyFilters(rawResults.localItems, searching: true), \.language)
         )
         isSearchLoading = false
+        FeedMetrics.stopwatch("search end")
     }
 
     /// Those known to be in another language go last; the order is otherwise kept.
@@ -4227,6 +4253,7 @@ final class FeedStore {
             savedItems: unifiedSearchResults.savedItems,
             localItems: unifiedSearchResults.localItems + new
         )
+        FeedMetrics.stopwatch("search online")
     }
 
     /// Runs `work` over the groups in order, `lanes` at a time. A group that answers `false` closes its lane.
@@ -5213,6 +5240,7 @@ final class FeedStore {
                 await loadSmartFeedFeed(id: smartFeedID)
                 return
             }
+            guard !runtimeComposesPage else { return }
             // If a collection preset is active, route through the collection-aware
             // path instead of flushing. A generic flush + reloadFromSQLite would
             // miss external-source items and read items.
@@ -6430,7 +6458,7 @@ final class FeedStore {
     func prepareForBackgroundSmartFeedRefresh() async {
         guard usesPersistentStorage else { return }
         if registry.sources.isEmpty {
-            await registry.loadFromOPML()
+            await registry.loadFromOPML(adding: storedAddedSources())
             reservoir.sourceRegionMap = registry.regionMap
         }
         if TaxonomyStore.shared.flatIndex.isEmpty {

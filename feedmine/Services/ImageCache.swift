@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import SwiftUI
 import OSLog
 
@@ -42,24 +43,8 @@ enum ImageUpgradePolicy {
     ) async -> (url: URL, data: Data)? {
         for candidate in candidates {
             do {
-                let (bytes, response) = try await session.bytes(from: candidate)
-                if let http = response as? HTTPURLResponse,
-                   !(200...299).contains(http.statusCode) { continue }
-                let expected = response.expectedContentLength
-                if expected > maxDownloadBytes { continue }
-
-                var data = Data()
-                data.reserveCapacity(expected > 0 ? min(Int(expected), maxDownloadBytes) : 256 * 1024)
-                var exceededLimit = false
-                for try await byte in bytes {
-                    data.append(byte)
-                    if data.count > maxDownloadBytes {
-                        exceededLimit = true
-                        break
-                    }
-                }
-                guard !exceededLimit,
-                      let size = imagePixelSize(data),
+                guard let data = try await picture(at: candidate, session: session) else { continue }
+                guard let size = imagePixelSize(data),
                       isMaterialImprovement(candidate: size, over: currentSize) else { continue }
                 return (candidate, data)
             } catch {
@@ -69,29 +54,25 @@ enum ImageUpgradePolicy {
         return nil
     }
 
+    /// The bytes of a picture, or `nil` for an address that does not answer with one of a sensible size.
+    private static func picture(at url: URL, session: URLSession) async throws -> Data? {
+        let body = try await session.body(for: URLRequest(url: url), upTo: maxDownloadBytes, if: isWanted)
+        return body.isCut || !isWanted(body.response) ? nil : body.data
+    }
+
+    @Sendable private static func isWanted(_ response: URLResponse) -> Bool {
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return false }
+        return response.expectedContentLength <= maxDownloadBytes
+    }
+
     static func firstDisplayable(
         from candidates: [URL],
         session: URLSession
     ) async -> (url: URL, data: Data)? {
         for candidate in candidates {
             do {
-                let (bytes, response) = try await session.bytes(from: candidate)
-                if let http = response as? HTTPURLResponse,
-                   !(200...299).contains(http.statusCode) { continue }
-                let expected = response.expectedContentLength
-                if expected > maxDownloadBytes { continue }
-
-                var data = Data()
-                data.reserveCapacity(expected > 0 ? min(Int(expected), maxDownloadBytes) : 256 * 1024)
-                var exceededLimit = false
-                for try await byte in bytes {
-                    data.append(byte)
-                    if data.count > maxDownloadBytes {
-                        exceededLimit = true
-                        break
-                    }
-                }
-                guard !exceededLimit, let size = imagePixelSize(data) else { continue }
+                guard let data = try await picture(at: candidate, session: session) else { continue }
+                guard let size = imagePixelSize(data) else { continue }
                 let shortSide = min(size.width, size.height)
                 let longSide = max(size.width, size.height)
                 guard shortSide >= 180, longSide >= 480 else { continue }
@@ -219,24 +200,12 @@ actor ArticleImageResolver {
             var request = URLRequest(url: articleURL)
             request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
             request.setValue("feedmine/1.0 image-enrichment", forHTTPHeaderField: "User-Agent")
-            let (bytes, response) = try await session.bytes(for: request)
-            if let http = response as? HTTPURLResponse,
-               !(200...299).contains(http.statusCode) {
+            let page = try await session.body(for: request, upTo: Self.maxHTMLBytes, if: Self.isPage)
+            guard Self.isPage(page.response) else {
                 misses[key] = Date()
                 return []
             }
-            let contentType = response.mimeType?.lowercased() ?? ""
-            guard contentType.isEmpty || contentType.contains("html") else {
-                misses[key] = Date()
-                return []
-            }
-
-            var data = Data()
-            data.reserveCapacity(Self.maxHTMLBytes)
-            for try await byte in bytes {
-                data.append(byte)
-                if data.count >= Self.maxHTMLBytes { break }
-            }
+            let (data, response) = (page.data, page.response)
             htmlByteCounts[key] = data.count
             let html = String(decoding: data, as: UTF8.self)
             let responseURL = response.url ?? articleURL
@@ -252,6 +221,12 @@ actor ArticleImageResolver {
             misses[key] = Date()
             return []
         }
+    }
+
+    @Sendable private nonisolated static func isPage(_ response: URLResponse) -> Bool {
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return false }
+        let contentType = response.mimeType?.lowercased() ?? ""
+        return contentType.isEmpty || contentType.contains("html")
     }
 
     func htmlByteCount(for articleURL: URL) -> Int? {

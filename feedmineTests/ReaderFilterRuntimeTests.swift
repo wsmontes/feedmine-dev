@@ -712,6 +712,30 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         store.stopBackgroundRefresh()
     }
 
+    /// The runtime draws the page: composing another one from the old store for each filter only held the screen up.
+    func testTheOldEngineComposesNoPageForAFilterWhileTheRuntimeDrawsIt() async throws {
+        defer { LegacyAcquisitionGate.open() }
+        let store = FeedStore.empty()
+        store.registry.sources = [FeedSource(
+            title: "Source", url: "https://stored.test/feed", category: "News", region: "global", language: "en"
+        )]
+        _ = await store.persistFetchedItems([FeedItem(
+            id: "stored", sourceTitle: "Source", sourceURL: "https://stored.test/feed", category: "News",
+            title: "A stored story", excerpt: "", url: "https://stored.test/1", imageURL: nil, publishedAt: .now,
+            audioURL: nil, region: "global", language: "en"
+        )])
+        LegacyAcquisitionGate.close()
+        store.setFilter(region: nil, nodeIDs: [], type: .text)
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(store.loadingState, .idle)
+        XCTAssertTrue(store.visibleItems.isEmpty)
+
+        LegacyAcquisitionGate.open()
+        store.setFilter(region: nil, nodeIDs: [], type: .all)
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(store.visibleItems.map(\.id), ["stored"], "without the runtime the store still draws it")
+    }
+
     /// A page stored under other filters cannot go on: the reader gets one under theirs.
     func testAPageStoredUnderAnotherFilterIsReplacedOnReopening() async throws {
         let fixture = try await RunningFixture(plan: try plan())

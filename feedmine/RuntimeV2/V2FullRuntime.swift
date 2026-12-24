@@ -397,6 +397,7 @@ final class V2FullRuntime {
     /// The plan the live session composes under. Replaced when the reader's editorial inputs change.
     private var plan = SessionPlan()
     private let sourceFacts = SourceFacts()
+    private var composer: RuntimeFeedSessionComposer?
     /// Set when the reader changed the plan and no page under it has been composed yet.
     private(set) var owesPageForPlan = false
     /// The watches composing a page that was owed when they began.
@@ -531,18 +532,7 @@ final class V2FullRuntime {
             // The runtime is handed only the sources the reader lets in, so a stored post from any other is
             // one it does not know: turned off, removed, or read once on its own page.
             eligibility: FeedEligibilitySource { [sourceFacts] plan in
-                guard plan.plan.subjectSelection == nil else { return nil }
-                let rule = ReaderFilterRule(plan: plan.plan)
-                let known = sourceFacts.current()
-                if known == nil, rule.needsCatalogue { throw ReaderFilterRule.CatalogueNotLoaded() }
-                guard let sources = known, !sources.isEmpty else {
-                    guard rule.isActive else { return nil }
-                    return { (candidate: SupplyCandidate) in rule.admits(candidate, source: nil) }
-                }
-                return { (candidate: SupplyCandidate) in
-                    guard let source = sources[candidate.sourceKey.catalogIdentity] else { return false }
-                    return rule.admits(candidate, source: source)
-                }
+                try Self.admission(under: plan, from: sourceFacts.current())
             },
             // A video's own record does not say it is one: the feed it came from does.
             kind: { candidate in
@@ -551,6 +541,8 @@ final class V2FullRuntime {
             },
             // YouTube's channel lists stop answering for hours or days at a time.
             reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/"),
+            // Two or three fill the screen.
+            openingCards: 5,
             // One line per composition, always. A publication path that logs nothing is a path nobody
             // can diagnose: a successor loop at seventeen editions a second produced a log with no
             // repeated line at all.
@@ -613,12 +605,38 @@ final class V2FullRuntime {
             resumesAfterSeen: surface.plan.subjectSelection == nil && surface.plan.historyPolicy.applySeen
         )
         self.session = session
+        self.composer = composer
         await refillPort.store(session)
         // Known before the stored page is drawn: one about to be replaced is not put in front of the reader.
         if await !continueStoredPage(under: surface.plan) { onPageOwed() }
         startConsuming(session, onSnapshot: onSnapshot)
         await session.start()
         startupReport = await session.currentStartupReport()
+    }
+
+    /// What the reader's filters let in, given the sources they have.
+    private nonisolated static func admission(
+        under plan: ResolvedFeedPlan, from known: [String: FeedSource]?
+    ) throws -> FeedEligibilitySource.Rule? {
+        guard plan.plan.subjectSelection == nil else { return nil }
+        let rule = ReaderFilterRule(plan: plan.plan)
+        if known == nil, rule.needsCatalogue { throw ReaderFilterRule.CatalogueNotLoaded() }
+        guard let sources = known, !sources.isEmpty else {
+            guard rule.isActive else { return nil }
+            return { candidate in rule.admits(candidate, source: nil) }
+        }
+        return { candidate in
+            guard let source = sources[candidate.sourceKey.catalogIdentity] else { return false }
+            return rule.admits(candidate, source: source)
+        }
+    }
+
+    /// Gets ready the first pictures of the page these filters would give, should the reader choose them.
+    func prepareAhead(_ plan: ResolvedFeedPlan, sources: [String: FeedSource]) async {
+        guard plan.context == contextKey, let composer, let rule = try? Self.admission(under: plan, from: sources)
+        else { return }
+        let input = FeedCompositionPlan(plan: plan, projections: .empty, seed: seed)
+        await Task.detached(priority: .utility) { await composer.prepareAhead(input, admitting: rule) }.value
     }
 
     /// Read away from the main actor: the database may be busy storing what just arrived.

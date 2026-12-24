@@ -276,6 +276,9 @@ struct FeedScreen: View {
             await startScreen()
         }
         .onAppear { recordFirstScreenMetric() }
+        #if INSTRUMENTATION
+        .task { await walkReaderJourney() }
+        #endif
         .onChange(of: surfaceHasContent) { _, has in
             if has { recordFirstUsefulContentMetric(count: surfaceContentCount) }
         }
@@ -1385,6 +1388,46 @@ struct FeedScreen: View {
         Task { try? await UNUserNotificationCenter.current().setBadgeCount(max(0, unread)) }
     }
 
+    #if INSTRUMENTATION
+    /// A launch with `-journey` uses the app as a reader does, for `FeedMetrics.stopwatch` to time, and closes it.
+    private func walkReaderJourney() async {
+        guard ProcessInfo.processInfo.arguments.contains("-journey") else { return }
+        let rest = { (seconds: Double) in try? await Task.sleep(for: .seconds(seconds)) }
+        let languages = loader.selectedLanguages, kind = loader.selectedContentType
+        await rest(10)
+        for _ in 1...2 {
+            for type in [FeedLoader.ContentType.video, .audio, .text, .all] {
+                FeedMetrics.stopwatch("step \(type.rawValue)")
+                loader.applyFilterDraft(type: type, mood: loader.selectedMood, languages: languages)
+                await rest(8)
+            }
+            FeedMetrics.stopwatch("step refresh")
+            await runtime.refresh()
+            await rest(5)
+        }
+        isSearching = true
+        await rest(1)
+        for word in ["music", "climate", "football"] {
+            FeedMetrics.stopwatch("step search \(word)")
+            submitSearch(SearchExpression.words(of: word), online: false, isTyping: true)
+            await rest(3)
+            for source in loader.unifiedSearchResults.sources.filter({ $0.mediaKind != .video }).prefix(3) {
+                FeedMetrics.stopwatch("step source")
+                selectedSource = source.sourceReference
+                await rest(7)
+                selectedSource = nil
+                await rest(1.5)
+            }
+        }
+        closeSearch()
+        loader.applyFilterDraft(type: kind, mood: loader.selectedMood, languages: languages)
+        await rest(3)
+        FeedMetrics.stopwatch("journey end")
+        await rest(0.5)
+        exit(0)
+    }
+    #endif
+
     private func recordFirstScreenMetric() {
         guard !didRecordFirstScreen else { return }
         didRecordFirstScreen = true
@@ -1396,6 +1439,7 @@ struct FeedScreen: View {
         guard count > 0, !didRecordFirstUsefulContent else { return }
         didRecordFirstUsefulContent = true
         FeedMetrics.event("UI.firstUsefulContent", "count=\(count)")
+        FeedMetrics.stopwatch("launch end")
         FeedMetrics.memory("firstUsefulContent")
     }
 

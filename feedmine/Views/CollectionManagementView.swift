@@ -413,6 +413,7 @@ struct SourceFeedView: View {
             }
         }
         .task(id: source.id) { await load() }
+        .task(id: items.prefix(Self.picturedPosts).map(\.id)) { await addPictures() }
         .sheet(item: $articleItem) { ArticleReaderView(item: $0) }
         .sheet(item: $sourceToCollect) { AddSourceToCollectionSheet(source: $0) }
         .accessibilityIdentifier("source-feed-\(source.id)")
@@ -508,72 +509,48 @@ struct SourceFeedView: View {
 
     private func load() async {
         isLoading = true
+        FeedMetrics.stopwatch("source begin")
+        defer { FeedMetrics.stopwatch("source fresh") }
 
-        // Load items from cache first for immediate display while building
-        // presentations. The endpoint refresh runs in parallel.
+        // What is stored is read at once, and neither it nor the request waits for a picture.
         let cached = await loader.sourceContentFromCache(source)
-        let cachedPresentations = await buildPresentations(for: cached)
         if !cached.isEmpty {
-            items = cached
-            cardsByID = cachedPresentations
+            show(cached)
+            FeedMetrics.stopwatch("source end")
         }
 
         let loaded = await loader.loadSourceContent(source)
         result = loaded
 
-        // Build presentations for fresh items. Resolve images through the
-        // same pipeline used by the main feed — memory/disk cache hits are
-        // instant; misses download and are cached for subsequent views.
-        let loadedPresentations = await buildPresentations(for: loaded.items)
-        items = loaded.items
-        cardsByID = loadedPresentations
+        show(loaded.items)
         isLoading = false
     }
 
-    /// Resolves images and builds FeedCardPresentation objects for the given items, keyed by item id.
-    /// Uses ImageLoader.resolveImage which checks memory cache → disk cache →
-    /// in-flight download → network download (with OG fallback for articles).
-    /// nonisolated — runs image resolution off the main actor so the UI stays
-    /// responsive during concurrent downloads.
-    private nonisolated func buildPresentations(for items: [FeedItem]) async -> [String: FeedCardPresentation] {
-        guard !items.isEmpty else { return [:] }
+    /// Text first: a post is readable before its picture arrives, and the space for the picture is already there.
+    private func show(_ posts: [FeedItem]) {
+        let drawn = cardsByID
+        cardsByID = Dictionary(posts.map { post in
+            let card = drawn[post.id].flatMap { $0.item == post ? $0 : nil }
+            return (post.id, card ?? Self.placeholderPresentation(for: post))
+        }, uniquingKeysWith: { first, _ in first })
+        items = posts
+    }
 
-        // Resolve images concurrently for the first page (20 items); the rest of the history renders
-        // the placeholder presentation built below, so the first paint is not held by a long tail.
-        let pageSize = 20
-        let initialBatch = Array(items.prefix(pageSize))
-        let rest = Array(items.dropFirst(pageSize))
+    /// How many posts get their picture; the rest of a long history keeps the placeholder.
+    private static let picturedPosts = 20
 
-        var presentations: [FeedCardPresentation] = []
-
-        // Resolve first page concurrently
-        await withTaskGroup(of: (Int, FeedCardPresentation).self) { group in
-            for (idx, item) in initialBatch.enumerated() {
-                group.addTask {
-                    let pres = await Self.resolvePresentation(for: item)
-                    return (idx, pres)
-                }
-            }
-            var batchResults: [(Int, FeedCardPresentation)] = []
-            for await result in group { batchResults.append(result) }
-            batchResults.sort { $0.0 < $1.0 }
-            presentations = batchResults.map(\.1)
+    private func addPictures() async {
+        let waiting = items.prefix(Self.picturedPosts).filter { post in
+            guard case .placeholder = cardsByID[post.id]?.media else { return false }
+            return true
         }
-
-        // Items past the first page render placeholders.
-        if !rest.isEmpty {
-            // No work is published for `rest`: this used to start a `Task.detached` that resolved every
-            // image and dropped the array, so a source of any size kept downloading after the sheet was
-            // dismissed and every refresh repeated it. Untracked work with no consumer is deleted rather
-            // than kept as a cache warmer — nothing on this surface could read what it warmed (the first
-            // page is re-resolved from the same order every load). Items beyond page 1 render the
-            // placeholder below, which is what the code already showed while that task ran.
-            for item in rest {
-                presentations.append(Self.placeholderPresentation(for: item))
+        await withTaskGroup(of: FeedCardPresentation.self) { group in
+            for post in waiting { group.addTask { await Self.resolvePresentation(for: post) } }
+            for await card in group {
+                guard !Task.isCancelled else { return }
+                if case .image = card.media, cardsByID[card.id] != nil { cardsByID[card.id] = card }
             }
         }
-
-        return Dictionary(presentations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Resolves the best available image for an item and returns a terminal

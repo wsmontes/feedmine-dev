@@ -42,6 +42,13 @@ final class SurfaceContextAdapters {
         }
     }
 
+    /// The same feed under another kind of content.
+    func mainFeedPlan(loader: FeedLoader, showing kind: FeedLoader.ContentType) -> ResolvedFeedPlan? {
+        var inputs = mainFeedInputs(loader: loader)
+        inputs.contentType = kind.rawValue
+        return try? FeedPlanResolver(clock: clock).resolve(MainFeedPlan.plan(inputs), projections: .empty)
+    }
+
     func scopeKey(loader: FeedLoader) -> String {
         "preset=\(loader.activePreset.cacheKey)|box=\(loader.selectedBookmarkListID.map(String.init) ?? "-")"
     }

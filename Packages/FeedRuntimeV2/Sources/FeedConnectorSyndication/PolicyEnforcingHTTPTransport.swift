@@ -75,50 +75,29 @@ public struct PolicyEnforcingHTTPTransport: HTTPTransport {
 
     /// The bounded call: the ceilings are checked as the response arrives, never after the fact.
     ///
-    /// A `Content-Length` above the declared ceiling is refused from the headers, before a single body
-    /// byte is read, and the received count is counted on every byte: the sequence is abandoned at the
-    /// ceiling, which stops the transfer, so a response that declares nothing and streams hundreds of
-    /// megabytes is never materialised (ADR-005 D4, D14).
-    ///
-    /// The read is deliberately the byte sequence and not the delegate-based `data(for:delegate:)`: a
-    /// task delegate is not consulted for the body of a data task (measured — `didReceive` fires
-    /// neither for the response nor for the data), so a ceiling built on one would be a ceiling that
-    /// never triggers. Counting per byte costs about 45 ns (measured: 0.37 s for 8 MiB), which is the
-    /// price of a refusal that a compressed body cannot walk around; a declared length is still refused
-    /// from the headers, before any of it is paid.
+    /// A `Content-Length` above the declared ceiling is refused from the headers, before the body is read, and the
+    /// received count grows with each block: the transfer is stopped at the ceiling, so a response that declares
+    /// nothing and streams hundreds of megabytes is never materialised (ADR-005 D4, D14). A compressed body cannot
+    /// walk around it, because what is counted is what comes out of the decompression.
     public func data(for request: URLRequest, ceiling: HTTPBodyCeiling) async throws -> (Data, HTTPURLResponse) {
-        let validated = try Self.validated(request)
-
-        let bytes: URLSession.AsyncBytes
-        let response: URLResponse
-        do {
-            (bytes, response) = try await session.bytes(for: validated)
-        } catch {
-            throw error
+        let declared: @Sendable (URLResponse) -> Int? = { response in
+            (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Length").flatMap(Int.init)
         }
-        guard let http = response as? HTTPURLResponse else { throw HTTPTransportError.notHTTP }
-        if let declaredCeiling = ceiling.declaredBytes,
-           let declared = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int.init),
-           declared > declaredCeiling {
-            throw HTTPTransportError.declaredBodyTooLarge(limit: declaredCeiling, declared: declared)
+        let body = try await session.body(for: Self.validated(request), upTo: ceiling.receivedBytes, if: { response in
+            guard response is HTTPURLResponse else { return false }
+            guard let limit = ceiling.declaredBytes, let length = declared(response) else { return true }
+            return length <= limit
+        })
+        guard let http = body.response as? HTTPURLResponse else { throw HTTPTransportError.notHTTP }
+        if let limit = ceiling.declaredBytes, let length = declared(http), length > limit {
+            throw HTTPTransportError.declaredBodyTooLarge(limit: limit, declared: length)
         }
-
-        var data = Data()
-        data.reserveCapacity(min(ceiling.receivedBytes, 256 * 1024))
-        do {
-            for try await byte in bytes {
-                guard data.count < ceiling.receivedBytes else {
-                    throw HTTPTransportError.receivedBodyTooLarge(
-                        limit: ceiling.receivedBytes,
-                        received: data.count + 1
-                    )
-                }
-                data.append(byte)
-            }
-        } catch let error as HTTPTransportError {
-            throw error
+        if body.isCut {
+            throw HTTPTransportError.receivedBodyTooLarge(
+                limit: ceiling.receivedBytes, received: ceiling.receivedBytes + 1
+            )
         }
-        return (data, http)
+        return (body.data, http)
     }
 
     /// The endpoint policy, applied to every request before the bytes leave the process.

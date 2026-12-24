@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import Foundation
 import UIKit
 import GRDB
@@ -200,29 +201,19 @@ actor MediaAssetStore {
         return data
     }
 
-    /// Stream the body with a hard ceiling. Unknown/chunked Content-Length is
-    /// safe because iteration stops before appending byte maxBytes+1. Exiting
-    /// the async byte sequence cancels consumption; no partial file is created.
+    /// Reads the body with a hard ceiling, whatever length it states. No partial file is created.
     private func downloadImageData(from url: URL) async throws -> Data {
-        let (bytes, response) = try await session.bytes(from: url)
-        guard let http = response as? HTTPURLResponse else { throw DownloadError.nonHTTP }
-        guard (200...299).contains(http.statusCode) else {
-            throw DownloadError.badStatus(http.statusCode)
-        }
-        if response.expectedContentLength > Int64(Self.maxDownloadBytes) {
+        let body = try await session.body(for: URLRequest(url: url), upTo: Self.maxDownloadBytes, if: { response in
+            guard let http = response as? HTTPURLResponse else { return false }
+            return (200...299).contains(http.statusCode)
+                && response.expectedContentLength <= Int64(Self.maxDownloadBytes)
+        })
+        guard let http = body.response as? HTTPURLResponse else { throw DownloadError.nonHTTP }
+        guard (200...299).contains(http.statusCode) else { throw DownloadError.badStatus(http.statusCode) }
+        guard !body.isCut, http.expectedContentLength <= Int64(Self.maxDownloadBytes) else {
             throw DownloadError.tooLarge
         }
-
-        var data = Data()
-        if response.expectedContentLength > 0 {
-            data.reserveCapacity(min(Self.maxDownloadBytes, Int(response.expectedContentLength)))
-        }
-        for try await byte in bytes {
-            try Task.checkCancellation()
-            guard data.count < Self.maxDownloadBytes else { throw DownloadError.tooLarge }
-            data.append(byte)
-        }
-        return data
+        return body.data
     }
 
     /// Reads metadata through ImageIO without decoding the full raster.

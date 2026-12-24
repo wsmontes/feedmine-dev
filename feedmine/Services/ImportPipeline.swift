@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import Foundation
 
 // MARK: - Import Models
@@ -294,30 +295,16 @@ actor ImportPipeline {
     ///   the catalogue fetched it and failed when the user imported it (S09). The
     ///   OPML path keeps the hard ceiling: a truncated OPML is not an OPML.
     private func boundedData(from url: URL, maxBytes: Int, allowTruncation: Bool = false) async throws -> (Data, HTTPURLResponse) {
-        let (bytes, response) = try await session.bytes(from: url)
-        guard let http = response as? HTTPURLResponse else {
-            throw BoundedDownloadError.nonHTTP
-        }
-        guard (200...299).contains(http.statusCode) else {
-            throw BoundedDownloadError.badStatus(http.statusCode)
-        }
-        if response.expectedContentLength > Int64(maxBytes), !allowTruncation {
+        let body = try await session.body(for: URLRequest(url: url), upTo: maxBytes, if: { response in
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return false }
+            return allowTruncation || response.expectedContentLength <= Int64(maxBytes)
+        })
+        guard let http = body.response as? HTTPURLResponse else { throw BoundedDownloadError.nonHTTP }
+        guard (200...299).contains(http.statusCode) else { throw BoundedDownloadError.badStatus(http.statusCode) }
+        if !allowTruncation, body.isCut || http.expectedContentLength > Int64(maxBytes) {
             throw BoundedDownloadError.tooLarge(limit: maxBytes)
         }
-
-        var data = Data()
-        if response.expectedContentLength > 0 {
-            data.reserveCapacity(min(maxBytes, Int(response.expectedContentLength)))
-        }
-        for try await byte in bytes {
-            try Task.checkCancellation()
-            guard data.count < maxBytes else {
-                if allowTruncation { break }
-                throw BoundedDownloadError.tooLarge(limit: maxBytes)
-            }
-            data.append(byte)
-        }
-        return (data, http)
+        return (body.data, http)
     }
 
     private func probeFeed(url: String) async -> ProbeResult {

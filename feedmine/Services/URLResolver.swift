@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import Foundation
 
 // MARK: - Bounded Download (P1-12)
@@ -18,31 +19,10 @@ private func boundedDownload(from url: URL, maxBytes: Int, session: URLSession =
     var request = URLRequest(url: url)
     request.timeoutInterval = 10
 
-    let (asyncBytes, response) = try await session.bytes(for: request)
-    guard let http = response as? HTTPURLResponse else {
-        throw URLError(.badServerResponse)
-    }
-
-    // Early rejection when Content-Length is advertised and exceeds the cap.
-    if let lengthStr = http.value(forHTTPHeaderField: "Content-Length"),
-       let length = Int(lengthStr), length > maxBytes {
-        throw URLError(.cannotParseResponse)
-    }
-
-    var data = Data()
-    data.reserveCapacity(min(maxBytes, 64_000))
-    for try await chunk in asyncBytes.prefix(maxBytes + 1) {
-        // asyncBytes iterates Data chunks (not individual bytes) on recent OS
-        // versions; the prefix ensures we read at most maxBytes+1 chunks.
-        data.append(chunk)
-    }
-    // This would only happen on older OS versions where prefix(count:) on
-    // async sequences isn't supported — a defensive fallback.
-    guard data.count <= maxBytes else {
-        throw URLError(.cannotParseResponse)
-    }
-
-    return (data, http)
+    let body = try await session.body(for: request, upTo: maxBytes, if: { $0.expectedContentLength <= Int64(maxBytes) })
+    guard let http = body.response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    guard !body.isCut, http.expectedContentLength <= Int64(maxBytes) else { throw URLError(.cannotParseResponse) }
+    return (body.data, http)
 }
 
 // MARK: - Resolve Result
@@ -236,19 +216,14 @@ actor URLResolver {
 
     /// The start of a page: its head names the feeds, and a feed says it is one in its first lines.
     private func firstPart(of url: URL) async -> Data? {
-        guard let (bytes, response) = try? await session.bytes(from: url),
-              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
+        let body = try? await session.body(
+            for: URLRequest(url: url),
+            upTo: DownloadLimit.feedDiscoveryHTML,
+            until: { $0.count >= 500 && $0.prefix(500).looksLikeFeedData }
+        )
+        guard let body, let http = body.response as? HTTPURLResponse, (200...299).contains(http.statusCode)
         else { return nil }
-        var data = Data()
-        do {
-            for try await byte in bytes.prefix(DownloadLimit.feedDiscoveryHTML) {
-                data.append(byte)
-                if data.count == 500, data.looksLikeFeedData { break }
-            }
-        } catch {
-            return data.isEmpty ? nil : data
-        }
-        return data
+        return body.data
     }
 
     /// Parse HTML page for <link rel="alternate" type="application/rss+xml">

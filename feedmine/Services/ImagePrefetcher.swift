@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import UIKit
 
 /// Pre-downloads images into ImageCache so CachedAsyncImage renders instantly.
@@ -99,17 +100,14 @@ actor ImagePrefetcher {
     /// Stream the body and stop at the ceiling instead of buffering whatever the
     /// response announces.
     private func downloadBounded(_ url: URL) async throws -> Data {
-        let (bytes, response) = try await session.bytes(from: url)
-        guard let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode) else {
+        let body = try await session.body(for: URLRequest(url: url), upTo: Self.maxImageBytes, if: { response in
+            (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
+        })
+        guard let http = body.response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw PrefetchError.badStatus
         }
-        var data = Data()
-        for try await chunk in bytes {
-            data.append(chunk)
-            if data.count >= Self.maxImageBytes { throw PrefetchError.tooLarge }
-        }
-        return data
+        guard !body.isCut else { throw PrefetchError.tooLarge }
+        return body.data
     }
 
     /// Resolve article-page artwork (Open Graph / Twitter / srcset) and cache

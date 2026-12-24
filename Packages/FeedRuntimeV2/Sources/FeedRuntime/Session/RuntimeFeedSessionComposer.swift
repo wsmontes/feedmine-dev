@@ -84,6 +84,13 @@ public protocol FeedCompositionMediaPreparing: Sendable {
         for sequence: EditorialSequence,
         at: Date
     ) async -> [PublishedCardMediaPlan]
+
+    /// Gets the same ready for a page nobody asked for yet, so that `prepareMedia` finds it done.
+    func prepareAhead(for sequence: EditorialSequence) async
+}
+
+extension FeedCompositionMediaPreparing {
+    public func prepareAhead(for sequence: EditorialSequence) async {}
 }
 
 public enum FeedSessionComposerError: Error, Equatable, Sendable {
@@ -196,6 +203,80 @@ private actor CompositionLedger {
     func lastWindow(context: String) -> Window? { windows[context] }
 }
 
+/// What a page chose beyond what the reader needs first. It is published by the refills that follow, in the same
+/// order, with its pictures already on the way.
+private actor PageRemainder {
+    struct Part: Sendable {
+        let edition: EditionID
+        let revision: EditorialRevision
+        let sequence: EditorialSequence
+        let media: Task<[PublishedCardMediaPlan], Never>
+    }
+
+    private var parts: [Part] = []
+
+    func replace(with parts: [Part]) {
+        for part in self.parts { part.media.cancel() }
+        self.parts = parts
+    }
+
+    /// The next part of that page. A page of another edition, or under other filters, has nothing left to give.
+    func next(of edition: EditionID, under revision: EditorialRevision) -> Part? {
+        guard let part = parts.first else { return nil }
+        guard part.edition == edition, part.revision == revision else {
+            replace(with: [])
+            return nil
+        }
+        parts.removeFirst()
+        return part
+    }
+
+    var isEmpty: Bool { parts.isEmpty }
+}
+
+/// The one visit to the network at a time, which goes on while a page is made of what is already here.
+private actor SupplyErrand {
+    private struct Running {
+        let revision: EditorialRevision
+        let task: Task<AcquisitionRunSummary?, Never>
+        var summary: AcquisitionRunSummary??
+    }
+
+    private var running: Running?
+
+    /// Starts one, unless one for the same filters is out or came back and nobody used what it brought.
+    func start(
+        for revision: EditorialRevision, _ work: @escaping @Sendable () async -> AcquisitionRunSummary?
+    ) async {
+        if let running {
+            guard running.revision != revision || running.task.isCancelled else { return }
+            running.task.cancel()
+            _ = await running.task.value
+            guard self.running?.task == running.task else { return await start(for: revision, work) }
+        }
+        let task = Task(operation: work)
+        running = Running(revision: revision, task: task)
+        Task {
+            let summary = await task.value
+            finished(task, with: summary)
+        }
+    }
+
+    private func finished(_ task: Task<AcquisitionRunSummary?, Never>, with summary: AcquisitionRunSummary?) {
+        guard running?.task == task else { return }
+        running?.summary = .some(summary)
+    }
+
+    /// What it brought, once. `nil` while it is out.
+    func collect() -> AcquisitionRunSummary?? {
+        guard let summary = running?.summary else { return nil }
+        running = nil
+        return .some(summary)
+    }
+
+    func cancel() { running?.task.cancel() }
+}
+
 /// A kind of content whose site does not always answer. What is stored of it is spent when little new comes.
 public struct FeedReserve: Sendable {
     public let kind: String
@@ -222,6 +303,10 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let coordinator: PublicationCoordinator
     private let supply: SelectionSupplyRepository
     private let ledger = CompositionLedger()
+    private let remainder = PageRemainder()
+    private let errand = SupplyErrand()
+    /// How many cards a new page opens with; the others follow. `nil` publishes the page whole.
+    private let openingCards: Int?
     /// Where a composition reports itself. `nil` in a composition with no diagnostics.
     private let observe: (@Sendable (FeedCompositionEvent) -> Void)?
 
@@ -237,6 +322,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         sequencer: EditorialSequencer = EditorialSequencer(),
         kind: (@Sendable (SupplyCandidate) -> String)? = nil,
         reserve: FeedReserve? = nil,
+        openingCards: Int? = nil,
         observe: (@Sendable (FeedCompositionEvent) -> Void)? = nil
     ) {
         self.database = database
@@ -250,6 +336,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         self.sequencer = sequencer
         self.kind = kind ?? SourceRotation.declaredKind
         self.reserve = reserve
+        self.openingCards = openingCards
         self.supply = SelectionSupplyRepository()
         self.observe = observe
     }
@@ -298,12 +385,14 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //
         //    A page under other filters does not wait for it when what is already here fills a screen
         //    (contract I-4); the runway asks for the rest once that page is up.
-        let answersLocally = acquisition != nil && reason == .refresh
-            && hasLocalPage(for: input, context: context, admitting: admits)
-        let acquired = answersLocally
-            ? nil
-            : await acquisition?.acquire(for: input.plan, reason: reason, at: at)
-        let supplyRemains = answersLocally || acquired?.catalogueRemains ?? false
+        if reason == .replenishment,
+           let rest = try await restOfPage(input.plan, context: context, admitting: admits, at: at) {
+            return rest
+        }
+        let (acquired, local) = await acquire(for: input, reason: reason, context: context, admitting: admits, at: at)
+        // Replaced by other filters meanwhile: what follows would be made for nobody.
+        try Task.checkCancellation()
+        let supplyRemains = local != nil || acquired?.catalogueRemains ?? false
 
         // 2. The guard that makes an idle launch reach a steady state.
         //
@@ -334,7 +423,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             ? await ledger.lastWindow(context: ledgerKey(context, input.plan.editorialRevision))
             : nil
         let usableWindow = ledgerWindow?.generation == supplyGeneration ? ledgerWindow : nil
-        if reason == .refresh,
+        if reason == .refresh, local == nil,
            let active = try? repository.activeEdition(for: context),
            active.editorialRevision == input.plan.editorialRevision,
            let lastGeneration = await ledger.lastSupplyGeneration(
@@ -392,8 +481,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //    The walk starts at the supply admitted last. When a window holds nothing to offer it opens the
         //    next one, a bounded number of times, so a supply that really has run out answers empty.
         let isFeed = input.plan.subjectSelection == nil
-        let past = try readerPast(of: input.plan, context: context, in: opened.edition.editionID)
-        var (draft, windowCursor) = try select(
+        let past = try local?.past ?? readerPast(of: input.plan, context: context, in: opened.edition.editionID)
+        var (draft, windowCursor) = try local.map { ($0.pool, $0.cursor) } ?? select(
             input, past: past, admitting: admits, from: usableWindow?.cursor
         )
 
@@ -415,7 +504,9 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //    The turns come first: which source speaks next, and with what kind of content.
         let editionID = opened.edition.editionID
         let poolIsEmpty = draft.choices.isEmpty
-        if isFeed {
+        if let local {
+            draft = draft.offering(local.page)
+        } else if isFeed {
             let reserved = try reserved(input, past: past, admitting: admits, besides: draft.choices)
             draft = draft.offering(SourceRotation(
                 lastShown: past.lastShown,
@@ -443,17 +534,25 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
 
         // 6. Prepare media outside the publication transaction. The port returns one plan per selected
         //    revision; failed candidates stay explicit placeholders rather than becoming renderer work.
-        let mediaPlans = await media?.prepareMedia(for: sequence, at: at) ?? []
+        //
+        //    A new page does not wait for the pictures of the cards below the fold: it opens with the first
+        //    ones, and the refill that follows brings the others, chosen here and already being prepared.
+        let parts = reason == .replenishment ? [sequence] : openingCards.map(sequence.parts) ?? [sequence]
+        let mediaPlans = await media?.prepareMedia(for: parts[0], at: at) ?? []
+        try Task.checkCancellation()
 
         // 7. Append. `nothingToPublish` is not a failure: an edition whose supply is short publishes
         //    the segment it can and reports the shortfall.
         let outcome = await coordinator.publish(PublicationRequest(
             plan: input.plan,
-            sequence: sequence,
+            sequence: parts[0],
             token: token,
             media: mediaPlans,
             activation: opened.activation
         ))
+        if reason != .replenishment {
+            await remainder.replace(with: prepare(Array(parts.dropFirst()), of: editionID, at: at))
+        }
         switch outcome {
         case .published, .nothingToPublish:
             break
@@ -495,8 +594,129 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         return FeedSessionComposition(
             edition: edition,
             cards: cards,
-            supplyRemains: supplyRemains
+            supplyRemains: supplyRemains || parts.count > 1
         )
+    }
+
+    /// Gets ready the pictures of the cards a page under this plan would open with, from what is stored. It publishes
+    /// nothing, and a page that comes out different has only lost the pictures it does not share.
+    public func prepareAhead(_ input: FeedCompositionPlan, admitting rule: FeedEligibilitySource.Rule?) async {
+        guard let openingCards, let media,
+              let local = localPage(for: input, context: input.plan.context, admitting: rule), !Task.isCancelled
+        else { return }
+        let page = sequencer.sequence(
+            draft: local.pool.offering(local.page), plan: input.plan, history: local.past.history
+        )
+        await media.prepareAhead(for: page.parts(opening: openingCards)[0])
+    }
+
+    /// Prepares the pictures of what follows a page's opening, the nearest cards first.
+    private func prepare(_ parts: [EditorialSequence], of edition: EditionID, at: Date) -> [PageRemainder.Part] {
+        var previous: Task<[PublishedCardMediaPlan], Never>?
+        return parts.map { part in
+            let before = previous
+            let task = Task { [media] in
+                _ = await before?.value
+                guard !Task.isCancelled else { return [PublishedCardMediaPlan]() }
+                return await media?.prepareMedia(for: part, at: at) ?? []
+            }
+            previous = task
+            return PageRemainder.Part(edition: edition, revision: part.editorialRevision, sequence: part, media: task)
+        }
+    }
+
+    /// Publishes the next part of the page on screen, or answers `nil` when all of it is out. The network is asked
+    /// meanwhile, for the page after it.
+    private func restOfPage(
+        _ plan: ResolvedFeedPlan, context: ContextKey, admitting admits: FeedEligibilitySource.Rule?, at: Date
+    ) async throws -> FeedSessionComposition? {
+        guard let active = try? repository.activeEdition(for: context),
+              let part = await remainder.next(of: active.editionID, under: plan.editorialRevision)
+        else { return nil }
+        // A source turned off since then takes its cards with it: the page is chosen again.
+        guard part.sequence.cards.allSatisfy({ admits?($0.choice.candidate) ?? true }) else {
+            await remainder.replace(with: [])
+            return nil
+        }
+        if let acquisition {
+            await errand.start(for: plan.editorialRevision) {
+                await acquisition.acquire(for: plan, reason: .replenishment, at: at)
+            }
+        }
+        let opened: EditionOpeningResult
+        let token: PublicationToken
+        do {
+            opened = try coordinator.openEdition(.visible, plan: plan, seed: part.sequence.seed, at: at)
+            token = try coordinator.token(for: opened.edition.editionID)
+        } catch let failure as PublicationFailure {
+            throw FeedSessionComposerError.publicationFailed(failure.description)
+        }
+        guard opened.edition.editionID == part.edition else { return nil }
+        let outcome = await coordinator.publish(PublicationRequest(
+            plan: plan,
+            sequence: part.sequence,
+            token: token,
+            media: await part.media.value,
+            activation: opened.activation
+        ))
+        switch outcome {
+        case .published, .nothingToPublish: break
+        case .alreadyInFlight(let edition): throw FeedSessionComposerError.alreadyInFlight(edition)
+        case .failed(let failure): throw FeedSessionComposerError.publicationFailed(failure.description)
+        }
+        guard let edition = try repository.edition(part.edition) else {
+            throw FeedSessionComposerError.editionUnavailable(part.edition)
+        }
+        let cards = try repository.cards(
+            in: edition.editionID, fromOrdinal: opened.edition.tail.absoluteOrdinal + 1, limit: .max
+        )
+        observe?(FeedCompositionEvent(
+            context: context.canonicalSerialization,
+            reason: .replenishment,
+            decision: cards.isEmpty ? .empty : .published,
+            editionID: edition.editionID.description,
+            publishedCards: cards.count
+        ))
+        return FeedSessionComposition(edition: edition, cards: cards, supplyRemains: true)
+    }
+
+    /// How long the reader's own refresh gives the network to bring news before using what is here.
+    private static let patienceForNews: Duration = .milliseconds(400)
+    /// How often a page that is waiting looks at whether what has arrived is enough.
+    private static let glance: Duration = .milliseconds(20)
+
+    /// Asks the network, and tells when the page need not wait for all of it: a page under other filters is made of
+    /// what is stored, when that fills a screen; the reader's refresh gives the news a moment first.
+    private func acquire(
+        for input: FeedCompositionPlan,
+        reason: FeedSessionCompositionReason,
+        context: ContextKey,
+        admitting admits: FeedEligibilitySource.Rule?,
+        at: Date
+    ) async -> (AcquisitionRunSummary?, LocalPage?) {
+        guard let acquisition else { return (nil, nil) }
+        let plan = input.plan
+        let active = reason == .refresh ? try? repository.activeEdition(for: context) : nil
+        let localPage = { active == nil ? nil : self.localPage(for: input, context: context, admitting: admits) }
+        let isOtherView = active.map { $0.editorialRevision != plan.editorialRevision } ?? false
+        if isOtherView, let page = localPage() { return (nil, page) }
+
+        await errand.start(for: plan.editorialRevision) {
+            await acquisition.acquire(for: plan, reason: reason, at: at)
+        }
+        let started = ContinuousClock.now
+        var lookedAt = isOtherView ? try? supply.supplyGeneration(in: database) : nil
+        while !Task.isCancelled {
+            if let summary = await errand.collect() { return (summary, localPage()) }
+            if active != nil, isOtherView || ContinuousClock.now - started > Self.patienceForNews,
+               let generation = try? supply.supplyGeneration(in: database), generation != lookedAt {
+                lookedAt = generation
+                if let page = localPage() { return (nil, page) }
+            }
+            try? await Task.sleep(for: Self.glance)
+        }
+        await errand.cancel()
+        return (nil, nil)
     }
 
     /// What the reader already had: the page stays clear of it, and its sources wait their turn.
@@ -615,26 +835,33 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         }
     }
 
-    /// Whether other filters can be answered from here: a screenful, each card from a source the reader is
-    /// not coming from. A guess that cannot be made is answered by the network, as before.
-    private func hasLocalPage(
+    /// A page made of what is stored.
+    private struct LocalPage {
+        let past: ReaderPast
+        let pool: SelectionDraft
+        let cursor: Int64?
+        let page: [SelectionChoice]
+    }
+
+    /// The page that can be made from here: a screenful, each card from a source the reader is not coming from.
+    /// What cannot be read is answered by the network, as before.
+    private func localPage(
         for input: FeedCompositionPlan,
         context: ContextKey,
         admitting admits: FeedEligibilitySource.Rule?
-    ) -> Bool {
+    ) -> LocalPage? {
         guard input.plan.subjectSelection == nil,
-              let active = try? repository.activeEdition(for: context),
-              active.editorialRevision != input.plan.editorialRevision,
               let past = try? readerPast(of: input.plan, context: context, in: nil),
-              let pool = try? select(input, past: past, admitting: admits, from: nil).draft,
+              let (pool, cursor) = try? select(input, past: past, admitting: admits, from: nil),
               let reserved = try? reserved(input, past: past, admitting: admits, besides: pool.choices)
-        else { return false }
+        else { return nil }
         let page = SourceRotation(
             lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind,
             reserved: Set(reserved.map(\.candidate.sourceKey))
         ).arrange(pool.choices + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true)
         // Fewer than this is what the rotation gives when every source here was just shown.
-        return page.count > SourceRotation.returning
+        guard page.count > SourceRotation.returning else { return nil }
+        return LocalPage(past: past, pool: pool, cursor: cursor, page: page)
     }
 
     /// The ledger's key: a context **and** the editorial revision it composes under.
@@ -684,6 +911,29 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         case .cold, .contextSwitch: return .first(epoch: 1)
         case .refresh: return .successor
         case .replenishment: return .visible
+        }
+    }
+}
+
+extension EditorialSequence {
+    /// The same order in parts, each a sequence of its own: the first with `opening` cards, the others with twice that.
+    func parts(opening: Int) -> [EditorialSequence] {
+        guard opening > 0, cards.count > opening else { return [self] }
+        var starts = [0]
+        while let last = starts.last, case let next = last + (last == 0 ? opening : opening * 2), next < cards.count {
+            starts.append(next)
+        }
+        return zip(starts, starts.dropFirst() + [cards.count]).map { start, end in
+            EditorialSequence(
+                context: context, editorialRevision: editorialRevision, seed: seed, status: status,
+                cards: cards[start..<end].enumerated().map { ordinal, card in
+                    PlannedCard(
+                        ordinal: ordinal, choice: card.choice, isRepeatOccurrence: card.isRepeatOccurrence,
+                        previousOccurrenceEdition: card.previousOccurrenceEdition
+                    )
+                },
+                counts: counts, relaxations: relaxations
+            )
         }
     }
 }

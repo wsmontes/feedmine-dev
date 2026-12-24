@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import Foundation
 
 /// The one HTTP call a feed fetch makes. `RSSFetcher` sends through this rather than through a
@@ -23,18 +24,7 @@ actor FeedHTTPSync {
     /// child does. The lane that built the session states its own budget here.
     private let requestTimeout: TimeInterval
 
-    /// Read away from the actor: on it, every byte of every feed took its turn in one queue, and two dozen
-    /// downloads at once went at the pace of one.
-    @concurrent
-    private nonisolated static func body(of bytes: URLSession.AsyncBytes, ceiling: Int) async throws -> Data {
-        var body: [UInt8] = []
-        body.reserveCapacity(262_144)
-        for try await byte in bytes {
-            guard body.count < ceiling else { throw URLError(.dataLengthExceedsMaximum) }
-            body.append(byte)
-        }
-        return Data(body)
-    }
+    private static let bodyCeiling = 20_971_520
 
     /// Shared headers for all feed requests.
     private static let requestHeaders: [String: String] = [
@@ -109,8 +99,10 @@ actor FeedHTTPSync {
         }
 
         do {
-            let (asyncBytes, response) = try await session.bytes(for: request)
-            guard let httpResponse = response as? HTTPURLResponse else {
+            let body = try await session.body(for: request, upTo: Self.bodyCeiling, if: {
+                ($0 as? HTTPURLResponse)?.statusCode == 200
+            })
+            guard let httpResponse = body.response as? HTTPURLResponse else {
                 return FetchHTTPResult(
                     data: nil,
                     outcome: .failed(URLError(.badServerResponse)),
@@ -154,7 +146,8 @@ actor FeedHTTPSync {
                 // misconfigured endpoint from exhausting memory. 20 MB covers
                 // even the chattiest daily RSS feeds while rejecting accidental
                 // non-feed responses (HTML dumps, binaries).
-                let accumulator = try await Self.body(of: asyncBytes, ceiling: 20_971_520)
+                guard !body.isCut else { throw URLError(.dataLengthExceedsMaximum) }
+                let accumulator = body.data
 
                 updated = extractValidators(from: httpResponse, into: updated)
 

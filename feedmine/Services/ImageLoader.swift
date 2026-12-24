@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import Foundation
 import UIKit
 
@@ -72,20 +73,12 @@ enum ImageLoader {
                         // boundedDownload — Content-Length checked first, then chunk iteration.
                         var request = URLRequest(url: candidate)
                         request.timeoutInterval = 10
-                        let (asyncBytes, response) = try await session.bytes(for: request)
-                        if let http = response as? HTTPURLResponse,
-                           let declared = Int(http.value(forHTTPHeaderField: "Content-Length") ?? ""),
-                           declared > Self.maxImageBytes {
-                            break
-                        }
-                        var data = Data()
-                        data.reserveCapacity(256_000)
-                        for try await chunk in asyncBytes {
-                            data.append(chunk)
-                            if data.count >= Self.maxImageBytes { break }
-                        }
-                        if let http = response as? HTTPURLResponse,
-                           !(200...299).contains(http.statusCode) { break }
+                        let body = try await session.body(for: request, upTo: Self.maxImageBytes, if: { response in
+                            guard let http = response as? HTTPURLResponse else { return true }
+                            return (200...299).contains(http.statusCode)
+                                && http.expectedContentLength <= Int64(Self.maxImageBytes)
+                        })
+                        let data = body.data
                         guard isValidImageData(data) else { break }
                         if let downsampled = await ImageCache.shared.setImage(data: data, for: cacheURL) {
                             return downsampled

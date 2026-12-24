@@ -1,3 +1,4 @@
+import FeedConnectorSyndication
 import Foundation
 import FeedKit
 
@@ -650,18 +651,9 @@ actor RSSFetcher {
         req.timeoutInterval = 6
         req.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         do {
-            // Use bytes(for:) to avoid downloading full episode bodies from
-            // servers that ignore Range requests. Stream at most 64 KB and
-            // classify based on headers alone — we don't need the body for audio probes.
-            let (asyncBytes, response) = try await probeSession.bytes(for: req)
-            guard let http = response as? HTTPURLResponse else { return .unknown }
-            // Drain body bytes (capped at 64 KB) to avoid leaking the connection.
-            // asyncBytes iterates individual UInt8 values — count them to cap.
-            var drained = 0
-            for try await _ in asyncBytes.prefix(65_000) {
-                drained += 1
-                if drained > 64_000 { break }
-            }
+            // The headers alone tell: a server that ignores Range would send the whole episode.
+            let answer = try await probeSession.body(for: req, upTo: 0, if: { _ in false })
+            guard let http = answer.response as? HTTPURLResponse else { return .unknown }
             return classify(http)
         } catch {
             return .unknown   // network error — can't determine, don't strip

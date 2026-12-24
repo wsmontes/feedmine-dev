@@ -596,6 +596,8 @@ actor V2Acquisition: FeedCompositionAcquiring {
         reason: FeedSessionCompositionReason,
         at: Date
     ) async -> AcquisitionRunSummary? {
+        FeedMetrics.stopwatch("network begin \(reason.rawValue)")
+        defer { FeedMetrics.stopwatch("network end \(reason.rawValue)") }
         if refused.concernsAnyone { registerWindow() }
         let purpose = Self.purpose(for: reason)
         guard !catalogue.isEmpty else {
@@ -821,16 +823,46 @@ extension V2AcquisitionSourceDescriptor {
     /// same key the descriptor carries. Nothing here derives a runtime id: the runtime allocates its
     /// own, and `legacy_source_map` is the only place the two meet (ADR-003 D2).
     static func descriptors(for sources: [FeedSource]) -> [V2AcquisitionSourceDescriptor] {
-        sources.compactMap { source in
-            guard let endpoint = URL(string: source.url) else { return nil }
-            return V2AcquisitionSourceDescriptor(
-                catalogKey: source.id,
-                compactID: CatalogSourceID(CatalogIdentity.sourceID(for: SourceKey(source.id)).rawValue),
-                endpoint: endpoint,
-                title: source.title,
-                kind: source.isYouTube ? .video : source.mediaKind,
-                isPersonal: source.region == "imported"
-            )
+        known.lookUp(sources)
+    }
+
+    private static let known = KnownDescriptors()
+
+    fileprivate init?(_ source: FeedSource) {
+        guard let endpoint = URL(string: source.url) else { return nil }
+        self.init(
+            catalogKey: source.id,
+            compactID: CatalogSourceID(CatalogIdentity.sourceID(for: SourceKey(source.id)).rawValue),
+            endpoint: endpoint,
+            title: source.title,
+            kind: source.isYouTube ? .video : source.mediaKind,
+            isPersonal: source.region == "imported"
+        )
+    }
+}
+
+/// The descriptors made so far. A digest and an address are read for each, and every filter asks for thousands again.
+private final class KnownDescriptors: @unchecked Sendable {
+    private struct Entry {
+        let source: FeedSource
+        let descriptor: V2AcquisitionSourceDescriptor
+    }
+
+    private let lock = NSLock()
+    /// Guarded by `lock`.
+    private var entries: [String: Entry] = [:]
+
+    func lookUp(_ sources: [FeedSource]) -> [V2AcquisitionSourceDescriptor] {
+        lock.withLock {
+            sources.compactMap { source in
+                if let entry = entries[source.id], entry.source.url == source.url, entry.source.title == source.title,
+                   entry.source.mediaKind == source.mediaKind, entry.source.region == source.region {
+                    return entry.descriptor
+                }
+                guard let descriptor = V2AcquisitionSourceDescriptor(source) else { return nil }
+                entries[source.id] = Entry(source: source, descriptor: descriptor)
+                return descriptor
+            }
         }
     }
 }

@@ -823,7 +823,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         let repository = PublicationRepository(database: database)
         let first = try XCTUnwrap(try repository.activeEdition(for: plan.context))
         let firstTail = first.tail.absoluteOrdinal
-        XCTAssertEqual(firstTail, 23, "the first page is the plan's card limit")
+        XCTAssertEqual(firstTail, 4, "a page opens on its first cards, and the rest of it follows")
         XCTAssertEqual(try repository.segments(in: first.editionID).count, 1)
 
         // The reader is at the materialized tail. That is the whole signal the owner gets.

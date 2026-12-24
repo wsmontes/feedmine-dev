@@ -265,6 +265,7 @@ struct FeedmineApp: App {
         // (`FeedLoaderProvider`), so both see one instance with no wiring between them and no window in
         // which the task has no owner.
         FeedMetrics.event("Process.started")
+        FeedMetrics.stopwatch("launch begin")
         FeedMetrics.memory("processStarted")
     }
 

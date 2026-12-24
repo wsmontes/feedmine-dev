@@ -55,8 +55,10 @@ struct V2MediaPipeline: Sendable {
         )
         let governor = ResourceGovernor(
             limits: ResourceLimits(
-                downloadConcurrency: 2,
-                decodeConcurrency: 2,
+                // A page opens with five pictures, each from a site of its own: two at a time, the last one waited
+                // for all the others.
+                downloadConcurrency: 6,
+                decodeConcurrency: 3,
                 pressureDownloadConcurrency: 1,
                 pressureDecodeConcurrency: 1,
                 diskBudgetBytes: Self.diskBudgetBytes
@@ -180,6 +182,32 @@ private struct V2MediaWorkLimiter: MediaWorkLimiter {
     }
 }
 
+/// The pictures got ready for cards no page has asked for yet, each until one does.
+private actor PicturesAhead {
+    private var plans: [OriginRevisionID: Task<PublishedCardMediaPlan, Never>] = [:]
+    private var order: [OriginRevisionID] = []
+    /// The first cards of each filter, twice over.
+    private static let limit = 40
+
+    func start(_ revision: OriginRevisionID, _ work: @escaping @Sendable () async -> PublishedCardMediaPlan) {
+        guard plans[revision] == nil else { return }
+        plans[revision] = Task(priority: .utility, operation: work)
+        order.append(revision)
+        while order.count > Self.limit { plans.removeValue(forKey: order.removeFirst())?.cancel() }
+    }
+
+    /// Waits for one still on its way.
+    func take(_ revision: OriginRevisionID) async -> PublishedCardMediaPlan? {
+        guard let task = plans.removeValue(forKey: revision) else { return nil }
+        order.removeAll { $0 == revision }
+        return await task.value
+    }
+
+    func settle() async {
+        for task in Array(plans.values) { _ = await task.value }
+    }
+}
+
 /// Media plans for the exact cards Selection chose.
 ///
 /// Only one renderable representation is fetched per card. All other media remains explicit
@@ -191,6 +219,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     private let preparation: MediaPreparation
     private let assets: LocalAssetStore
     private let clock: any EditorialClock
+    private let ahead = PicturesAhead()
 
     /// How long one page may wait for its pictures.
     private static let timeAllowed: TimeInterval = 6
@@ -222,16 +251,14 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         // Counted from here and not from `at`, the start of the composition: fetching the feeds comes in
         // between, and a slow feed would leave its cards no time and the stand-in artwork for good.
         let deadline = clock.now.addingTimeInterval(Self.timeAllowed)
+        FeedMetrics.stopwatch("photos begin")
+        defer { FeedMetrics.stopwatch("photos end") }
         return await withTaskGroup(of: (Int, PublishedCardMediaPlan).self) { group in
             for card in sequence.cards {
                 group.addTask {
-                    (
-                        card.ordinal,
-                        await plan(
-                            revision: card.choice.originRevisionID,
-                            deadline: deadline
-                        )
-                    )
+                    let revision = card.choice.originRevisionID
+                    if let ready = await ahead.take(revision), isStillStored(ready) { return (card.ordinal, ready) }
+                    return (card.ordinal, await plan(revision: revision, deadline: deadline))
                 }
             }
 
@@ -239,6 +266,31 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
             ordered.reserveCapacity(sequence.cards.count)
             for await value in group { ordered.append(value) }
             return ordered.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+
+    func prepareAhead(for sequence: EditorialSequence) async {
+        let deadline = clock.now.addingTimeInterval(Self.timeAllowed)
+        for card in sequence.cards {
+            let revision = card.choice.originRevisionID
+            await ahead.start(revision) { await plan(revision: revision, deadline: deadline) }
+        }
+        await ahead.settle()
+    }
+
+    /// A picture nobody showed may be cleared before its card comes.
+    private func isStillStored(_ plan: PublishedCardMediaPlan) -> Bool {
+        plan.entries.allSatisfy { entry in
+            switch entry {
+            case .noMedia: return true
+            case .placeholder: return false
+            case .prepared(let asset):
+                guard let digest = try? LocalAssetStore.digest(hex: asset.contentDigest),
+                      let recipe = try? MediaRecipeVersion(asset.recipeVersion) else { return false }
+                return (try? assets.storedBytes(
+                    for: AssetVersionID(contentDigest: digest, recipeVersion: recipe)
+                )) != nil
+            }
         }
     }
 

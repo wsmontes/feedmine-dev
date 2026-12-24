@@ -684,12 +684,6 @@ final class FeedLoader {
             return
         }
         await store.start()
-        if restoreImportedSources() {
-            await TaxonomyStore.shared.build(
-                from: store.registry.sources,
-                sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
-            )
-        }
         do {
             let migratedCount = try await store.migrateImportedSourceCollections()
             if migratedCount > 0 {
@@ -1599,25 +1593,6 @@ final class FeedLoader {
             try store.userRepo.saveImportedSources(imported)
         } catch {
             Log.import_.error("Failed to persist imported sources: \(error)")
-        }
-    }
-
-    /// Restore previously imported sources from user.sqlite on app launch.
-    /// Merges them into the registry without duplicating bundled sources.
-    @discardableResult
-    private func restoreImportedSources() -> Bool {
-        do {
-            // One-time migration from legacy JSON to SQLite
-            store.userRepo.migrateImportedSourcesFromJSONIfNeeded()
-            let imported = try store.userRepo.loadImportedSources()
-            guard !imported.isEmpty else { return false }
-            let sourceCountBeforeRestore = store.registry.sources.count
-            store.registry.append(imported)
-            Log.import_.info("Restored \(imported.count) imported sources from user.sqlite")
-            return store.registry.sources.count > sourceCountBeforeRestore
-        } catch {
-            Log.import_.error("Failed to restore imported sources: \(error)")
-            return false
         }
     }
 
