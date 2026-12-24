@@ -441,7 +441,10 @@ final class FunctionalJourneyTests: XCTestCase {
         tap(app.buttons["filter-button"], "Filters")
         tap(app.buttons["preset-picker"], "the preset picker")
         let option = app.buttons[name]
-        for _ in 0..<6 where !option.isHittable { app.collectionViews.element(boundBy: app.collectionViews.count - 1).swipeUp() }
+        for _ in 0..<6 where !option.isHittable {
+            // The menu is the narrower list: a swipe on the sheet behind it closes the menu.
+            app.collectionViews.allElementsBoundByIndex.min { $0.frame.width < $1.frame.width }?.swipeUp(velocity: 500)
+        }
         tap(option, name)
         tap(app.buttons["filter-done"], "Done")
     }
