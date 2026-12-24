@@ -42,7 +42,7 @@ targets:
       path: feedmine/Info.plist
       properties:
         UILaunchScreen: {}
-        CFBundleShortVersionString: "1.0"
+        CFBundleShortVersionString: "1.0.1"
         CFBundleVersion: "17"
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
