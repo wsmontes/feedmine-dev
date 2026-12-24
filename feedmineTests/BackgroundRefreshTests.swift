@@ -11,6 +11,15 @@ import FeedRuntime
 /// so its recorded outcome is evidence about the app, not about a fake.
 @MainActor
 final class BackgroundRefreshTests: XCTestCase {
+    /// Publishers choose the address of their episodes and pages, and some still use http: the BBC ends every
+    /// podcast on one. The keys for media or web content alone would switch the general one off, and the media
+    /// key let no episode play (iOS 26.5, error -1022).
+    func testEpisodesAndPagesAtInsecureAddressesMayBeOpened() throws {
+        let rules = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSAppTransportSecurity") as? [String: Any])
+        XCTAssertEqual(rules["NSAllowsArbitraryLoads"] as? Bool, true)
+        XCTAssertEqual(rules.count, 1, "Any narrower key overrides the general one")
+    }
+
 
     // MARK: - Registration
 

@@ -46,7 +46,7 @@ targets:
         CFBundleVersion: "17"
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoadsForMedia: true
+          NSAllowsArbitraryLoads: true
         UIBackgroundModes:
           - audio
         CFBundleURLTypes:
