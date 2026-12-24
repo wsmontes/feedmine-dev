@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import GRDB
 import ImageIO
+import FeedMedia
 
 /// Central actor for image asset resolution. Coordinates memory/disk cache,
 /// single-flight downloads, bounded network transfer, safe metadata inspection,
@@ -38,7 +39,7 @@ actor MediaAssetStore {
         case unsafeDimensions
     }
 
-    private let session: URLSession = {
+    private static let pictureSession: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 20
@@ -47,8 +48,11 @@ actor MediaAssetStore {
         return URLSession(configuration: config)
     }()
 
-    init(db: DatabaseQueue) {
+    private let session: URLSession
+
+    init(db: DatabaseQueue, session: URLSession? = nil) {
         self.db = db
+        self.session = session ?? Self.pictureSession
     }
 
     // MARK: - Public API
@@ -145,9 +149,7 @@ actor MediaAssetStore {
         guard let url = request.url else { return nil }
 
         do {
-            let data = try await downloadImageData(from: url)
-            guard isValidImageData(data) else { throw DownloadError.invalidImage }
-            guard Self.hasSafeImageDimensions(data) else { throw DownloadError.unsafeDimensions }
+            let data = try await downloadPicture(from: url)
 
             let cacheKey = request.cacheKey ?? ImageCacheKey.forURL(url)
             guard let image = ImageCache.downsample(data: data, to: ImageCache.downsampleMaxDimension) else {
@@ -180,6 +182,22 @@ actor MediaAssetStore {
             await persistFailure(itemID: request.itemID, error: error, url: url)
             return nil
         }
+    }
+
+    /// The larger version the site usually keeps, or the declared picture where there is none.
+    private func downloadPicture(from url: URL) async throws -> Data {
+        for larger in LargerPicture.addresses(for: url) {
+            if let data = try? await downloadValidPicture(from: larger) { return data }
+            try Task.checkCancellation()
+        }
+        return try await downloadValidPicture(from: url)
+    }
+
+    private func downloadValidPicture(from url: URL) async throws -> Data {
+        let data = try await downloadImageData(from: url)
+        guard isValidImageData(data) else { throw DownloadError.invalidImage }
+        guard Self.hasSafeImageDimensions(data) else { throw DownloadError.unsafeDimensions }
+        return data
     }
 
     /// Stream the body with a hard ceiling. Unknown/chunked Content-Length is

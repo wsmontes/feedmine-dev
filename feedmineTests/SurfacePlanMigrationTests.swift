@@ -516,6 +516,24 @@ final class SurfacePlanMigrationTests: XCTestCase {
         XCTAssertTrue(held.contains { $0.id == "Panama BlogUnrelated" })
     }
 
+    /// A fan's blog posted 25 times in a day and was the whole page. The newest still leads.
+    func testAFollowedTermDoesNotShowOneSourceAfterAnother() async throws {
+        let store = try FeedStore(inMemory: true)
+        let now = Date()
+        _ = await store.persistFetchedItems(["a", "a", "a", "a", "b", "c", "b"].enumerated().map { index, source in
+            FeedItem(
+                id: "\(index)", sourceTitle: source, sourceURL: "https://\(source).example.com/feed", category: "",
+                title: "Madonna \(index)", excerpt: "", url: "https://example.com/\(index)", imageURL: nil,
+                publishedAt: now.addingTimeInterval(Double(-index) * 60), language: "en"
+            )
+        })
+        let followed = try await store.createSmartFeed(
+            name: "Madonna", query: "madonna", includeSources: true, includeContents: true
+        )
+        let held = try await store.smartFeedStore.cachedItems(smartFeedID: followed.id)
+        XCTAssertEqual(held.map(\.id), ["0", "4", "5", "1", "6", "2", "3"])
+    }
+
     /// The word on everyone's lips is in the newspapers first.
     func testASearchAsksTheReadersNewspapersBeforeTheRest() {
         func source(_ name: String, language: String, nature: String, activity: String) -> FeedSource {

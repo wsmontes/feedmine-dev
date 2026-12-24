@@ -591,6 +591,31 @@ final class ImageResolutionPersistenceTests: XCTestCase {
         XCTAssertEqual(fetched?.nextRetryAt, 60)
     }
 
+    /// A blog declares a picture 72 pixels wide, and the card of a followed term showed it blurred.
+    func testTheLargerPictureIsTriedBeforeTheThumbnail() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        let store = MediaAssetStore(db: try makeMigratedQueue(), session: URLSession(configuration: configuration))
+        let small = makePNG(width: 72, height: 72), large = makePNG(width: 700, height: 700)
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.answer { request in
+            let address = request.url!.absoluteString
+            if address.contains("/s1600/") { return address.contains("gone") ? (404, [:], Data()) : (200, [:], large) }
+            return (200, [:], small)
+        }
+        func width(_ name: String) async -> Int? {
+            let url = URL(string: "https://1.bp.blogspot.com/a/\(UUID().uuidString)/s72-w400-h400-c/\(name).png")!
+            defer { Task { await DiskImageCache().remove(key: ImageCacheKey.forURL(url)) } }
+            return await store.resolve(
+                request: ImageResolutionRequest(itemID: "x", url: url, cacheKey: nil, source: .directImageURL)
+            )?.pixelWidth
+        }
+        let found = await width("photo"), missing = await width("gone")
+        XCTAssertEqual(found, 700)
+        XCTAssertEqual(missing, 72, "a site without the larger one still gives what it declared")
+    }
+
     /// `resolve` com o bitmap já em memória devolvia `nil` quando a leitura do
     /// metadado falhava — o card virava placeholder apesar da imagem pronta.
     func testResolveKeepsABitmapThatIsAlreadyInMemory() async throws {

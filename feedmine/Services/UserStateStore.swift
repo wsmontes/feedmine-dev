@@ -891,7 +891,7 @@ final class SmartFeedStore {
     /// to the tail on the next Smart Feed load, preserving scroll stability.
     func cachedItems(smartFeedID: Int64) async throws -> [FeedItem] {
         try await contentDB.read { db in
-            try FeedItemRecord.fetchAll(db, sql: """
+            let rows = try Row.fetchAll(db, sql: """
                 SELECT fi.*
                 FROM smart_feed_item sfi
                 JOIN feed_item fi ON fi.id = sfi.item_id
@@ -903,8 +903,27 @@ final class SmartFeedStore {
                     sfi.matched_at DESC,
                     fi.id
                 LIMIT \(Self.cacheLimit)
-                """, arguments: [smartFeedID]).map { $0.toFeedItem() }
+                """, arguments: [smartFeedID])
+            let items = try rows.map { try FeedItemRecord(row: $0).toFeedItem() }
+            let unseen = rows.prefix { ($0["consumed_at"] as Int?) == nil }.count
+            return Self.spacingSources(Array(items.prefix(unseen))) + items.dropFirst(unseen)
         }
+    }
+
+    /// The newest first, but not from one of the last two sources shown while another has something.
+    nonisolated private static func spacingSources(_ items: [FeedItem]) -> [FeedItem] {
+        var waiting = Dictionary(grouping: items.indices, by: { items[$0].sourceURL }).mapValues { $0[...] }
+        var recent: [String] = []
+        var spaced: [FeedItem] = []
+        spaced.reserveCapacity(items.count)
+        while !waiting.isEmpty {
+            let next = waiting.filter { !recent.contains($0.key) }.min { $0.value.first! < $1.value.first! }
+                ?? waiting.min { $0.value.first! < $1.value.first! }!
+            spaced.append(items[next.value.first!])
+            waiting[next.key] = next.value.count > 1 ? next.value.dropFirst() : nil
+            recent = recent.suffix(1) + [next.key]
+        }
+        return spaced
     }
 
     nonisolated private static func decodeDefinition(
