@@ -2,20 +2,20 @@
 
 The same text goes in two places in App Store Connect: "Reply to App Review", with the recording attached, and the
 Notes field of App Review Information (4,000 characters at most). The first paragraph and "in this build" suppose that
-build 61 replaces build 60 in the version. Send nothing before the recording exists.
+build 62 replaces build 60 in the version. Send nothing before the recording exists.
 
 ## Text
 
 ```text
 Hello,
 
-Thank you for the review. The information you asked for is below, and we attach a screen recording made on a physical iPhone. We have also replaced build 60 with build 61, which fixes podcasts whose publishers serve audio over http and improves search.
+Thank you for the review. The information you asked for is below, and we attach a screen recording made on a physical iPhone. We have also replaced build 60 with build 62, which fixes podcasts whose publishers serve audio over http, fixes a screen that could stay loading after a filter change, and improves search.
 
 1. SCREEN RECORDING
 Attached. It starts with launching the app and shows first-launch setup, the feed, an article, a podcast, a video, search, filters and saved items. The app has no accounts, no content posted by users and no paid features, so there are no such flows to show.
 
 2. PURPOSE AND AUDIENCE
-FeedMine is a reader for public RSS feeds, podcasts and YouTube channels. Good independent publications are hard to find and are spread over many sites and apps. FeedMine includes a catalog of about 71,000 public sources, by country, language and topic, and puts text, audio and video in one feed that the reader controls with filters. It is for adults and older teenagers (rated 16+) who want to follow news, culture and independent creators from many countries. It is free.
+FeedMine is a reader for public RSS feeds, podcasts and YouTube channels. Good independent publications are hard to find and are spread over many sites and apps. FeedMine includes a catalog of more than 70,000 public sources, by country, language and topic, and puts text, audio and video in one feed that the reader controls with filters. It is for adults and older teenagers (rated 16+) who want to follow news, culture and independent creators from many countries. It is free.
 
 3. SETUP AND MAIN FEATURES
 No login, credentials or sample files are needed. An internet connection is required.
