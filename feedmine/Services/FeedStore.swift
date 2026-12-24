@@ -1454,6 +1454,8 @@ final class FeedStore {
         var config = Configuration()
         config.prepareDatabase { db in
             try db.execute(sql: "PRAGMA journal_mode = WAL")
+            // Posts can be fetched again, so a write need not wait for the disk. The file stays whole either way.
+            try db.execute(sql: "PRAGMA synchronous = NORMAL")
             try db.execute(sql: "PRAGMA foreign_keys = ON")
         }
         return config

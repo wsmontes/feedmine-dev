@@ -370,8 +370,13 @@ public struct SelectionSupplyRepository: Sendable {
     }
 
     static func queryPlan(_ database: Database, sql: String, arguments: StatementArguments) throws -> [String] {
+        // Evidence for the tests, asked of the database at every page: the reader's app does not pay for it.
+        #if DEBUG
         try Row.fetchAll(database, sql: "EXPLAIN QUERY PLAN " + sql, arguments: arguments)
             .map { row in row["detail"] }
+        #else
+        []
+        #endif
     }
 
     // MARK: - Secondary projections

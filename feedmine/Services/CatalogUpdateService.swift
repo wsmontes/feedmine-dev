@@ -410,6 +410,12 @@ actor CatalogUpdateService {
             throw CatalogUpdateError.invalidManifest("manifest exceeds 5 MB")
         }
         let remote = try JSONDecoder().decode(CatalogUpdateManifest.self, from: manifestData)
+        #if !DEBUG
+        // Turning updates on without a key must fail, not accept a catalogue from anyone.
+        guard !CatalogUpdateManifest.publicKeyHex.isEmpty else {
+            throw CatalogUpdateError.invalidManifest("no key to verify the manifest with")
+        }
+        #endif
         try remote.validate()
 
         if remote.revision < active.manifest.revision {
