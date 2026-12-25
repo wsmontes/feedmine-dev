@@ -12,7 +12,6 @@ stories,,The Blindboy Podcast,https://feeds.acast.com/public/shows/9d5c107b-68d6
 stories,,Flightless Bird,https://feeds.megaphone.fm/RGP4217667012
 stories,,Fiasco,https://omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/f47457d5-7299-4554-8037-b1f4013a7364/74be3893-ab46-4df4-9bfe-b1f4013aff4d/podcast.rss
 stories,,Revisionist History: The Staten Island Problem,https://omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/0e563f45-9d14-4ce8-8ef0-ae32006cd7e7/0d4cc74d-fff7-4b89-8818-ae32006cd7f0/podcast.rss
-stories,,Sidedoor,https://feeds.si.edu/SmithsonianSidedoor
 stories,,No One Saw It Coming,https://abc.net.au/feeds/105017752/podcast.xml
 stories,,Smithsonian Magazine,https://spreaker.com/show/2827639/episodes/feed
 stories,gem,The Public Domain Review,https://publicdomainreview.org/rss.xml
@@ -119,7 +118,6 @@ science,,Engines of Our Ingenuity,https://cdn.houstonpublicmedia.org/podcasts/en
 science,,This Podcast Will Kill You,https://omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/e0709a39-232b-4483-8e4f-b24c0111ae2c/64b4c224-562e-4b2f-9f31-b24c0111ae53/podcast.rss
 science,,Hidden Brain,https://feeds.npr.org/510308/podcast.xml
 science,,Inner Cosmos with David Eagleman,https://omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/534dc725-2971-42a1-b1bf-afaa0107416e/bee00526-7528-4581-b6b6-afaa01083a3d/podcast.rss
-science,,Nature,https://nature.com/nature.rss
 science,,Space – latest in science and technology | New Scientist,https://newscientist.com/subject/space/feed
 science,,Stuff To Blow Your Mind,https://omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/6ea152c0-9e3a-45de-8672-ae2f0056b113/d8936746-9e22-4dba-b762-ae2f0056b126/podcast.rss
 science,gem,Unexpected Fluids,https://podcasts.files.bbci.co.uk/p066mgz9.rss
@@ -135,7 +133,6 @@ nature,,The Thing About Wildlife,https://anchor.fm/s/55702a9c/podcast/rss
 nature,gem,Herpetological Highlights,https://feed.podbean.com/herphighlights/feed.xml
 nature,,Earth Matters,https://omnycontent.com/d/playlist/de62ff84-6498-49d0-a266-a9d50120c712/fcffb861-faf3-4128-8c5d-ab090057cc89/7497b14c-94fb-4ff9-9903-ab090057cc8e/podcast.rss
 nature,,The Climate Question,https://podcasts.files.bbci.co.uk/w13xtvb6.rss
-nature,,Climate Home News,https://climatechangenews.com/feed
 nature,,Volts,https://api.substack.com/feed/podcast/193024.rss
 nature,,Talking Climate with Katharine Hayhoe,https://rss.buzzsprout.com/2510972.rss
 nature,,BBC Earth,https://youtube.com/feeds/videos.xml?channel_id=UCwmZiChSryoWQCZMIQezgTg
@@ -201,7 +198,6 @@ books,gem,BiblioAsia Podcast,https://feeds.captivate.fm/biblioasia
 arts,,99% Invisible,https://feeds.simplecast.com/BqbsxVfO
 arts,,Colossal,https://thisiscolossal.com/feed
 arts,,Hyperallergic,https://hyperallergic.com/rss
-arts,,Architecture news and projects | Dezeen,https://dezeen.com/architecture/feed
 arts,,PRINT Magazine,https://printmag.com/feed
 arts,,Creative Boom,https://creativeboom.com/feed
 arts,,Brooklyn Street Art,https://brooklynstreetart.com/feed
@@ -234,7 +230,6 @@ arts,gem,DPG RSS,https://divephotoguide.com/rss
 arts,gem,Pixel Corner - Items,https://pixelcorner.fr/en/blogs/infos.atom
 arts,gem,This Being Human,https://feeds.acast.com/public/shows/69960226e1d8773119bfaa99
 arts,gem,FID - Festival international de cinéma de Marseille,https://feeds.transistor.fm/fid-festival-international-de-cinema-de-marseille
-film,,Film Comment,https://filmcomment.com/feed
 film,,Film | The Guardian,https://theguardian.com/uk/film/rss
 film,,Roger Ebert,https://rogerebert.com/feed
 film,,Blank Check with Griffin & David,https://feeds.megaphone.fm/blank-check
@@ -242,7 +237,6 @@ film,,Filmspotting,https://omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae
 film,,Film at Lincoln Center Podcast,https://feeds.soundcloud.com/users/soundcloud:users:4625778/sounds.rss
 film,,Nonfics,https://nonfics.com/feed
 film,gem,The Klassiki Podcast,https://feed.podbean.com/klassiki/feed.xml
-film,,cineuropa.org,https://cineuropa.org/en/rss
 film,,WHAT WENT WRONG,https://feeds.acast.com/public/shows/690bb0b92f5fdede3448a770
 film,,Trailers From Hell,https://trailersfromhell.com/feed
 film,,AV Club,https://avclub.com/rss.xml
@@ -256,7 +250,6 @@ music,,Music | The Guardian,https://theguardian.com/music/rss
 music,,NPR Topics: Music,https://feeds.npr.org/1039/rss.xml
 music,,Far Out Magazine,https://faroutmagazine.co.uk/feed
 music,gem,Black Music and Black Muses,https://harmonyholiday.substack.com/feed
-music,,On An Overgrown Path,https://overgrownpath.com/feeds/posts/default
 music,gem,I CARE IF YOU LISTEN,https://icareifyoulisten.com/feed
 music,gem,Sounding Out!,https://soundstudiesblog.com/feed
 music,gem,Som do Brasil,https://media.rss.com/bvibes/feed.xml
