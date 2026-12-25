@@ -1,4 +1,3 @@
-import AppIntents
 import SwiftUI
 
 /// "Talk to your news": what Siri already answers, and the ready-made shortcuts for the reader's assistants.
@@ -16,18 +15,15 @@ struct AssistantsView: View {
     var body: some View {
         List {
             Section {
-                SiriTipView(intent: TodayStoriesIntent())
-                SiriTipView(intent: StoriesAboutIntent())
-                SiriTipView(intent: SavedStoriesIntent())
-                SiriTipView(intent: OpenedStoriesIntent())
+                Label("“Siri, today’s news in FeedMine”", systemImage: "newspaper")
+                Label("“Siri, find stories in FeedMine”", systemImage: "magnifyingglass")
+                Label("“Siri, my saved stories in FeedMine”", systemImage: "bookmark")
+                Label("“Siri, stories I opened in FeedMine”", systemImage: "clock")
             } header: {
                 Text("Siri and Spotlight").foregroundStyle(.quiet)
             } footer: {
                 Text("Ready to use. Nothing to set up.").foregroundStyle(.quiet)
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
 
             Section {
                 ForEach(assistants) { assistant in

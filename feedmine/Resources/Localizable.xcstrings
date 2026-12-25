@@ -125458,6 +125458,862 @@
           }
         }
       }
+    },
+    "“Siri, today’s news in FeedMine”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícias de hoje no FeedMine”"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícias de hoje no FeedMine”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, noticias de hoy en FeedMine”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Siri, actualités du jour dans FeedMine »"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Siri, Nachrichten von heute in FeedMine“"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notizie di oggi su FeedMine”"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícies d’avui a FeedMine”"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, nieuws van vandaag in FeedMine”"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, dagens nyheder i FeedMine”"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, dagens nyheter i FeedMine”"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, dagens nyheter i FeedMine»"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, päivän uutiset, FeedMine”"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, dzisiejsze wiadomości w FeedMine”"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, dnešní zprávy v FeedMine”"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, dnešné správy v FeedMine”"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, današnje vijesti u FeedMine”"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, mai hírek, FeedMine”"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, știrile de azi în FeedMine”"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine Bugünün haberleri”"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, berita hari ini di FeedMine”"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, berita hari ini di FeedMine”"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, tin hôm nay trong FeedMine”"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, новости за сегодня в FeedMine»"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, новини за сьогодні в FeedMine»"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, σημερινές ειδήσεις στο FeedMine»"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏«Siri, أخبار اليوم في FeedMine»"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏״Siri, חדשות היום ב-FeedMine״"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine में आज की ख़बरें”"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, ข่าววันนี้ใน FeedMine”"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「Siri、FeedMineで今日のニュース」"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine에서 오늘의 뉴스”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri，FeedMine今日新闻”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「Siri，FeedMine今日新聞」"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, noticias de hoy en FeedMine”"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Siri, actualités du jour dans FeedMine »"
+          }
+        }
+      }
+    },
+    "“Siri, find stories in FeedMine”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, buscar notícias no FeedMine”"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, procurar notícias no FeedMine”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, buscar noticias en FeedMine”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Siri, trouver des articles dans FeedMine »"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Siri, Artikel finden in FeedMine“"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, trova notizie su FeedMine”"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, cerca notícies a FeedMine”"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, zoek artikelen in FeedMine”"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, find historier i FeedMine”"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, hitta artiklar i FeedMine”"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, finn saker i FeedMine»"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, etsi juttuja, FeedMine”"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, znajdź artykuły w FeedMine”"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, najít články v FeedMine”"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, nájsť články v FeedMine”"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, pronađi članke u FeedMine”"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, cikkek keresése, FeedMine”"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, găsește articole în FeedMine”"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine Haber bul”"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, cari berita di FeedMine”"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, cari berita di FeedMine”"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, tìm tin trong FeedMine”"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, найти статьи в FeedMine»"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, знайти статті в FeedMine»"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, εύρεση άρθρων στο FeedMine»"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏«Siri, البحث عن أخبار في FeedMine»"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏״Siri, חיפוש כתבות ב-FeedMine״"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine में ख़बरें खोजें”"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, ค้นหาข่าวใน FeedMine”"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「Siri、FeedMineで記事を探す」"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine에서 기사 찾기”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri，FeedMine查找文章”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「Siri，FeedMine尋找文章」"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, buscar noticias en FeedMine”"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Siri, trouver des articles dans FeedMine »"
+          }
+        }
+      }
+    },
+    "“Siri, my saved stories in FeedMine”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícias salvas no FeedMine”"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícias guardadas no FeedMine”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, noticias guardadas en FeedMine”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Siri, articles enregistrés dans FeedMine »"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Siri, Gesicherte Artikel in FeedMine“"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notizie salvate su FeedMine”"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícies desades a FeedMine”"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, bewaarde artikelen in FeedMine”"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, gemte historier i FeedMine”"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, sparade artiklar i FeedMine”"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, lagrede saker i FeedMine»"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, tallennetut jutut, FeedMine”"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, zapisane artykuły w FeedMine”"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, uložené články v FeedMine”"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, uložené články v FeedMine”"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, spremljeni članci u FeedMine”"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, mentett cikkek, FeedMine”"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, articole salvate în FeedMine”"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine Kaydedilen haberler”"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, berita tersimpan di FeedMine”"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, berita disimpan di FeedMine”"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, tin đã lưu trong FeedMine”"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, сохранённые статьи в FeedMine»"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, збережені статті в FeedMine»"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, αποθηκευμένα άρθρα στο FeedMine»"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏«Siri, الأخبار المحفوظة في FeedMine»"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏״Siri, כתבות שמורות ב-FeedMine״"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine में सहेजी गई ख़बरें”"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, ข่าวที่บันทึกไว้ใน FeedMine”"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「Siri、FeedMineで保存した記事」"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine에서 저장한 기사”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri，FeedMine已保存的文章”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「Siri，FeedMine已儲存的文章」"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, noticias guardadas en FeedMine”"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Siri, articles enregistrés dans FeedMine »"
+          }
+        }
+      }
+    },
+    "“Siri, stories I opened in FeedMine”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícias que abri no FeedMine”"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícias que abri no FeedMine”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, noticias que abrí en FeedMine”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Siri, articles que j’ai ouverts dans FeedMine »"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Siri, Geöffnete Artikel in FeedMine“"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notizie che ho aperto su FeedMine”"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, notícies que he obert a FeedMine”"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, artikelen die ik opende in FeedMine”"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, historier, jeg har åbnet i FeedMine”"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, artiklar jag öppnat i FeedMine”"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, saker jeg har åpnet i FeedMine»"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, avaamani jutut, FeedMine”"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, otwarte artykuły w FeedMine”"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, články, které jsem otevřel(a) v FeedMine”"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, články, ktoré som otvoril(a) v FeedMine”"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, članci koje sam otvorio/la u FeedMine”"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, megnyitott cikkek, FeedMine”"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, articole pe care le-am deschis în FeedMine”"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine Açtığım haberler”"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, berita yang saya buka di FeedMine”"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, berita yang saya buka di FeedMine”"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, tin tôi đã mở trong FeedMine”"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, открытые мной статьи в FeedMine»"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, відкриті мною статті в FeedMine»"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Siri, άρθρα που άνοιξα στο FeedMine»"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏«Siri, الأخبار التي فتحتها في FeedMine»"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏״Siri, כתבות שפתחתי ב-FeedMine״"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine में मेरी खोली हुई ख़बरें”"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, ข่าวที่ฉันเปิดใน FeedMine”"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「Siri、FeedMineで開いた記事」"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, FeedMine에서 내가 연 기사”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri，FeedMine我打开过的文章”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「Siri，FeedMine我開過的文章」"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Siri, noticias que abrí en FeedMine”"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Siri, articles que j’ai ouverts dans FeedMine »"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
