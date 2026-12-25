@@ -869,6 +869,87 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         XCTAssertEqual(asked, 2, "the news were asked for all the same")
     }
 
+    /// The pictures of what follows a page's opening come when they are let through.
+    private actor HeldMedia: FeedCompositionMediaPreparing {
+        private var opened = false
+        private var isHeld = true
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        func prepareAhead(for sequence: EditorialSequence) {}
+        func release() {
+            isHeld = false
+            for one in waiting { one.resume() }
+            waiting = []
+        }
+        func prepareMedia(for sequence: EditorialSequence, at: Date) async -> [PublishedCardMediaPlan] {
+            if opened, isHeld { await withCheckedContinuation { waiting.append($0) } }
+            opened = true
+            return []
+        }
+    }
+
+    /// Cancelled while it waits for pictures, a refill ends at once and publishes nothing, and its cards are still
+    /// the next ones.
+    func testARefillCancelledWhileItWaitsForPicturesPublishesNothingAndCanBeAskedAgain() async throws {
+        let media = HeldMedia()
+        let (composer, plan, _, _) = try manySources(24, acquisition: OpenCatalogue(), media: media, openingCards: 5)
+        let clockDate = clockDate
+        _ = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        let tail = try XCTUnwrap(try repository.activeEdition(for: plan.context)).tail.absoluteOrdinal
+        let work = Task { try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate) }
+        try await Task.sleep(for: .milliseconds(100))
+        work.cancel()
+        let late = Task { try await Task.sleep(for: .seconds(2)); await media.release() }
+        let started = ContinuousClock.now
+        let result = await work.result
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(1), "it does not wait for the pictures")
+        XCTAssertThrowsError(try result.get())
+        XCTAssertEqual(try repository.activeEdition(for: plan.context)?.tail.absoluteOrdinal, tail)
+
+        _ = try? await late.value
+        let again = try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate)
+        XCTAssertEqual(again.cards.count, 10)
+        XCTAssertEqual(again.cards.first?.payload.absoluteOrdinal, tail + 1)
+    }
+
+    /// The filters changed while the pictures came, and nobody cancelled: the cards of the old ones stay out.
+    func testARefillWhoseFiltersChangedWhileItWaitedPublishesNothing() async throws {
+        let media = HeldMedia()
+        let (composer, plan, box, other) = try manySources(24, acquisition: OpenCatalogue(), media: media, openingCards: 5)
+        let clockDate = clockDate
+        _ = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        let tail = try XCTUnwrap(try repository.activeEdition(for: plan.context)).tail.absoluteOrdinal
+        let work = Task { try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate) }
+        try await Task.sleep(for: .milliseconds(100))
+        box.store(other)
+        await media.release()
+        let result = await work.result
+        XCTAssertThrowsError(try result.get())
+        XCTAssertEqual(try repository.activeEdition(for: plan.context)?.tail.absoluteOrdinal, tail)
+    }
+
+    private actor AskedCatalogue: FeedCompositionAcquiring {
+        private(set) var reasons: [FeedSessionCompositionReason] = []
+        func acquire(
+            for plan: ResolvedFeedPlan, reason: FeedSessionCompositionReason, at: Date
+        ) async -> AcquisitionRunSummary? {
+            reasons.append(reason)
+            return await OpenCatalogue().acquire(for: plan, reason: reason, at: at)
+        }
+    }
+
+    /// What a refill asked for some time ago is not the news the reader pulls down for.
+    func testARefreshAsksTheNetworkAgainEvenWhenARefillsAnswerIsWaiting() async throws {
+        let network = AskedCatalogue()
+        let (composer, plan, _, _) = try manySources(24, acquisition: network, openingCards: 5)
+        for reason in [FeedSessionCompositionReason.cold, .replenishment] {
+            _ = try await composer.compose(context: plan.context, reason: reason, at: clockDate)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        _ = try await composer.compose(context: plan.context, reason: .refresh, at: clockDate)
+        let reasons = await network.reasons
+        XCTAssertEqual(reasons, [.cold, .replenishment, .refresh])
+    }
+
     /// Filters changed while a page waits for the network: that page is made for nobody.
     func testACompositionThatIsCancelledPublishesNothingAndEndsAtOnce() async throws {
         let network = SlowCatalogue()

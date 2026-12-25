@@ -287,7 +287,8 @@ public enum FeedSessionEvent: Sendable, Equatable {
         context: ContextKey,
         edition: EditionSnapshot,
         cards: [PublishedCardRecord],
-        checkpoint: FeedWindowAnchor?
+        checkpoint: FeedWindowAnchor?,
+        leavingOut: Set<Int> = []
     )
     case restoreUnavailable(
         operation: FeedSessionOperationID,
@@ -393,7 +394,7 @@ public enum FeedSessionReducer {
             state.pending[state.context] = operation
             effects.append(makeEffect(.restore(context: state.context), operation: operation, state: state))
 
-        case let .restored(operation, context, edition, cards, checkpoint):
+        case let .restored(operation, context, edition, cards, checkpoint, leftOut):
             guard isCurrent(operation, for: context, in: state) else {
                 state.staleResultCount += 1
                 return (state, [])
@@ -409,7 +410,8 @@ public enum FeedSessionReducer {
                 cards: cards,
                 edition: edition.editionID,
                 viewportOrdinal: checkpoint?.absoluteOrdinal ?? cards.first?.payload.absoluteOrdinal ?? 0,
-                anchor: checkpoint
+                anchor: checkpoint,
+                leavingOut: leftOut
             )
             // A stored edition with no cards is not a page, so restoring it is not "something compatible
             // to show": `FeedSession.start` composes only when there is nothing to show, and a successor
@@ -877,7 +879,12 @@ public enum FeedSessionReducer {
     ) {
         guard state.pendingPage[state.context] == nil, let viewport = state.window.viewport else { return }
         let margin = state.window.configuration.margin
-        let lower = max(state.firstOrdinal, viewport.firstVisibleOrdinal - margin)
+        var lower = viewport.firstVisibleOrdinal, above = margin
+        while above > 0, lower > state.firstOrdinal {
+            lower -= 1
+            if !state.window.leavesOut(lower) { above -= 1 }
+        }
+        lower = max(state.firstOrdinal, lower)
         let upper = viewport.lastVisibleOrdinal + margin
         let held = state.window.references.first { (lower...max(lower, upper)).contains($0.absoluteOrdinal) }
         guard lower != loaded, held.map({ $0.absoluteOrdinal > lower }) ?? true else { return }
@@ -891,7 +898,8 @@ public enum FeedSessionReducer {
 
     private static func shouldReplenish(_ state: FeedSessionState) -> Bool {
         guard let viewport = state.window.viewport, let tail = state.window.tailOrdinal else { return false }
-        return viewport.lastVisibleOrdinal >= tail - state.replenishmentDistance
+        return state.window.position(of: viewport.lastVisibleOrdinal)
+            >= state.window.position(of: tail) - state.replenishmentDistance
     }
 
     /// Adds a composition's cards to the window without replacing what the reader is navigating.
@@ -959,7 +967,8 @@ public enum FeedSessionReducer {
         cards: [PublishedCardRecord],
         edition: EditionID,
         viewportOrdinal: Int,
-        anchor: FeedWindowAnchor?
+        anchor: FeedWindowAnchor?,
+        leavingOut: Set<Int> = []
     ) {
         let materials = cards.map { FeedCardMaterial(record: $0, edition: edition) }
         state.firstOrdinal = cards.first?.payload.absoluteOrdinal ?? 0
@@ -973,7 +982,8 @@ public enum FeedSessionReducer {
                 firstVisibleOrdinal: viewportOrdinal,
                 lastVisibleOrdinal: viewportOrdinal
             ),
-            anchor: anchor
+            anchor: anchor,
+            leavingOut: leavingOut
         )
         retain(&state, materials: materials)
     }

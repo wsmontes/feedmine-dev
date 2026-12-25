@@ -493,9 +493,16 @@ public actor FeedSession: RunwayRefilling {
                 statistics.restores += 1
                 // Seen content does not come back. A page seen to its end restores to no cards, which is
                 // what asks for a new one.
-                if resumesAfterSeen,
-                   let seen = try repository.furthestSeenOrdinal(in: edition.editionID, scope: state.historyScope) {
-                    cards.removeAll { $0.payload.absoluteOrdinal <= seen }
+                var leftOut = Set<Int>()
+                if resumesAfterSeen {
+                    if let seen = try repository.furthestSeenOrdinal(in: edition.editionID, scope: state.historyScope) {
+                        cards.removeAll { $0.payload.absoluteOrdinal <= seen }
+                    }
+                    // Nor when it was seen in the page of another selection.
+                    let records = try repository.seenRecords(in: state.historyScope)
+                    leftOut = Set(cards.lazy.filter { records.contains($0.payload.origin.originRecordID) }
+                        .map(\.payload.absoluteOrdinal))
+                    cards.removeAll { leftOut.contains($0.payload.absoluteOrdinal) }
                 }
                 startup = .warm(edition: edition, cardCount: cards.count)
                 let anchor = (checkpoint?.anchor).flatMap { anchor in
@@ -507,7 +514,8 @@ public actor FeedSession: RunwayRefilling {
                         context: context,
                         edition: edition,
                         cards: bounded(cards, around: anchor?.absoluteOrdinal),
-                        checkpoint: anchor?.editionID == edition.editionID ? anchor : nil
+                        checkpoint: anchor?.editionID == edition.editionID ? anchor : nil,
+                        leavingOut: leftOut
                     ),
                     awaitingWork: true
                 )
@@ -654,12 +662,16 @@ public actor FeedSession: RunwayRefilling {
     ) async {
         guard let edition = state.visibleEdition else { return }
         do {
-            let cards = try repository.cards(
-                in: edition,
-                fromOrdinal: fromOrdinal,
-                limit: pageSize
-            )
+            var cards = try repository.cards(in: edition, fromOrdinal: fromOrdinal, limit: pageSize)
             statistics.pagesRead += 1
+            // What the restored page left out stays out of the rest of it.
+            while let last = cards.last {
+                cards.removeAll { state.window.leavesOut($0.payload.absoluteOrdinal) }
+                guard cards.isEmpty else { break }
+                cards = try repository.cards(
+                    in: edition, fromOrdinal: last.payload.absoluteOrdinal + 1, limit: pageSize
+                )
+            }
             guard !cards.isEmpty else {
                 // The published tail is consumed. This is the moment the loop closes: the session asks
                 // for more supply for the same context instead of letting the scroll end here.

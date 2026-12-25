@@ -40,7 +40,8 @@ final class FeedSessionTests: XCTestCase {
     private func publishEdition(
         count: Int,
         scopeKey: String = "main",
-        revisionTag: String = "revision-a"
+        revisionTag: String = "revision-a",
+        firstRecord: Int = 1
     ) throws -> (context: ContextKey, edition: EditionSnapshot, cards: [PublishedCardRecord]) {
         let context = try SessionFixture.context(scopeKey)
         let revision = try SessionFixture.revision(revisionTag)
@@ -60,8 +61,8 @@ final class FeedSessionTests: XCTestCase {
                     segmentOrdinal: 0,
                     absoluteOrdinal: index,
                     origin: PublishedOrigin(
-                        originRecordID: try OriginRecordID(Int64(index + 1)),
-                        originRevisionID: try OriginRevisionID(Int64(index + 1)),
+                        originRecordID: try OriginRecordID(Int64(index + firstRecord)),
+                        originRevisionID: try OriginRevisionID(Int64(index + firstRecord)),
                         sourceID: nil,
                         providerID: nil,
                         sourceDisplayName: "Source",
@@ -167,6 +168,47 @@ final class FeedSessionTests: XCTestCase {
         let whole = await box.start()
         XCTAssertEqual(whole?.cards.count, 6, "a box shows the reader's own set, seen or not")
         await box.teardown()
+    }
+
+    /// The same stories can be in the pages of two selections: seen in one, they do not come back in the other.
+    func testAReopenedFeedLeavesOutWhatWasSeenInAnother() async throws {
+        let first = try publishEdition(count: 6)
+        let other = try publishEdition(count: 6, scopeKey: "other", revisionTag: "revision-b")
+        try see(first.cards[0])
+        try see(other.cards[2])
+        let feed = try makeSession(context: first.context, composer: SpySessionComposer(), resumesAfterSeen: true)
+        let resumed = await feed.start()
+        XCTAssertEqual(resumed?.cards.map(\.absoluteOrdinal), [3, 4, 5])
+        await feed.teardown()
+
+        let box = try makeSession(context: first.context, composer: SpySessionComposer())
+        let whole = await box.start()
+        XCTAssertEqual(whole?.cards.count, 6, "a box shows the reader's own set, seen or not")
+        await box.teardown()
+    }
+
+    /// Nor do they come back further down, when the rest of a long page is read from the database.
+    func testTheRestOfAReopenedPageLeavesOutWhatWasSeenInAnother() async throws {
+        let window = try FeedWindowConfiguration(maximumReferences: 4, decodedByteBudget: 12 * 1024 * 1024, margin: 1)
+        let first = try publishEdition(count: 16)
+        let other = try publishEdition(count: 12, scopeKey: "other", revisionTag: "revision-b", firstRecord: 9)
+        try see(other.cards[2])
+        let feed = try makeSession(
+            context: first.context, composer: SpySessionComposer(), windowConfiguration: window, resumesAfterSeen: true
+        )
+        var shown = Set<Int>()
+        var page = await feed.start()
+        for _ in 0..<40 {
+            guard let cards = page?.cards, let last = cards.last else { break }
+            shown.formUnion(cards.map(\.absoluteOrdinal))
+            await feed.send(.viewportChanged(
+                firstVisibleOrdinal: last.absoluteOrdinal, lastVisibleOrdinal: last.absoluteOrdinal, anchor: nil
+            ))
+            await feed.drainPendingWork()
+            page = await feed.currentSnapshot()
+        }
+        XCTAssertEqual(shown, Set(0..<16).subtracting([8, 9, 10]))
+        await feed.teardown()
     }
 
     func testAFeedSeenToItsEndAsksForNewContentWhenReopened() async throws {

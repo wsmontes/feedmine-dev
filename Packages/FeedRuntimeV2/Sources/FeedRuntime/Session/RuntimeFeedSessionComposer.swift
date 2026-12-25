@@ -231,6 +231,12 @@ private actor PageRemainder {
         return part
     }
 
+    /// A part that was not published after all is the next one again, unless another page came meanwhile.
+    func putBack(_ part: Part) {
+        if let next = parts.first, next.edition != part.edition || next.revision != part.revision { return }
+        parts.insert(part, at: 0)
+    }
+
     var isEmpty: Bool { parts.isEmpty }
 }
 
@@ -244,15 +250,18 @@ private actor SupplyErrand {
 
     private var running: Running?
 
-    /// Starts one, unless one for the same filters is out or came back and nobody used what it brought.
+    /// Starts one, unless one for the same filters is out or came back and nobody used what it brought. For `news`
+    /// what came back before does not count: the reader is asking now.
     func start(
-        for revision: EditorialRevision, _ work: @escaping @Sendable () async -> AcquisitionRunSummary?
+        for revision: EditorialRevision, news: Bool = false,
+        _ work: @escaping @Sendable () async -> AcquisitionRunSummary?
     ) async {
         if let running {
-            guard running.revision != revision || running.task.isCancelled else { return }
+            let isStale = news && running.summary != nil
+            guard running.revision != revision || running.task.isCancelled || isStale else { return }
             running.task.cancel()
             _ = await running.task.value
-            guard self.running?.task == running.task else { return await start(for: revision, work) }
+            guard self.running?.task == running.task else { return await start(for: revision, news: news, work) }
         }
         let task = Task(operation: work)
         running = Running(revision: revision, task: task)
@@ -652,11 +661,21 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             throw FeedSessionComposerError.publicationFailed(failure.description)
         }
         guard opened.edition.editionID == part.edition else { return nil }
+        let pictures: [PublishedCardMediaPlan]
+        do {
+            pictures = try await Self.value(of: part.media)
+            guard plans.compositionPlan(for: context)?.plan.editorialRevision == plan.editorialRevision else {
+                throw CancellationError()
+            }
+        } catch {
+            await remainder.putBack(part)
+            throw error
+        }
         let outcome = await coordinator.publish(PublicationRequest(
             plan: plan,
             sequence: part.sequence,
             token: token,
-            media: await part.media.value,
+            media: pictures,
             activation: opened.activation
         ))
         switch outcome {
@@ -680,6 +699,22 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         return FeedSessionComposition(edition: edition, cards: cards, supplyRemains: true)
     }
 
+    /// Pictures on their way, which whoever waits for them can stop waiting for.
+    private static func value(
+        of media: Task<[PublishedCardMediaPlan], Never>
+    ) async throws -> [PublishedCardMediaPlan] {
+        let (arrival, arrived) = AsyncStream.makeStream(of: [PublishedCardMediaPlan].self)
+        Task {
+            arrived.yield(await media.value)
+            arrived.finish()
+        }
+        for await pictures in arrival {
+            try Task.checkCancellation()
+            return pictures
+        }
+        throw CancellationError()
+    }
+
     /// How long the reader's own refresh gives the network to bring news before using what is here.
     private static let patienceForNews: Duration = .milliseconds(400)
     /// How often a page that is waiting looks at whether what has arrived is enough.
@@ -701,7 +736,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let isOtherView = active.map { $0.editorialRevision != plan.editorialRevision } ?? false
         if isOtherView, let page = localPage() { return (nil, page) }
 
-        await errand.start(for: plan.editorialRevision) {
+        await errand.start(for: plan.editorialRevision, news: reason == .refresh) {
             await acquisition.acquire(for: plan, reason: reason, at: at)
         }
         let started = ContinuousClock.now

@@ -132,6 +132,9 @@ public struct FeedWindow: Sendable, Equatable {
     public private(set) var heightCompensation: Double
     /// How many references this window has evicted over its life. Observability, not content.
     public private(set) var evictionCount: Int
+    /// The ordinals of this edition the reader is not shown, in order. They count for nothing in a distance: the
+    /// cards on each side of them are next to each other on the screen.
+    public private(set) var leftOut: [Int] = []
 
     public init(configuration: FeedWindowConfiguration = .baseline) {
         self.configuration = configuration
@@ -190,6 +193,23 @@ public struct FeedWindow: Sendable, Equatable {
 
     public var tailOrdinal: Int? { references.last?.absoluteOrdinal }
 
+    /// Where an ordinal stands among the cards the reader is shown.
+    func position(of ordinal: Int) -> Int { ordinal - leftOutBefore(ordinal) }
+
+    func leavesOut(_ ordinal: Int) -> Bool {
+        let index = leftOutBefore(ordinal)
+        return index < leftOut.count && leftOut[index] == ordinal
+    }
+
+    private func leftOutBefore(_ ordinal: Int) -> Int {
+        var (low, high) = (0, leftOut.count)
+        while low < high {
+            let middle = (low + high) / 2
+            if leftOut[middle] < ordinal { low = middle + 1 } else { high = middle }
+        }
+        return low
+    }
+
     // MARK: - Materialization
 
     /// Establishes the window from a full set of references (a restored edition, a fresh composition).
@@ -201,9 +221,11 @@ public struct FeedWindow: Sendable, Equatable {
     public mutating func materialize(
         _ candidates: [FeedWindowReference],
         viewport: Viewport,
-        anchor: FeedWindowAnchor?
+        anchor: FeedWindowAnchor?,
+        leavingOut: Set<Int> = []
     ) -> FeedWindowAdjustment {
-        let kept = Self.trim(
+        leftOut = leavingOut.sorted()
+        let kept = trim(
             merge(references: [], inserts: candidates),
             viewport: viewport,
             anchorCardID: anchor?.cardID,
@@ -238,7 +260,7 @@ public struct FeedWindow: Sendable, Equatable {
     ) -> FeedWindowAdjustment {
         let previous = references
         let merged = merge(references: previous, inserts: inserts)
-        let kept = Self.trim(
+        let kept = trim(
             merged,
             viewport: viewport,
             anchorCardID: anchor?.cardID,
@@ -307,9 +329,9 @@ public struct FeedWindow: Sendable, Equatable {
         guard let viewport else { return reference.absoluteOrdinal }
         if viewport.contains(ordinal: reference.absoluteOrdinal) { return 0 }
         if reference.absoluteOrdinal < viewport.firstVisibleOrdinal {
-            return viewport.firstVisibleOrdinal - reference.absoluteOrdinal
+            return position(of: viewport.firstVisibleOrdinal) - position(of: reference.absoluteOrdinal)
         }
-        return reference.absoluteOrdinal - viewport.lastVisibleOrdinal
+        return position(of: reference.absoluteOrdinal) - position(of: viewport.lastVisibleOrdinal)
     }
 
     private func orderedByViewportDistance() -> [FeedWindowReference] {
@@ -338,7 +360,7 @@ public struct FeedWindow: Sendable, Equatable {
     }
 
     /// Keeps the rows inside the viewport margin and the anchor row, then fills to capacity.
-    private static func trim(
+    private func trim(
         _ candidates: [FeedWindowReference],
         viewport: Viewport,
         anchorCardID: PublicationCardID?,
@@ -348,19 +370,15 @@ public struct FeedWindow: Sendable, Equatable {
         func distance(_ reference: FeedWindowReference) -> Int {
             if viewport.contains(ordinal: reference.absoluteOrdinal) { return 0 }
             if reference.absoluteOrdinal < viewport.firstVisibleOrdinal {
-                return viewport.firstVisibleOrdinal - reference.absoluteOrdinal
+                return position(of: viewport.firstVisibleOrdinal) - position(of: reference.absoluteOrdinal)
             }
-            return reference.absoluteOrdinal - viewport.lastVisibleOrdinal
+            return position(of: reference.absoluteOrdinal) - position(of: viewport.lastVisibleOrdinal)
         }
         func isPinned(_ reference: FeedWindowReference) -> Bool {
             viewport.contains(ordinal: reference.absoluteOrdinal) || reference.cardID == anchorCardID
         }
 
-        let lower = viewport.firstVisibleOrdinal - margin
-        let upper = viewport.lastVisibleOrdinal + margin
-        let inRange = candidates.filter {
-            isPinned($0) || ($0.absoluteOrdinal >= lower && $0.absoluteOrdinal <= upper)
-        }
+        let inRange = candidates.filter { isPinned($0) || distance($0) <= margin }
         let ordered = inRange.sorted {
             let left = distance($0)
             let right = distance($1)
