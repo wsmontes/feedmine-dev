@@ -60,10 +60,12 @@ def main() -> int:
         with tempfile.TemporaryDirectory() as folder:
             unsigned = Path(folder) / f"{name}.shortcut"
             unsigned.write_bytes(plistlib.dumps(workflow(name), fmt=plistlib.FMT_BINARY))
-            signed = DESTINATION / f"{name}.shortcut"
+            signed = Path(folder) / f"{name} signed.shortcut"
             subprocess.run(["shortcuts", "sign", "--mode", "anyone", "--input", str(unsigned), "--output", str(signed)],
                            check=True)
-            print(signed, signed.stat().st_size)
+            # The bytes, not the file: what the signer writes in the repository was seen to go away by itself.
+            (DESTINATION / f"{name}.shortcut").write_bytes(signed.read_bytes())
+            print(name, signed.stat().st_size)
     return 0
 
 
