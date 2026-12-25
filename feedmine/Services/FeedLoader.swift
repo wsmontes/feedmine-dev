@@ -1442,12 +1442,12 @@ final class FeedLoader {
         let back = removedSourceURLs.intersection(sources.map { OPMLParser.normalizeURL($0.url) })
         if !back.isEmpty { keepRemoved(removedSourceURLs.subtracting(back)) }
         store.registry.append(sources)
+        persist(sources)
         await addedSourcesChanged()
         await fetchAndReloadAfterImport(sources)
     }
 
     private func addedSourcesChanged() async {
-        persistImportedSources()
         await TaxonomyStore.shared.build(
             from: store.registry.sources,
             sharedCountrySourceURLs: store.registry.sharedCountrySourceURLs
@@ -1473,6 +1473,11 @@ final class FeedLoader {
     func removeAddedSource(_ sourceURL: String) async {
         let identity = OPMLParser.normalizeURL(sourceURL)
         guard addedSources.contains(where: { OPMLParser.normalizeURL($0.url) == identity }) else { return }
+        do {
+            try store.userRepo.removeImportedSource(sourceURL)
+        } catch {
+            Log.import_.error("Failed to remove an imported source: \(error)")
+        }
         // Off is a mark kept by address: added again, the source must not come back turned off.
         if !store.registry.isSourceEnabled(sourceURL) { store.registry.toggleSource(sourceURL) }
         keepRemoved(removedSourceURLs.union([identity]))
@@ -1563,16 +1568,13 @@ final class FeedLoader {
     /// backup, and conflict rules used for all other user state.
     ///
     /// The legacy `imported_sources.json` is deliberately NOT deleted here.
-    /// This runs on every import — including a run whose registry has not been
-    /// restored yet, where saving would replace the table with an empty set and
-    /// the JSON would be the last copy of the user's sources.
     /// `migrateImportedSourcesFromJSONIfNeeded()` owns that file: it commits the
     /// rows and the completion marker in one transaction and removes the file
     /// only after that commit.
-    private func persistImportedSources() {
-        let imported = store.registry.addedSources
+    private func persist(_ sources: [FeedSource]) {
+        let added = Set(store.registry.addedSources.map(\.id))
         do {
-            try store.userRepo.saveImportedSources(imported)
+            try store.userRepo.saveImportedSources(sources.filter { added.contains($0.id) })
         } catch {
             Log.import_.error("Failed to persist imported sources: \(error)")
         }

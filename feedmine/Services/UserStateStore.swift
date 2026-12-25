@@ -953,19 +953,28 @@ final class SmartFeedStore {
 // MARK: - Imported Sources (P0-04)
 
 extension UserStateStore {
-    /// Persist imported sources into user.sqlite, replacing any previous set.
+    /// Keeps these beside the ones already kept. A link can open the app and add its source before the others were
+    /// read, so what is known at that moment never stands for the whole table.
     func saveImportedSources(_ sources: [FeedSource]) throws {
         try db.write { db in
-            try Self.replaceImportedSources(db, with: sources)
+            try Self.insertImportedSources(db, sources)
         }
     }
 
-    /// Replace the whole `imported_source` table. Takes a `Database` so callers
+    func removeImportedSource(_ sourceURL: String) throws {
+        try db.write { db in
+            try db.execute(
+                sql: "DELETE FROM imported_source WHERE source_identity = ?",
+                arguments: [OPMLParser.normalizeURL(sourceURL)]
+            )
+        }
+    }
+
+    /// Takes a `Database` so callers
     /// can commit the rows together with their migration marker in one
     /// transaction. `nonisolated` for the same reason: a pure function of its
     /// arguments, callable from any isolation context.
-    nonisolated private static func replaceImportedSources(_ db: Database, with sources: [FeedSource]) throws {
-        try db.execute(sql: "DELETE FROM imported_source")
+    nonisolated private static func insertImportedSources(_ db: Database, _ sources: [FeedSource]) throws {
         let now = Int(Date().timeIntervalSince1970)
         for source in sources {
             try db.execute(
@@ -973,6 +982,9 @@ extension UserStateStore {
                     INSERT INTO imported_source
                     (source_identity, request_url, title, category, media_kind, language, added_at, enabled)
                     VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                    ON CONFLICT(source_identity) DO UPDATE SET
+                        request_url = excluded.request_url, title = excluded.title, category = excluded.category,
+                        media_kind = excluded.media_kind, language = excluded.language, enabled = 1
                     """,
                 arguments: [
                     OPMLParser.normalizeURL(source.url),
@@ -1069,7 +1081,7 @@ extension UserStateStore {
 
             try db.write { db in
                 if existingIdentities.isEmpty, !imported.isEmpty {
-                    try Self.replaceImportedSources(db, with: imported)
+                    try Self.insertImportedSources(db, imported)
                 }
                 try Self.writeMigrationMarker(db, key: Self.importedSourcesJSONMigrationMarker)
             }

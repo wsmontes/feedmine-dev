@@ -987,6 +987,7 @@ final class SourceRegistry {
     /// - Parameter added: the reader's own sources, which join the catalogue in the same pass: as a second one they
     ///   made everything that follows the list work twice at each launch.
     func loadFromOPML(adding added: [FeedSource] = []) async {
+        let addedBefore = Set(addedSources.map(\.id))
         let result = await OPMLParser.parseAll()
         // The derived caches are a pure function of the parsed sources, and over
         // 77,443 entries they used to cost ~6.5 s on the main actor right after
@@ -996,7 +997,7 @@ final class SourceRegistry {
         let catalogued = result.sources
         let parsedSharedURLs = result.sharedCountrySourceURLs
         let deriveStarted = ContinuousClock().now
-        let prepared = await Task.detached(priority: .userInitiated) {
+        var prepared = await Task.detached(priority: .userInitiated) {
             var derived = SourceRegistry.deriveCaches(
                 from: catalogued,
                 sharedCountrySourceURLs: parsedSharedURLs
@@ -1008,6 +1009,9 @@ final class SourceRegistry {
         let deriveElapsed = ContinuousClock().now - deriveStarted
         let deriveMs = Int(deriveElapsed.components.seconds * 1_000
             + deriveElapsed.components.attoseconds / 1_000_000_000_000_000)
+        // Reading takes seconds, and the reader may add a source or take one away meanwhile.
+        let addedNow = Set(addedSources.map(\.id))
+        prepared.sources += prepared.caches.addUnknown(addedSources)
         preparedCaches = prepared.caches
         // This block is the prime suspect for the ~8,6 s that `OPML.load` spends *after* its cache read. It is
         // separated here because "I/O under a full volume" does not only show up in a file read: decoding and
@@ -1030,6 +1034,8 @@ final class SourceRegistry {
             saveState()
             Settings.hasInitializedSourceDefaults = true
         }
+
+        for gone in addedBefore.subtracting(addedNow) { await remove(normalizedURL: gone) }
 
         // Once every switch is known, and away from the main actor: it walks the whole catalogue.
         await settleActiveCounts()

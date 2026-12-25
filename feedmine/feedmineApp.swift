@@ -236,7 +236,7 @@ struct FeedmineApp: App {
     /// The process's one acquisition owner, obtained from the provider so the background task is served by
     /// the same instance the scene renders (P9). A plain `let`, not `@State`: a reference read out of an
     /// uninstalled `@State` was released before the first background task ran (measured 2026-09-18).
-    private let loader = FeedLoaderProvider.shared
+    private let loader: FeedLoader
     @State private var localeManager = LocaleManager.shared
     @State private var circadianEngine = CircadianEngine.shared
     @State private var audioPlayer = AudioPlayerManager.shared
@@ -250,6 +250,13 @@ struct FeedmineApp: App {
         TestConfiguration.active = testConfiguration.isUITesting || testConfiguration.isPerformanceTesting
             ? testConfiguration
             : nil
+        // Before anything reads them: the store keeps the preset it was made with, and the page was then asked for
+        // under one preset and composed under another.
+        if testConfiguration.resetFilters {
+            Self.resetFiltersForUITestLaunch()
+        }
+        let loader = FeedLoaderProvider.shared
+        self.loader = loader
         let runtime = MainFeedRuntime.launch()
         _runtime = State(initialValue: runtime)
         // Siri may open the process without a screen: what it asks is answered from here on.
@@ -257,9 +264,6 @@ struct FeedmineApp: App {
         self.library = library
         AppDependencyManager.shared.add(dependency: library)
         loader.onReaderDataCleared = { Task { await library.updateSpotlight() } }
-        if testConfiguration.resetFilters {
-            resetFiltersForUITestLaunch()
-        }
         if testConfiguration.showOnboarding {
             UserDefaults.standard.set(false, forKey: Keys.hasSeenOnboarding)
         } else if testConfiguration.skipOnboarding {
@@ -280,7 +284,7 @@ struct FeedmineApp: App {
 
     /// UI cases must not inherit a taxonomy or language intersection from a
     /// previous case. This launch argument is only supplied by the UI target.
-    private func resetFiltersForUITestLaunch() {
+    private static func resetFiltersForUITestLaunch() {
         Settings.activePreset = .everything
         Settings.filterRegion = nil
         Settings.filterTaxonomyNodes = []

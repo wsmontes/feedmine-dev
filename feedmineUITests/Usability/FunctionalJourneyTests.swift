@@ -151,6 +151,23 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertTrue(cardTitled(title).waitForExistence(timeout: 30), "\(title) was the last one opened")
     }
 
+    /// What a new reader opens in: every other journey starts from everything.
+    func testTheFeedOpensInHigherQualityAndItCanBeTurnedOff() {
+        launch()
+        choosePreset("Higher Quality")
+        app.terminate()
+        launch(fresh: false)
+        let first = cards.firstMatch.identifier
+        choosePreset("Everything")
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 && self.cards.firstMatch.identifier != first }, "Everything has its own page")
+        app.terminate()
+        launch(fresh: false)
+        app.buttons["filter-button"].tap()
+        XCTAssertTrue(app.buttons["preset-picker"].waitForExistence(timeout: 10))
+        let picker = app.buttons["preset-picker"]
+        XCTAssertTrue(picker.staticTexts["Everything"].exists, "Turned off, it stays off")
+    }
+
     func testASourceTurnedOffLeavesTheFeed() throws {
         launch()
         let card = try findCard()

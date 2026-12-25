@@ -304,6 +304,38 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertTrue(PresetSelector.editorial(.evergreen).isFilter)
     }
 
+    /// A link that opens the app adds its source before the catalogue is read: the reader's others were written over.
+    func testASourceAddedBeforeTheCatalogueIsReadDoesNotTakeThePlaceOfTheOthers() async throws {
+        let store = try FeedStore(inMemory: true)
+        let loader = FeedLoader(store: store)
+        try store.userRepo.saveImportedSources([
+            FeedSource(title: "Mine", url: "https://mine.example/feed", category: "Mine", region: "imported"),
+        ])
+        let opml = Data("""
+        <opml version="2.0"><body><outline text="New" type="rss" xmlUrl="https://new.example/feed"/></body></opml>
+        """.utf8)
+        let result = await loader.importOPML(data: opml, fileName: "link")
+        XCTAssertEqual(result.importedCount, 1)
+        XCTAssertEqual(
+            Set(try store.userRepo.loadImportedSources().map(\.url)), ["https://mine.example/feed", "https://new.example/feed"]
+        )
+        await loader.removeAddedSource("https://new.example/feed")
+        XCTAssertEqual(try store.userRepo.loadImportedSources().map(\.url), ["https://mine.example/feed"])
+    }
+
+    /// "1 imported", and it was in no list until the app was opened again.
+    func testASourceAddedWhileTheCatalogueIsReadIsStillThereAfterwards() async {
+        let registry = SourceRegistry()
+        let new = FeedSource(title: "New", url: "https://new.example/feed", category: "Mine", region: "imported")
+        let reading = Task { await registry.loadCatalogue(adding: []) }
+        await Task.yield()
+        registry.append([new])
+        await reading.value
+        XCTAssertGreaterThan(registry.sources.count, 70_000)
+        XCTAssertEqual(registry.addedSources.map(\.url), [new.url])
+        XCTAssertTrue(registry.isSourceEnabled(new.url))
+    }
+
     /// Every country is off at first except the device's own, so a reader of Portuguese in Canada had neither
     /// Brazil nor Portugal: 435 of the 586 good sources of the language.
     func testChoosingALanguageTurnsOnItsCountriesOnce() throws {
