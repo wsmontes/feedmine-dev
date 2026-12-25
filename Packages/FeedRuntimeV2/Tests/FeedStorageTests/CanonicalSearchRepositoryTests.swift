@@ -12,6 +12,37 @@ import FeedDomain
 final class CanonicalSearchRepositoryTests: RuntimeV2TestCase {
     private let repository = CanonicalSearchRepository()
 
+    // MARK: - A time and an id
+
+    /// "Today" is what a source dated today. A story with no date is stored, and found by its id, but is of no day.
+    func testATimeHoldsOnlyTheStoriesDatedInIt() async throws {
+        try registerTarget()
+        let source = try insertSource(editorialKey: "catalog:deep-sky", displayTitle: "Deep Sky Notes")
+        let membership = try MembershipClaim(sourceID: source, membershipKind: "editorial")
+        let dates: [(String, Date?)] = [
+            ("older", TestInstant.seconds(-9_000)), ("newest", TestInstant.seconds(-60)),
+            ("undated", nil), ("recent", TestInstant.seconds(-600)),
+        ]
+        try admitRequiringSuccess(
+            try batch(
+                id: "batch-1", expectedCheckpoint: 0,
+                observations: try dates.map { name, date in
+                    try observation(
+                        object: name, version: "v1", headline: name, excerpt: "Excerpt", body: "Body",
+                        link: "https://example.test/\(name)", authoredAt: date, memberships: [membership],
+                        media: [], observedAt: TestInstant.seconds(1)
+                    )
+                }
+            )
+        )
+        let latest = try await repository.latest(
+            since: TestInstant.seconds(-3_600), until: TestInstant.seconds(60), limit: 10, in: database
+        )
+        XCTAssertEqual(latest.map(\.headline), ["newest", "recent"])
+        let known = try await repository.stories(records: [3, 99], legacyItemIDs: [], in: database)
+        XCTAssertEqual(known.map(\.headline), ["undated"])
+    }
+
     // MARK: - What a hit carries
 
     func testSearchReturnsTheAdmittedContentWithItsSourceLinkAndMedia() async throws {
