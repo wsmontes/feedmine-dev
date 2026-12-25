@@ -137,6 +137,7 @@ struct FeedItemView: View {
         } label: {
             Label("Copy Link", systemImage: "doc.on.doc")
         }
+        OutsideOffersMenu(item: item)
         Button {
             if let image = renderCardAsImage(item: item) {
                 ShareSheet.present([image])
@@ -203,14 +204,16 @@ struct FeedItemView: View {
             effect: { action in
                 switch action {
                 case .mediaPlayback:
-                    playPodcastAudio()
+                    openOutside(orElse: playPodcastAudio)
                     return "audio"
                 case .externalURL, .localContentDetail:
                     // `.openReaderOrPlayAudioFromMedia` plays audio from the media slot and opens the
                     // reader from the text area; the published action for that affordance is the
                     // playback when the card has an enclosure, and this branch otherwise.
-                    runtime.opened(itemID: item.id)
-                    onOpen?()
+                    openOutside {
+                        runtime.opened(itemID: item.id)
+                        onOpen?()
+                    }
                     return "reader"
                 case .thread, .connectorAction:
                     return "unhandled"
@@ -225,6 +228,14 @@ struct FeedItemView: View {
             if case .resourceUnavailable(.publishedMedia, _) = rejection, offer.action.kind == .mediaPlayback {
                 onPlaybackFailed?()
             }
+        }
+    }
+
+    /// In the app the reader chose for this kind of story; here, when none was chosen or it did not open.
+    private func openOutside(orElse openHere: @escaping () -> Void) {
+        guard let offer = item.chosenOutside else { return openHere() }
+        Task {
+            if await UIApplication.shared.open(offer.url) { runtime.opened(itemID: item.id) } else { openHere() }
         }
     }
 

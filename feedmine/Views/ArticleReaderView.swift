@@ -53,7 +53,7 @@ struct ArticleReaderView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(CircadianEngine.shared.fill)
                 if let url = address {
-                    Link("Open in Safari", destination: url)
+                    Link("Open in Browser", destination: url)
                 }
             }
             .accessibilityIdentifier("reader-failed")

@@ -884,7 +884,10 @@ struct FeedScreen: View {
         Button {
             searchFocused = false
             loader.markAsClicked(item.id)
-            articleItem = item
+            Task {
+                if let offer = item.chosenOutside, await UIApplication.shared.open(offer.url) { return }
+                articleItem = item
+            }
         } label: {
             HStack(alignment: .top, spacing: 11) {
                 Image(systemName: saved ? "bookmark.fill" : (item.isRead ? "clock.fill" : "doc.text"))

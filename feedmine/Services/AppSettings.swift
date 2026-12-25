@@ -30,6 +30,11 @@ enum Keys {
     static let hasSeenOnboarding = "hasSeenOnboarding"
     static let contentFiltersEnabled = "contentFiltersEnabled"
 
+    // What a tap opens outside FeedMine
+    static let opensPodcastsOutside = "opensPodcastsOutside"
+    static let opensVideosOutside = "opensVideosOutside"
+    static let opensArticlesOutside = "opensArticlesOutside"
+
     // Session & Streaks
     static let sessionStreak = "sessionStreak"
     static let sessionMinutesToday = "sessionMinutesToday"

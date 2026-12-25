@@ -4266,6 +4266,41 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertNil(episode("", audio: nil).page(sourceSite: site), "an article without an address is not an episode")
     }
 
+    /// Each kind of story is offered in the app the iPhone has for it, and only a web address may leave FeedMine.
+    func testEachKindOfStoryIsOfferedInItsOwnApp() {
+        func offers(_ url: String, audio: String? = nil, feed: String = "https://s.example/feed?a=1") -> [String] {
+            FeedItem(id: "e", sourceTitle: "s", sourceURL: feed, category: "", title: "t", excerpt: "",
+                     url: url, imageURL: nil, publishedAt: Date(), audioURL: audio, region: "global", language: nil)
+                .outsideOffers.map { "\($0.app) \($0.url.absoluteString)" }
+        }
+        let sound = "https://cdn.example/1.mp3"
+        XCTAssertEqual(offers("https://s.example/1"), ["browser https://s.example/1"])
+        XCTAssertEqual(offers("https://www.youtube.com/watch?v=abc"), ["youTube https://www.youtube.com/watch?v=abc"])
+        XCTAssertEqual(offers("https://s.example/1", audio: sound),
+                       ["podcasts podcast://s.example/feed?a=1", "browser https://s.example/1"])
+        XCTAssertEqual(offers("tag:1", audio: sound), ["podcasts podcast://s.example/feed?a=1"])
+        XCTAssertEqual(offers("javascript:alert(1)", audio: sound, feed: "file:///etc/feed"), [])
+        XCTAssertEqual(offers("tel:123"), [])
+    }
+
+    /// A tap leaves FeedMine only for the kinds the reader chose.
+    func testATapStaysInFeedMineUntilTheReaderChoosesOtherwise() {
+        let keys = OutsideApp.allCases.map(\.key)
+        let before = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer { zip(keys, before).forEach { UserDefaults.standard.set($1, forKey: $0) } }
+        keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
+        func item(_ url: String) -> FeedItem {
+            FeedItem(id: "e", sourceTitle: "s", sourceURL: "https://s.example/feed", category: "", title: "t", excerpt: "",
+                     url: url, imageURL: nil, publishedAt: Date(), region: "global", language: nil)
+        }
+        let video = item("https://youtu.be/abc"), article = item("https://s.example/1")
+        XCTAssertNil(video.chosenOutside)
+        XCTAssertNil(article.chosenOutside)
+        UserDefaults.standard.set(true, forKey: OutsideApp.youTube.key)
+        XCTAssertEqual(video.chosenOutside?.app, .youTube)
+        XCTAssertNil(article.chosenOutside, "articles were not chosen")
+    }
+
     /// The source page opened from a card kept no address of the publisher's site.
     func testASourceOpenedFromACardKeepsItsSite() throws {
         let store = try FeedStore(inMemory: true)

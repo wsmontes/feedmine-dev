@@ -550,17 +550,7 @@ struct FeedItemCardView: View, Equatable {
         } label: {
             Label(String(localized: "Share as Image"), systemImage: "photo.artframe")
         }
-        Button {
-            // The link is third-party data: only http(s) may leave the app, so a
-            // crafted feed cannot route the reader into another app's scheme.
-            if let url = URL(string: item.url),
-               let scheme = url.scheme?.lowercased(),
-               scheme == "http" || scheme == "https" {
-                UIApplication.shared.open(url)
-            }
-        } label: {
-            Label(String(localized: "Open in Safari"), systemImage: "safari")
-        }
+        OutsideOffersMenu(item: item)
         ShareLink(item: URL(string: item.url) ?? URL(string: "https://wawasoft.net/feedmine/")!) {
             Label(String(localized: "Share"), systemImage: "square.and.arrow.up")
         }
@@ -595,5 +585,21 @@ extension FeedItem.Page {
     /// What the button that opens it says.
     var actionName: String {
         isOfPodcast ? String(localized: "Open Podcast Page") : String(localized: "Open Episode Page")
+    }
+}
+
+/// The other apps this story opens in, for one time only.
+struct OutsideOffersMenu: View {
+    let item: FeedItem
+    @Environment(MainFeedRuntime.self) private var runtime
+
+    var body: some View {
+        ForEach(item.outsideOffers, id: \.app) { offer in
+            Button {
+                Task { if await UIApplication.shared.open(offer.url) { runtime.opened(itemID: item.id) } }
+            } label: {
+                Label(offer.app.actionName, systemImage: offer.app.symbol)
+            }
+        }
     }
 }

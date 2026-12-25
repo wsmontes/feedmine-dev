@@ -277,6 +277,63 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertTrue(shareSheet.waitForExistence(timeout: 20), "The shortcut must be on its way to Shortcuts")
     }
 
+    /// Articles open here until the reader chooses their browser in Settings.
+    func testAnArticleOpensInTheBrowserWhenTheReaderChoseIt() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The phone's browser is its owner's choice")
+        #endif
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.terminate()
+        launch()
+        func openAnArticle() throws { try findCard().coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.72)).tap() }
+        try openAnArticle()
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 10), "It opens in FeedMine")
+        XCTAssertNotEqual(safari.state, .runningForeground)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        more("Settings")
+        let articles = app.switches["settings.outside.articles"]
+        for _ in 0..<6 where !articles.isHittable || articles.frame.maxY > app.frame.height - 60 { app.swipeUp(velocity: 500) }
+        XCTAssertEqual(articles.value as? String, "0")
+        articles.switches.firstMatch.tap()
+        XCTAssertTrue(waitUntil(5) { articles.value as? String == "1" })
+        defer { app.activate(); if articles.isHittable { articles.switches.firstMatch.tap() } }
+        tap(app.navigationBars.buttons["Done"], "Done")
+        try openAnArticle()
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "It opens in the browser")
+
+        app.activate()
+        more("Settings")
+        for _ in 0..<6 where !articles.isHittable || articles.frame.maxY > app.frame.height - 60 { app.swipeUp(velocity: 500) }
+    }
+
+    /// On a phone that has the other apps, which the simulator does not.
+    func testAPodcastAndAVideoOpenInTheirOwnApps() throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("The simulator has neither app")
+        #endif
+        for (kind, item, bundle) in [("podcasts", "Open in Apple Podcasts", "com.apple.podcasts"),
+                                     ("videos", "Open in YouTube", "com.google.ios.youtube")] {
+            launch()
+            tap(app.buttons["filter-button"], "Filters")
+            let type = app.buttons["content-type-\(kind)"]
+            for _ in 0..<8 where !type.isHittable { app.swipeUp(velocity: 400) }
+            tap(type, kind)
+            tap(app.buttons["filter-done"], "Done")
+            XCTAssertTrue(waitUntil(60) { self.cards.count > 1 })
+            sleep(2)
+            let card = cards.allElementsBoundByIndex.first { $0.frame.midY > 200 && $0.frame.midY < app.frame.height - 160 }
+            openMenu(of: try XCTUnwrap(card), item)
+            let other = XCUIApplication(bundleIdentifier: bundle)
+            XCTAssertTrue(other.wait(for: .runningForeground, timeout: 20), item)
+            sleep(6)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = item
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+    }
+
     /// The introduction opened behind Settings, and the button seemed to do nothing.
     func testTheIntroductionCanBeSeenAgain() {
         launch()

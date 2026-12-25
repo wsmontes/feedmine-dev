@@ -7,6 +7,9 @@ struct SettingsSheetView: View {
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = true
     @AppStorage("nightMode") private var nightMode = false
     @AppStorage("filterAutoExpire") private var filterAutoExpire = false
+    @AppStorage(Keys.opensPodcastsOutside) private var opensPodcastsOutside = false
+    @AppStorage(Keys.opensVideosOutside) private var opensVideosOutside = false
+    @AppStorage(Keys.opensArticlesOutside) private var opensArticlesOutside = false
     @AppStorage("fontSize") private var fontSize = FontSize.medium.rawValue
     @AppStorage("circadianPaletteOn") private var circadianPaletteOn = true
     @AppStorage("paletteFamily") private var paletteFamilyRaw = PaletteFamily.warmEarth.rawValue
@@ -152,6 +155,23 @@ struct SettingsSheetView: View {
                     }
                     .foregroundStyle(.quiet)
                 }
+
+                // MARK: - Other apps
+                Section {
+                    Toggle("Podcasts", systemImage: OutsideApp.podcasts.symbol, isOn: $opensPodcastsOutside)
+                        .accessibilityIdentifier("settings.outside.podcasts")
+                    Toggle("Videos", systemImage: OutsideApp.youTube.symbol, isOn: $opensVideosOutside)
+                        .accessibilityIdentifier("settings.outside.videos")
+                    Toggle("Articles", systemImage: OutsideApp.browser.symbol, isOn: $opensArticlesOutside)
+                        .accessibilityIdentifier("settings.outside.articles")
+                } header: {
+                    Text("Open in Other Apps")
+                        .foregroundStyle(.quiet)
+                } footer: {
+                    Text("When on, a tap opens podcasts in Apple Podcasts, videos in YouTube and articles in your browser. To do it just once, touch and hold a story.")
+                        .foregroundStyle(.quiet)
+                }
+                .tint(CircadianEngine.shared.accent)
 
                 // MARK: - Assistants
                 Section {

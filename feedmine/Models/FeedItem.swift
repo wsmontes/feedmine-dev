@@ -509,3 +509,68 @@ struct ParsedItemMetadata {
         self.updatedAt = updatedAt
     }
 }
+
+// MARK: - Other apps
+
+/// The app the iPhone has for each kind of story.
+enum OutsideApp: CaseIterable {
+    case podcasts, youTube, browser
+
+    /// Where the reader's choice to open that kind there is kept.
+    var key: String {
+        switch self {
+        case .podcasts: Keys.opensPodcastsOutside
+        case .youTube: Keys.opensVideosOutside
+        case .browser: Keys.opensArticlesOutside
+        }
+    }
+
+    var actionName: String {
+        switch self {
+        case .podcasts: String(localized: "Open in Apple Podcasts")
+        case .youTube: String(localized: "Open in YouTube")
+        case .browser: String(localized: "Open in Browser")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .podcasts: "headphones"
+        case .youTube: "play.rectangle"
+        case .browser: "safari"
+        }
+    }
+}
+
+struct OutsideOffer: Equatable {
+    let app: OutsideApp
+    let url: URL
+}
+
+extension FeedItem {
+    /// Where else this story opens, its own kind of app first.
+    ///
+    /// The addresses are third-party data: only a web one may leave the app, so a crafted feed cannot route the
+    /// reader into another app's scheme.
+    var outsideOffers: [OutsideOffer] {
+        func web(_ raw: String) -> URL? {
+            guard let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil
+            else { return nil }
+            return url
+        }
+        let page = web(url)
+        if isPodcast {
+            // Apple Podcasts knows a podcast by its feed; there is no address that leads it to one episode.
+            var feed = web(sourceURL).flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+            feed?.scheme = "podcast"
+            return [feed?.url.map { OutsideOffer(app: .podcasts, url: $0) }, page.map { OutsideOffer(app: .browser, url: $0) }]
+                .compactMap { $0 }
+        }
+        return page.map { [OutsideOffer(app: isYouTube ? .youTube : .browser, url: $0)] } ?? []
+    }
+
+    /// Where a tap opens this story, when the reader chose that for its kind.
+    var chosenOutside: OutsideOffer? {
+        outsideOffers.first.flatMap { UserDefaults.standard.bool(forKey: $0.app.key) ? $0 : nil }
+    }
+}
