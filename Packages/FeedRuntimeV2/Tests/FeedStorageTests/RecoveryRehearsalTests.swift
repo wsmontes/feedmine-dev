@@ -290,7 +290,7 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
         XCTAssertEqual(
             try shipped.read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier") },
             RuntimeMigrations.knownMigrationIdentifiers.filter {
-                $0 != "v6_retention_schema" && $0 != "v7_user_list_membership"
+                !["v6_retention_schema", "v7_user_list_membership", "v8_search_indexes"].contains($0)
             },
             "the fixture really is the shipped set, and it has neither the retention nor the list-membership migration"
         )

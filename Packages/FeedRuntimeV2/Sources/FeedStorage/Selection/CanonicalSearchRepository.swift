@@ -115,19 +115,9 @@ public struct CanonicalSearchRepository: Sendable {
     private func hits(
         from tables: String, where condition: String, _ arguments: StatementArguments, limit: Int, in database: Database
     ) throws -> [CanonicalSearchHit] {
-        let rows = try Row.fetchAll(database, sql: """
-            SELECT r.id AS origin_record_id,
-                   r.current_revision_id AS origin_revision_id,
-                   rev.headline, rev.summary,
-                   substr(rev.body_text, 1, \(Self.bodyExcerptCharacters)) AS body_excerpt,
-                   rev.primary_link, rev.authored_at, rev.observed_at
-            FROM \(tables)
-            JOIN origin_revision rev ON rev.id = r.current_revision_id
-            WHERE \(condition)
-              AND r.availability = 'available'
-            ORDER BY COALESCE(rev.authored_at, rev.observed_at) DESC, r.id DESC
-            LIMIT ?
-            """, arguments: arguments + [limit])
+        let rows = try Row.fetchAll(
+            database, sql: Self.rankedSQL(from: tables, where: condition), arguments: arguments + [limit]
+        )
         guard !rows.isEmpty else { return [] }
 
         let recordIDs: [Int64] = rows.map { $0["origin_record_id"] }
@@ -160,6 +150,30 @@ public struct CanonicalSearchRepository: Sendable {
                 audioURL: media[recordID]?.audioURL
             )
         }
+    }
+
+    /// The newest are picked by their dates alone, from an index; the texts, which on a phone are what is slow to
+    /// read, are read only for those.
+    static func rankedSQL(from tables: String, where condition: String) -> String {
+        """
+        SELECT r.id AS origin_record_id,
+               r.current_revision_id AS origin_revision_id,
+               rev.headline, rev.summary,
+               substr(rev.body_text, 1, \(bodyExcerptCharacters)) AS body_excerpt,
+               rev.primary_link, rev.authored_at, rev.observed_at
+        FROM (
+            SELECT r.id AS id
+            FROM \(tables)
+            JOIN origin_revision rev INDEXED BY ix_origin_revision_dates ON rev.id = r.current_revision_id
+            WHERE \(condition)
+              AND r.availability = 'available'
+            ORDER BY COALESCE(rev.authored_at, rev.observed_at) DESC, r.id DESC
+            LIMIT ?
+        ) newest
+        JOIN origin_record r ON r.id = newest.id
+        JOIN origin_revision rev ON rev.id = r.current_revision_id
+        ORDER BY COALESCE(rev.authored_at, rev.observed_at) DESC, r.id DESC
+        """
     }
 
     /// One lookup as a read of the runtime database.
@@ -200,19 +214,24 @@ public struct CanonicalSearchRepository: Sendable {
         let legacyURL: String?
     }
 
+    static func sourcesSQL(count: Int) -> String {
+        """
+        SELECT m.origin_record_id, src.id AS source_id, src.display_title, src.editorial_key,
+               (SELECT lsm.legacy_url FROM legacy_source_map lsm
+                WHERE lsm.runtime_source_id = m.source_id
+                ORDER BY lsm.canonicalization_version, lsm.catalog_source_key
+                LIMIT 1) AS legacy_url
+        FROM source_membership m
+        JOIN source src ON src.id = m.source_id
+        WHERE m.origin_record_id IN (\(Array(repeating: "?", count: count).joined(separator: ", ")))
+        ORDER BY m.origin_record_id, src.id
+        """
+    }
+
     static func sources(recordIDs: [Int64], in database: Database) throws -> [Int64: SourceClaim] {
-        let placeholders = Array(repeating: "?", count: recordIDs.count).joined(separator: ", ")
-        let rows = try Row.fetchAll(database, sql: """
-            SELECT m.origin_record_id, src.id AS source_id, src.display_title, src.editorial_key,
-                   (SELECT lsm.legacy_url FROM legacy_source_map lsm
-                    WHERE lsm.runtime_source_id = m.source_id
-                    ORDER BY lsm.canonicalization_version, lsm.catalog_source_key
-                    LIMIT 1) AS legacy_url
-            FROM source_membership m
-            JOIN source src ON src.id = m.source_id
-            WHERE m.origin_record_id IN (\(placeholders))
-            ORDER BY m.origin_record_id, src.id
-            """, arguments: StatementArguments(recordIDs))
+        let rows = try Row.fetchAll(
+            database, sql: sourcesSQL(count: recordIDs.count), arguments: StatementArguments(recordIDs)
+        )
         var result: [Int64: SourceClaim] = [:]
         for row in rows {
             let recordID: Int64 = row["origin_record_id"]

@@ -43,6 +43,23 @@ final class CanonicalSearchRepositoryTests: RuntimeV2TestCase {
         XCTAssertEqual(known.map(\.headline), ["undated"])
     }
 
+    /// On a phone a story's text is what is slow to read: only the stories listed have theirs read, and no table is
+    /// gone through once per story.
+    func testASearchReadsNoMoreThanItShows() throws {
+        let plans = try database.read { db in
+            try [CanonicalSearchRepository.rankedSQL(
+                from: "origin_search JOIN origin_record r ON r.id = origin_search.rowid", where: "origin_search MATCH 'a'"
+            ), CanonicalSearchRepository.sourcesSQL(count: 1)].map { sql in
+                let arguments = StatementArguments(Array(repeating: 1, count: sql.filter { $0 == "?" }.count))
+                return try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql, arguments: arguments)
+                    .map { $0["detail"] as String }
+            }
+        }
+        XCTAssertTrue(plans[0].contains { $0.contains("COVERING INDEX ix_origin_revision_dates") }, "\(plans[0])")
+        XCTAssertTrue(plans[1].contains { $0.contains("ix_legacy_source_map_runtime") }, "\(plans[1])")
+        XCTAssertFalse(plans[1].contains { $0.hasPrefix("SCAN lsm") }, "\(plans[1])")
+    }
+
     // MARK: - What a hit carries
 
     func testSearchReturnsTheAdmittedContentWithItsSourceLinkAndMedia() async throws {

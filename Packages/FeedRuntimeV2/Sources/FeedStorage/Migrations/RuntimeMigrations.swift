@@ -149,6 +149,16 @@ public enum RuntimeMigrations {
                 )
                 """)
         },
+
+        // What a search asks at each letter typed (2026-12-24, timed on an iPhone 14 Plus): the dates of the stories
+        // found without their texts, and the source and the old id of each without going through a whole table.
+        MigrationStep(identifier: "v8_search_indexes") { database in
+            try database.execute(sql: """
+                CREATE INDEX ix_origin_revision_dates ON origin_revision (id, authored_at, observed_at);
+                CREATE INDEX ix_legacy_source_map_runtime ON legacy_source_map (runtime_source_id);
+                CREATE INDEX ix_legacy_item_map_record ON legacy_item_map (origin_record_id);
+                """)
+        },
     ]
 
     // MARK: - v2: identity, acquisition, canonical and the selection projection
