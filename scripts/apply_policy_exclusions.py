@@ -30,6 +30,18 @@ def unmistakable(line: str) -> bool:
     return "xmlUrl=" in line and UNMISTAKABLE.search(line) is not None
 
 
+def restate(feeds: Path, manifest_path: Path, generated_at: str, removed: int = 0) -> None:
+    """Says in the update manifest what the files are now, as a new revision."""
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for entry in manifest["files"]:
+        data = (feeds.parent / entry["path"]).read_bytes()
+        entry["bytes"], entry["sha256"] = len(data), hashlib.sha256(data).hexdigest()
+    manifest["revision"] += 1
+    manifest["sourceCount"] -= removed
+    manifest["generatedAt"] = generated_at
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def apply(feeds: Path, manifest_path: Path, exclusions: Path, generated_at: str) -> int:
     with exclusions.open(newline="", encoding="utf-8") as handle:
         listed = {row["source_id"].strip() for row in csv.DictReader(handle)}
@@ -48,14 +60,7 @@ def apply(feeds: Path, manifest_path: Path, exclusions: Path, generated_at: str)
     if removed == 0:
         return 0
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for entry in manifest["files"]:
-        data = (feeds.parent / entry["path"]).read_bytes()
-        entry["bytes"], entry["sha256"] = len(data), hashlib.sha256(data).hexdigest()
-    manifest["revision"] += 1
-    manifest["sourceCount"] -= removed
-    manifest["generatedAt"] = generated_at
-    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    restate(feeds, manifest_path, generated_at, removed=removed)
     return removed
 
 
