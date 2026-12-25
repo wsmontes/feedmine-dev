@@ -6,6 +6,7 @@
 # That phase now runs on the app target and stamps `FeedmineGitSHA`/`FeedmineBuildDate` into the bundled Info.plist before
 # signing. This script is what keeps the pairing honest at delivery time:
 #
+#   * refuses code that has not passed the package, app and journey tests (`scripts/release_tests.py`);
 #   * refuses a dirty working tree — an uploaded binary must be reproducible from a commit;
 #   * archives, then **verifies the SHA inside the archive** against HEAD and aborts on a mismatch;
 #   * uploads with the App Store Connect API key (the Xcode Apple-ID path fails on this machine);
@@ -39,6 +40,12 @@ SHORT="$(git rev-parse --short HEAD)"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' feedmine/Info.plist)"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' feedmine/Info.plist)"
 TAG="ios/$VERSION-build.$BUILD-$SHORT"
+
+# The binary goes out only when the three suites passed on this very code (finding 12 of the review of build 70).
+if ! python3 scripts/release_tests.py check; then
+  echo "ABORTADO: this code has not passed its tests — run scripts/release_tests.py run"
+  exit 7
+fi
 
 echo "== building $VERSION ($BUILD) from $SHORT =="
 rm -rf "$ARCHIVE" .build/tf-export
