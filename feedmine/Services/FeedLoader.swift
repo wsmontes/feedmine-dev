@@ -1501,7 +1501,7 @@ final class FeedLoader {
     }
 
     /// The sources the reader brought, which are the ones the reader can take away.
-    var addedSources: [FeedSource] { store.registry.sources.filter { $0.region == "imported" } }
+    var addedSources: [FeedSource] { store.registry.addedSources }
 
     /// Taken away by the reader: their cards leave the page on screen, and those stored do not come back at the
     /// next launch.
@@ -1617,7 +1617,7 @@ final class FeedLoader {
     /// rows and the completion marker in one transaction and removes the file
     /// only after that commit.
     private func persistImportedSources() {
-        let imported = store.registry.sources.filter { $0.region == "imported" }
+        let imported = store.registry.addedSources
         do {
             try store.userRepo.saveImportedSources(imported)
         } catch {

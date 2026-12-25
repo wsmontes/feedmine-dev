@@ -1454,6 +1454,20 @@ enum FeedTextSanitizer {
 
     private static let whitespaceRunRegex = try! NSRegularExpression(pattern: #"\s+"#)
 
+    /// Each run of white space as one space, and none at the ends.
+    static func singleSpaced(_ text: String) -> String {
+        var afterSpace = true, isTidy = true
+        for scalar in text.unicodeScalars {
+            let isSpace = scalar == " "
+            if isSpace ? afterSpace : scalar.properties.isWhitespace { isTidy = false; break }
+            afterSpace = isSpace
+        }
+        if isTidy && !afterSpace { return text }
+        return whitespaceRunRegex
+            .stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The text a card shows for a payload's primary text — the one owner of "canonical text becomes
     /// display text".
     ///
@@ -1467,10 +1481,7 @@ enum FeedTextSanitizer {
     /// what `extractExcerpt` has always done for the legacy path.
     static func displayExcerpt(_ raw: String, limit: Int = 200) -> String {
         let sanitized = sanitizedHTMLText(raw)
-        let range = NSRange(sanitized.startIndex..., in: sanitized)
-        let collapsed = whitespaceRunRegex
-            .stringByReplacingMatches(in: sanitized, range: range, withTemplate: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let collapsed = singleSpaced(sanitized)
         guard collapsed.count > limit else { return collapsed }
         let capped = String(collapsed.prefix(limit))
         guard let lastSpace = capped.lastIndex(of: " "), lastSpace > capped.startIndex else { return capped }

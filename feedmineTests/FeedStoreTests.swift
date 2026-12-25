@@ -4220,11 +4220,44 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(registry.sources.count, count + 1, "a source already there is not added twice")
         XCTAssertEqual(registry.source(forURL: mine.url)?.title, "Mine")
         XCTAssertTrue(registry.enabledSources.contains { $0.url == mine.url })
+        XCTAssertEqual(registry.addedSources.map(\.url), [mine.url], "a search asks for the added ones alone")
 
         await registry.remove(normalizedURL: OPMLParser.normalizeURL(mine.url))
         XCTAssertEqual(registry.sources.count, count)
         XCTAssertNil(registry.source(forURL: mine.url))
+        XCTAssertEqual(registry.addedSources.count, 0)
         print("APPEND \(time)")
+    }
+
+    func testWhiteSpaceIsTidiedAndTidyTextIsLeftAlone() {
+        for (raw, tidy) in [("a b", "a b"), ("a  b", "a b"), (" a", "a"), ("a ", "a"), ("a\n\tb", "a b"), ("a\u{A0}b", "a b"),
+                            ("\u{3000}日 本", "日 本"), ("", ""), ("  ", "")] {
+            XCTAssertEqual(FeedTextSanitizer.singleSpaced(raw), tidy, raw.debugDescription)
+        }
+    }
+
+    /// The columns are read one by one, which is faster: none may be forgotten.
+    func testAStoredStoryIsReadBackWhole() throws {
+        let database = try DatabaseQueue()
+        var record = FeedItemRecord(from: FeedItem(
+            id: "e", sourceTitle: "s", sourceURL: "https://s.example/feed", category: "c", title: "t", excerpt: "x",
+            url: "https://s.example/1", imageURL: "https://s.example/1.jpg", publishedAt: Date(timeIntervalSince1970: 5),
+            audioURL: "https://s.example/1.mp3", duration: 61.5, region: "global", language: "pt"
+        ), region: "global", language: "pt")
+        (record.isRead, record.openedAt, record.clickedAt, record.consumedAt, record.updatedAt) = (true, 1, 2, 3, 4)
+        (record.authors, record.itemCategories, record.rights, record.enclosures) = ("a", "b", "r", "n")
+        (record.attributionTitle, record.attributionURL, record.attributionFeedURL) = ("at", "au", "af")
+        (record.languageFromFeed, record.alternateLinks) = ("en", "l")
+        let columns = Mirror(reflecting: record).children.count
+        let stored = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any]
+        XCTAssertEqual(stored?.count, columns, "every column has a value here")
+        try database.write { db in
+            try db.execute(sql: "CREATE TABLE feed_item (\(stored!.keys.sorted().joined(separator: ", ")))")
+            try record.insert(db)
+            let back = try XCTUnwrap(FeedItemRecord.fetchOne(db))
+            let read = try JSONSerialization.jsonObject(with: JSONEncoder().encode(back)) as? [String: Any]
+            XCTAssertEqual(read as NSDictionary?, stored as NSDictionary?)
+        }
     }
 
     /// On the first launch every country is off but the reader's own.

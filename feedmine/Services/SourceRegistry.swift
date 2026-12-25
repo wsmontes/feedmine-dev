@@ -167,6 +167,9 @@ final class SourceRegistry {
     /// url → FeedSource, rebuilt when sources change
     private var sourceByURL: [String: FeedSource] = [:]
 
+    /// Those the reader added, which are few: a search asks for them at each letter typed.
+    private(set) var addedSources: [FeedSource] = []
+
     /// Derived state that is a pure function of `sources` and the shared-country
     /// URL set. `deriveCaches` computes it (off the main actor when the caller can
     /// afford it) and `applyCaches` installs it; the synchronous path uses both in
@@ -183,12 +186,14 @@ final class SourceRegistry {
         /// catalogue (regex work) can look them up here instead.
         var normalizedURLs: [String] = []
         var sharedCountrySourceURLs: Set<String> = []
+        var addedSources: [FeedSource] = []
         /// Language codes already worked out, by the way the catalogue writes them.
         fileprivate var codes: [String: String?] = [:]
 
         mutating func add(_ source: FeedSource) {
             let normalizedURL = source.id
             normalizedURLs.append(normalizedURL)
+            if source.region == "imported" { addedSources.append(source) }
             if sourceByURL[normalizedURL] == nil { sourceByURL[normalizedURL] = source }
             let sourceKey = "url:" + normalizedURL
             sourceKeysByCategory[source.category, default: []].insert(sourceKey)
@@ -240,7 +245,8 @@ final class SourceRegistry {
             topicSourceKeys: _topicSourceKeys ?? [],
             sourceKeysByCategory: _sourceKeysByCategory,
             normalizedURLs: normalizedSourceURLs,
-            sharedCountrySourceURLs: sharedCountrySourceURLs
+            sharedCountrySourceURLs: sharedCountrySourceURLs,
+            addedSources: addedSources
         )
         let new = derived.addUnknown(added)
         guard !new.isEmpty else { return }
@@ -273,6 +279,7 @@ final class SourceRegistry {
 
     private func applyCaches(_ derived: DerivedCaches) {
         sourceByURL = derived.sourceByURL
+        addedSources = derived.addedSources
         normalizedSourceURLs = derived.normalizedURLs
         totalLanguageCounts = derived.languageCounts
         availableLanguageCodes = Set(derived.languageCounts.keys)

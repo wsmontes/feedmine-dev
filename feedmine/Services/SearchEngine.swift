@@ -43,6 +43,9 @@ struct SearchTerm: Identifiable, Equatable, Hashable, Sendable {
 struct SearchExpression: Equatable, Hashable, Sendable {
     let requiredTerms: [String]
     let excludedTerms: [String]
+    /// The terms as texts are compared, worked out once and not again for each of hundreds of texts.
+    private let requiredKeys: [String]
+    private let excludedKeys: [String]
 
     static let empty = SearchExpression(requiredTerms: [], excludedTerms: [])
 
@@ -56,6 +59,8 @@ struct SearchExpression: Equatable, Hashable, Sendable {
     init(requiredTerms: [String], excludedTerms: [String]) {
         self.requiredTerms = Self.uniqueTerms(requiredTerms)
         self.excludedTerms = Self.uniqueTerms(excludedTerms)
+        requiredKeys = self.requiredTerms.map(Self.normalized)
+        excludedKeys = self.excludedTerms.map(Self.normalized)
     }
 
     /// Compatibility parser for existing one-line searches and previously
@@ -116,11 +121,7 @@ struct SearchExpression: Equatable, Hashable, Sendable {
 
     nonisolated func matches(_ text: String) -> Bool {
         let searchable = Self.normalized(text)
-        return requiredTerms.allSatisfy {
-            searchable.contains(Self.normalized($0))
-        } && excludedTerms.allSatisfy {
-            !searchable.contains(Self.normalized($0))
-        }
+        return requiredKeys.allSatisfy { searchable.contains($0) } && excludedKeys.allSatisfy { !searchable.contains($0) }
     }
 
     /// Whole words, as the search index has them: "nerd cast" is not in "micknerd podcast".
@@ -213,9 +214,9 @@ final class SearchEngine {
 
     /// The result bound of the canonical read, matching the legacy read's own bound so switching
     /// source cannot silently change how many local results a search can show.
-    static let localContentLimit = 180
+    nonisolated static let localContentLimit = 180
     /// How many of them the search list shows.
-    static let localContentResultCount = 100
+    nonisolated static let localContentResultCount = 100
 
     init(db: DatabaseQueue, userDB: DatabaseQueue? = nil, catalogURL: URL? = nil) {
         self.db = db
@@ -266,20 +267,45 @@ final class SearchEngine {
         includeContents: Bool = true,
         isTyping: Bool = false
     ) async -> UnifiedSearchResults {
-        guard expression.canSearch, includeSources || includeContents else {
-            return .empty
-        }
+        let reading = reading(
+            expression, includeSources: includeSources, includeContents: includeContents, isTyping: isTyping
+        )
+        return await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+    }
 
+    /// The same search, already under way when this returns.
+    func reading(
+        _ expression: SearchExpression, includeSources: Bool, includeContents: Bool, isTyping: Bool
+    ) -> Task<UnifiedSearchResults, Never> {
+        let (db, userDB, catalogDB, feed) = (db, userDB, catalogDB, canonicalContentSearch?.reader())
+        return Task.detached(priority: .userInitiated) {
+            guard expression.canSearch, includeSources || includeContents else { return .empty }
+            return await Self.read(
+                expression, sources: includeSources, contents: includeContents, isTyping: isTyping,
+                db: db, userDB: userDB, catalogDB: catalogDB, feed: feed
+            )
+        }
+    }
+
+    /// Hundreds of texts to read, compare and sort, away from the main actor from beginning to end: each return to it
+    /// waited behind the screen being drawn.
+    @concurrent
+    private nonisolated static func read(
+        _ expression: SearchExpression, sources: Bool, contents: Bool, isTyping: Bool,
+        db: DatabaseQueue, userDB: DatabaseQueue?, catalogDB: DatabaseQueue?, feed: CanonicalContentSearch.Reader?
+    ) async -> UnifiedSearchResults {
         // The catalogue, the feed and the reader's own stories are databases of their own: all three are asked at once.
-        async let listed = includeSources ? searchSources(expression, isTyping: isTyping) : []
-        async let feed = includeContents ? feedItems(expression, isTyping: isTyping) : []
-        async let own = includeContents ? ownItems(expression, isTyping: isTyping) : []
-        let savedIDs = includeContents ? await loadBookmarkedIDs() : []
+        async let listed = sources ? searchSources(expression, isTyping: isTyping, in: catalogDB) : []
+        async let downloaded = contents ? feed?.items(
+            matching: canonicalContentFTSQuery(for: expression, isTyping: isTyping), limit: localContentLimit
+        ) ?? [] : []
+        async let own = contents ? ownItems(expression, isTyping: isTyping, in: db) : []
+        let savedIDs = contents ? await loadBookmarkedIDs(in: userDB) : []
         FeedMetrics.stopwatch("search bookmarks read")
-        let savedRecords = includeContents
-            ? await searchSavedRecords(expression, itemIDs: savedIDs, isTyping: isTyping)
+        let savedRecords = contents
+            ? await searchSavedRecords(expression, itemIDs: savedIDs, isTyping: isTyping, in: db)
             : []
-        let localItems = Self.merged(own: await own, feed: await feed, excluding: savedIDs)
+        let localItems = merged(own: await own, feed: await downloaded, excluding: savedIDs)
         FeedMetrics.stopwatch("search stories read")
         return UnifiedSearchResults(
             sources: await listed,
@@ -302,7 +328,7 @@ final class SearchEngine {
     }
 
     /// The local half of a search: what the feed stored and what the reader's own surfaces did, each story once.
-    private static func merged(own: [FeedItem], feed: [FeedItem], excluding savedIDs: Set<String>) -> [FeedItem] {
+    private nonisolated static func merged(own: [FeedItem], feed: [FeedItem], excluding savedIDs: Set<String>) -> [FeedItem] {
         var ids = savedIDs
         var links = Set<String>()
         let all = (own + feed).filter {
@@ -312,25 +338,19 @@ final class SearchEngine {
         return Array(all.sorted { $0.publishedAt > $1.publishedAt }.prefix(Self.localContentResultCount))
     }
 
-    private func ownItems(_ expression: SearchExpression, isTyping: Bool) async -> [FeedItem] {
-        let items = await searchLocalRecords(expression, isTyping: isTyping).map {
+    private nonisolated static func ownItems(_ expression: SearchExpression, isTyping: Bool, in db: DatabaseQueue) async -> [FeedItem] {
+        let items = await searchLocalRecords(expression, isTyping: isTyping, in: db).map {
             $0.toFeedItem().stamped(readItemIDs: $0.isRead ? [$0.id] : [], bookmarkItemIDs: [])
         }
         FeedMetrics.stopwatch("search own read")
         return items
     }
 
-    private func feedItems(_ expression: SearchExpression, isTyping: Bool) async -> [FeedItem] {
-        await canonicalContentSearch?.items(
-            matching: Self.canonicalContentFTSQuery(for: expression, isTyping: isTyping),
-            limit: Self.localContentLimit
-        ) ?? []
-    }
-
-    private func searchSavedRecords(
+    private nonisolated static func searchSavedRecords(
         _ expression: SearchExpression,
         itemIDs: Set<String>,
-        isTyping: Bool
+        isTyping: Bool,
+        in db: DatabaseQueue
     ) async -> [FeedItemRecord] {
         guard !itemIDs.isEmpty else { return [] }
         let match = Self.contentFTSQuery(for: expression, isTyping: isTyping)
@@ -357,14 +377,16 @@ final class SearchEngine {
         }
     }
 
-    private func loadBookmarkedIDs() async -> Set<String> {
+    private nonisolated static func loadBookmarkedIDs(in userDB: DatabaseQueue?) async -> Set<String> {
         guard let userDB else { return [] }
         return (try? await userDB.read { db in
             try Set(String.fetchAll(db, sql: "SELECT DISTINCT item_id FROM bookmark_item"))
         }) ?? []
     }
 
-    private func searchLocalRecords(_ expression: SearchExpression, isTyping: Bool) async -> [FeedItemRecord] {
+    private nonisolated static func searchLocalRecords(
+        _ expression: SearchExpression, isTyping: Bool, in db: DatabaseQueue
+    ) async -> [FeedItemRecord] {
         let match = Self.contentFTSQuery(for: expression, isTyping: isTyping)
         let records: [FeedItemRecord] = (try? await db.read { db in
             try FeedItemRecord.fetchAll(db, sql: """
@@ -386,7 +408,9 @@ final class SearchEngine {
         }
     }
 
-    private func searchSources(_ expression: SearchExpression, isTyping: Bool) async -> [SourceSearchResult] {
+    private nonisolated static func searchSources(
+        _ expression: SearchExpression, isTyping: Bool, in catalogDB: DatabaseQueue?
+    ) async -> [SourceSearchResult] {
         guard let catalogDB else { return [] }
         let match = Self.ftsQuery(
             requiredTerms: expression.requiredTerms,
@@ -447,7 +471,7 @@ final class SearchEngine {
         }
     }
 
-    private static func ftsQuery(
+    private nonisolated static func ftsQuery(
         requiredTerms: [String],
         excludedTerms: [String],
         joinedName: String? = nil,
@@ -470,7 +494,7 @@ final class SearchEngine {
     /// The content scope is deliberately limited to article title + excerpt.
     /// Source title/category live in the same physical FTS table for legacy
     /// reasons, but belong exclusively to the Sources search scope.
-    private static func contentFTSQuery(for expression: SearchExpression, isTyping: Bool) -> String {
+    private nonisolated static func contentFTSQuery(for expression: SearchExpression, isTyping: Bool) -> String {
         let query = ftsQuery(
             requiredTerms: expression.requiredTerms,
             excludedTerms: expression.excludedTerms,
@@ -485,7 +509,7 @@ final class SearchEngine {
     /// Admission builds from the headline, the summary and the body — so the query needs no scope
     /// prefix. That is the whole difference from `contentFTSQuery`: one physical table carrying several
     /// scopes needs the filter, one column holding one scope must not have it.
-    static func canonicalContentFTSQuery(for expression: SearchExpression, isTyping: Bool = false) -> String {
+    nonisolated static func canonicalContentFTSQuery(for expression: SearchExpression, isTyping: Bool = false) -> String {
         ftsQuery(requiredTerms: expression.requiredTerms, excludedTerms: expression.excludedTerms, isTyping: isTyping)
     }
 

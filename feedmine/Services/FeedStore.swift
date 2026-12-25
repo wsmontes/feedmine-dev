@@ -2681,7 +2681,7 @@ final class FeedStore {
     /// Feed items, bookmarks, history, collections, and user-imported sources
     /// live outside the managed catalog and are deliberately preserved.
     func reloadActiveCatalogAfterUpdate() async {
-        let importedSources = registry.sources.filter { $0.region == "imported" }
+        let importedSources = registry.addedSources
         await registry.loadFromOPML(adding: importedSources)
 
         reservoir.sourceRegionMap = registry.regionMap
@@ -4116,9 +4116,14 @@ final class FeedStore {
         // live source sweep at the highest practical structured-task priority
         // until the search is changed or closed.
         FeedMetrics.stopwatch("search begin")
+        // Under way before the screen is drawn for the new words, and not after.
+        let reading = searchEngine.reading(
+            expression, includeSources: includeSources, includeContents: includeContents, isTyping: isTyping
+        )
         searchTask = Task(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             await self.refreshUnifiedSearchResults(
+                reading,
                 expression: expression,
                 includeSources: includeSources,
                 includeContents: includeContents,
@@ -4160,24 +4165,24 @@ final class FeedStore {
     }
 
     private func refreshUnifiedSearchResults(
+        _ reading: Task<UnifiedSearchResults, Never>,
         expression: SearchExpression,
         includeSources: Bool,
         includeContents: Bool,
         generation: UInt64
     ) async {
-        let rawResults = await searchEngine.unifiedSearch(
-            expression,
-            includeSources: includeSources,
-            includeContents: includeContents,
-            isTyping: activeSearchIsTyping
-        )
+        let rawResults = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
         guard isCurrentSearch(generation) else { return }
         // The search reads the catalogue, which does not know the sources the reader added.
         let added = includeSources ? addedSources(matching: expression) : []
         let addedURLs = Set(added.map { OPMLParser.normalizeURL($0.feedURL) })
-        let listed = rawResults.sources.filter { !addedURLs.contains(OPMLParser.normalizeURL($0.feedURL)) }
+        let listed = addedURLs.isEmpty ? rawResults.sources
+            : rawResults.sources.filter { !addedURLs.contains(OPMLParser.normalizeURL($0.feedURL)) }
+        let shown = (added + listed).filter(sourceMatchesActiveSearchFilters)
+        let names = await Self.names(of: shown, for: expression)
+        guard isCurrentSearch(generation) else { return }
         unifiedSearchResults = UnifiedSearchResults(
-            sources: bestSourcesFirst((added + listed).filter(sourceMatchesActiveSearchFilters), for: expression),
+            sources: bestSourcesFirst(shown, names: names),
             savedItems: readersLanguageFirst(applyFilters(rawResults.savedItems, searching: true), \.language),
             localItems: readersLanguageFirst(applyFilters(rawResults.localItems, searching: true), \.language)
         )
@@ -4194,16 +4199,25 @@ final class FeedStore {
         return zip(results, isForeign).filter { !$0.1 }.map(\.0) + zip(results, isForeign).filter(\.1).map(\.0)
     }
 
+    /// The sources called exactly that, and the ones that carry the words in their name.
+    @concurrent
+    private nonisolated static func names(
+        of sources: [SourceSearchResult], for expression: SearchExpression
+    ) async -> (same: Set<Int64>, carried: Set<Int64>) {
+        let name = SearchExpression.normalized(expression.requiredTerms.joined(separator: " "))
+        return (
+            Set(sources.filter { SearchExpression.normalized($0.title) == name }.map(\.id)),
+            Set(sources.filter { expression.matches($0.title) || expression.isJoined(in: $0.title) }.map(\.id))
+        )
+    }
+
     /// The one called exactly that, then the ones that carry the words in their name, then the ones that only
     /// mention them. In each group the ones that stopped publishing go last.
     private func bestSourcesFirst(
-        _ sources: [SourceSearchResult], for expression: SearchExpression
+        _ sources: [SourceSearchResult], names: (same: Set<Int64>, carried: Set<Int64>)
     ) -> [SourceSearchResult] {
-        let isNamed = { (source: SourceSearchResult) in
-            expression.matches(source.title) || expression.isJoined(in: source.title)
-        }
-        let name = SearchExpression.normalized(expression.requiredTerms.joined(separator: " "))
-        let namesakes = Set(sources.filter { SearchExpression.normalized($0.title) == name }.map(\.id))
+        let isNamed = { (source: SourceSearchResult) in names.carried.contains(source.id) }
+        let namesakes = names.same
         // A name that several share is a word, such as "Music", and says nothing about which one is meant.
         let isExact = { (source: SourceSearchResult) in namesakes.count < 3 && namesakes.contains(source.id) }
         let others = sources.filter { !isExact($0) && $0.activity != "dormant" }
@@ -4214,7 +4228,7 @@ final class FeedStore {
     }
 
     private func addedSources(matching expression: SearchExpression) -> [SourceSearchResult] {
-        registry.sources.lazy.filter { $0.region == "imported" }
+        registry.addedSources
             .filter { expression.matches($0.title + " " + $0.url) }
             .enumerated()
             // Below zero: the catalogue numbers its own from one.
@@ -8230,7 +8244,7 @@ final class FeedStore {
 
     @discardableResult
     func migrateImportedSourceCollections() async throws -> Int {
-        let importedSources = registry.sources.filter { $0.region == "imported" }
+        let importedSources = registry.addedSources
         return try await sourceCollectionStore.migrateImportedCategoriesToCollections(importedSources)
     }
 
@@ -9364,6 +9378,38 @@ struct FeedItemRecord: Codable, PersistableRecord, FetchableRecord {
         case alternateLinks = "alternate_links"
     }
 
+    /// Column by column: the generic decoder took most of the time of every list read.
+    init(row: Row) {
+        id = row["id"]
+        sourceURL = row["source_url"]
+        sourceTitle = row["source_title"]
+        region = row["region"]
+        category = row["category"]
+        title = row["title"]
+        excerpt = row["excerpt"]
+        url = row["url"]
+        imageURL = row["image_url"]
+        audioURL = row["audio_url"]
+        duration = row["duration"]
+        publishedAt = row["published_at"]
+        fetchedAt = row["fetched_at"]
+        isRead = row["is_read"]
+        openedAt = row["opened_at"]
+        clickedAt = row["clicked_at"]
+        consumedAt = row["consumed_at"]
+        language = row["language"]
+        updatedAt = row["updated_at"]
+        authors = row["authors"]
+        itemCategories = row["item_categories"]
+        rights = row["rights"]
+        attributionTitle = row["attribution_title"]
+        attributionURL = row["attribution_url"]
+        attributionFeedURL = row["attribution_feed_url"]
+        enclosures = row["enclosures"]
+        languageFromFeed = row["language_from_feed"]
+        alternateLinks = row["alternate_links"]
+    }
+
     init(from item: FeedItem, region: String, language: String? = nil) {
         self.id = item.id
         self.sourceURL = item.sourceURL
@@ -9403,9 +9449,7 @@ struct FeedItemRecord: Codable, PersistableRecord, FetchableRecord {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanedTitle = FeedTextSanitizer.sanitizedHTMLText(title)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanedExcerpt = FeedTextSanitizer.sanitizedHTMLText(excerpt)
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedExcerpt = FeedTextSanitizer.singleSpaced(FeedTextSanitizer.sanitizedHTMLText(excerpt))
 
         let parsedAttribution: FeedItemAttribution? = {
             if attributionTitle != nil || attributionURL != nil || attributionFeedURL != nil {
