@@ -339,6 +339,19 @@ struct FeedScreen: View {
                 loader.clearToggleMessage()
             }
         }
+        .onChange(of: AssistantRequests.shared.story, initial: true) { _, story in
+            guard let story else { return }
+            AssistantRequests.shared.story = nil
+            articleItem = story
+        }
+        .onChange(of: AssistantRequests.shared.search, initial: true) { _, term in
+            guard let term else { return }
+            AssistantRequests.shared.search = nil
+            applySearchScopeToLoader()
+            isSearching = true
+            searchText = term
+            commitSearchDraft()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .feedImportCompleted)) { notification in
             if let msg = notification.userInfo?["message"] as? String {
                 toastMessage = msg; toastIcon = "plus.circle.fill"

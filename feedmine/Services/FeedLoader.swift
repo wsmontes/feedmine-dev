@@ -354,6 +354,19 @@ final class FeedLoader {
         store.useCanonicalContentSearch(source)
     }
 
+    // MARK: - What the assistants read
+
+    func storedStories(matching expression: SearchExpression, feed: CanonicalContentSearch?) async -> [FeedItem] {
+        // A process opened without a screen has no session to install the feed's index.
+        if store.searchEngine.canonicalContentSearch == nil { useCanonicalContentSearch(feed) }
+        let found = await store.searchEngine.unifiedSearch(expression, includeSources: false)
+        return found.savedItems + found.localItems
+    }
+
+    func savedStories(limit: Int) async -> [FeedItem] { (try? await store.bookmarkStore.savedItems(limit: limit)) ?? [] }
+    func openedStories(limit: Int) async -> [FeedItem] { await store.openedItems(limit: limit) }
+    func stories(ids: [String]) async -> [FeedItem] { await store.items(ids: ids) }
+
     func reportAnswers(to handler: @escaping @Sendable (FeedAnswer) -> Void) {
         store.reportAnswers(to: handler)
     }

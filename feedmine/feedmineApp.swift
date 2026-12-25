@@ -1,3 +1,4 @@
+import AppIntents
 import BackgroundTasks
 import FeedRuntime
 import SwiftUI
@@ -241,13 +242,20 @@ struct FeedmineApp: App {
     @State private var audioPlayer = AudioPlayerManager.shared
     @State private var contentFilters = ContentFilterStore.shared
     @State private var runtime: MainFeedRuntime
+    private let library: AssistantLibrary
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let testConfiguration = TestConfiguration.parse()
         TestConfiguration.active = testConfiguration.isUITesting || testConfiguration.isPerformanceTesting
             ? testConfiguration
             : nil
-        _runtime = State(initialValue: MainFeedRuntime.launch())
+        let runtime = MainFeedRuntime.launch()
+        _runtime = State(initialValue: runtime)
+        // Siri may open the process without a screen: what it asks is answered from here on.
+        let library = AssistantLibrary(loader: loader, database: runtime.full?.database)
+        self.library = library
+        AppDependencyManager.shared.add(dependency: library)
         if testConfiguration.resetFilters {
             resetFiltersForUITestLaunch()
         }
@@ -294,6 +302,10 @@ struct FeedmineApp: App {
                 .environment(audioPlayer)
                 .environment(contentFilters)
                 .onOpenURL { url in handleIncomingURL(url) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .background else { return }
+            Task(priority: .utility) { await library.updateSpotlight() }
         }
     }
 

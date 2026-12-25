@@ -146,6 +146,20 @@ final class BookmarkStore {
         }.value
     }
 
+    /// What is saved in any box, each story once, the last saved first.
+    func savedItems(limit: Int) async throws -> [FeedItem] {
+        let ids: [String] = try await userDB.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT item_id FROM bookmark_item GROUP BY item_id ORDER BY MAX(added_at) DESC LIMIT ?
+                """, arguments: [limit])
+        }
+        let items = try await contentDB.read { db in
+            try FeedItemRecord.filter(ids.contains(Column("id"))).fetchAll(db).map { $0.toFeedItem() }
+        }
+        let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        return ids.compactMap { byID[$0] }
+    }
+
     func bookmarkedItems(listID: Int64? = nil) async throws -> [FeedItem] {
         let targetListID = listID ?? defaultListID()
         // Fetch item IDs from user.sqlite in save order (newest bookmark first).

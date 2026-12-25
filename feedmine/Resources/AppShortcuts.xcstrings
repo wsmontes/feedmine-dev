@@ -1,0 +1,1178 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Today’s news in ${applicationName}": {
+      "localizations": {
+        "pt-BR": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícias de hoje no ${applicationName}"
+            ]
+          }
+        },
+        "pt-PT": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícias de hoje no ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Noticias de hoy en ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Actualités du jour dans ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Nachrichten von heute in ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notizie di oggi su ${applicationName}"
+            ]
+          }
+        },
+        "ca": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícies d’avui a ${applicationName}"
+            ]
+          }
+        },
+        "nl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Nieuws van vandaag in ${applicationName}"
+            ]
+          }
+        },
+        "da": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Dagens nyheder i ${applicationName}"
+            ]
+          }
+        },
+        "sv": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Dagens nyheter i ${applicationName}"
+            ]
+          }
+        },
+        "nb": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Dagens nyheter i ${applicationName}"
+            ]
+          }
+        },
+        "fi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Päivän uutiset, ${applicationName}"
+            ]
+          }
+        },
+        "pl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Dzisiejsze wiadomości w ${applicationName}"
+            ]
+          }
+        },
+        "cs": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Dnešní zprávy v ${applicationName}"
+            ]
+          }
+        },
+        "sk": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Dnešné správy v ${applicationName}"
+            ]
+          }
+        },
+        "hr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Današnje vijesti u ${applicationName}"
+            ]
+          }
+        },
+        "hu": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Mai hírek, ${applicationName}"
+            ]
+          }
+        },
+        "ro": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Știrile de azi în ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} Bugünün haberleri"
+            ]
+          }
+        },
+        "id": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Berita hari ini di ${applicationName}"
+            ]
+          }
+        },
+        "ms": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Berita hari ini di ${applicationName}"
+            ]
+          }
+        },
+        "vi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Tin hôm nay trong ${applicationName}"
+            ]
+          }
+        },
+        "ru": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Новости за сегодня в ${applicationName}"
+            ]
+          }
+        },
+        "uk": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Новини за сьогодні в ${applicationName}"
+            ]
+          }
+        },
+        "el": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Σημερινές ειδήσεις στο ${applicationName}"
+            ]
+          }
+        },
+        "ar": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "أخبار اليوم في ${applicationName}"
+            ]
+          }
+        },
+        "he": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "חדשות היום ב-${applicationName}"
+            ]
+          }
+        },
+        "hi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} में आज की ख़बरें"
+            ]
+          }
+        },
+        "th": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "ข่าววันนี้ใน ${applicationName}"
+            ]
+          }
+        },
+        "ja": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}で今日のニュース"
+            ]
+          }
+        },
+        "ko": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}에서 오늘의 뉴스"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}今日新闻"
+            ]
+          }
+        },
+        "zh-Hant": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}今日新聞"
+            ]
+          }
+        },
+        "es-419": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Noticias de hoy en ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Actualités du jour dans ${applicationName}"
+            ]
+          }
+        },
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Today’s news in ${applicationName}",
+              "What’s new in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Find stories in ${applicationName}": {
+      "localizations": {
+        "pt-BR": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Buscar notícias no ${applicationName}"
+            ]
+          }
+        },
+        "pt-PT": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Procurar notícias no ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Buscar noticias en ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Trouver des articles dans ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Artikel finden in ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Trova notizie su ${applicationName}"
+            ]
+          }
+        },
+        "ca": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cerca notícies a ${applicationName}"
+            ]
+          }
+        },
+        "nl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Zoek artikelen in ${applicationName}"
+            ]
+          }
+        },
+        "da": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Find historier i ${applicationName}"
+            ]
+          }
+        },
+        "sv": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Hitta artiklar i ${applicationName}"
+            ]
+          }
+        },
+        "nb": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Finn saker i ${applicationName}"
+            ]
+          }
+        },
+        "fi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Etsi juttuja, ${applicationName}"
+            ]
+          }
+        },
+        "pl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Znajdź artykuły w ${applicationName}"
+            ]
+          }
+        },
+        "cs": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Najít články v ${applicationName}"
+            ]
+          }
+        },
+        "sk": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Nájsť články v ${applicationName}"
+            ]
+          }
+        },
+        "hr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Pronađi članke u ${applicationName}"
+            ]
+          }
+        },
+        "hu": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cikkek keresése, ${applicationName}"
+            ]
+          }
+        },
+        "ro": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Găsește articole în ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} Haber bul"
+            ]
+          }
+        },
+        "id": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cari berita di ${applicationName}"
+            ]
+          }
+        },
+        "ms": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cari berita di ${applicationName}"
+            ]
+          }
+        },
+        "vi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Tìm tin trong ${applicationName}"
+            ]
+          }
+        },
+        "ru": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Найти статьи в ${applicationName}"
+            ]
+          }
+        },
+        "uk": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Знайти статті в ${applicationName}"
+            ]
+          }
+        },
+        "el": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Εύρεση άρθρων στο ${applicationName}"
+            ]
+          }
+        },
+        "ar": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "البحث عن أخبار في ${applicationName}"
+            ]
+          }
+        },
+        "he": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "חיפוש כתבות ב-${applicationName}"
+            ]
+          }
+        },
+        "hi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} में ख़बरें खोजें"
+            ]
+          }
+        },
+        "th": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "ค้นหาข่าวใน ${applicationName}"
+            ]
+          }
+        },
+        "ja": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}で記事を探す"
+            ]
+          }
+        },
+        "ko": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}에서 기사 찾기"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}查找文章"
+            ]
+          }
+        },
+        "zh-Hant": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}尋找文章"
+            ]
+          }
+        },
+        "es-419": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Buscar noticias en ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Trouver des articles dans ${applicationName}"
+            ]
+          }
+        },
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Find stories in ${applicationName}",
+              "Ask ${applicationName} about a subject"
+            ]
+          }
+        }
+      }
+    },
+    "My saved stories in ${applicationName}": {
+      "localizations": {
+        "pt-BR": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícias salvas no ${applicationName}"
+            ]
+          }
+        },
+        "pt-PT": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícias guardadas no ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Noticias guardadas en ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Articles enregistrés dans ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Gesicherte Artikel in ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notizie salvate su ${applicationName}"
+            ]
+          }
+        },
+        "ca": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícies desades a ${applicationName}"
+            ]
+          }
+        },
+        "nl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Bewaarde artikelen in ${applicationName}"
+            ]
+          }
+        },
+        "da": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Gemte historier i ${applicationName}"
+            ]
+          }
+        },
+        "sv": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Sparade artiklar i ${applicationName}"
+            ]
+          }
+        },
+        "nb": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Lagrede saker i ${applicationName}"
+            ]
+          }
+        },
+        "fi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Tallennetut jutut, ${applicationName}"
+            ]
+          }
+        },
+        "pl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Zapisane artykuły w ${applicationName}"
+            ]
+          }
+        },
+        "cs": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Uložené články v ${applicationName}"
+            ]
+          }
+        },
+        "sk": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Uložené články v ${applicationName}"
+            ]
+          }
+        },
+        "hr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Spremljeni članci u ${applicationName}"
+            ]
+          }
+        },
+        "hu": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Mentett cikkek, ${applicationName}"
+            ]
+          }
+        },
+        "ro": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Articole salvate în ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} Kaydedilen haberler"
+            ]
+          }
+        },
+        "id": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Berita tersimpan di ${applicationName}"
+            ]
+          }
+        },
+        "ms": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Berita disimpan di ${applicationName}"
+            ]
+          }
+        },
+        "vi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Tin đã lưu trong ${applicationName}"
+            ]
+          }
+        },
+        "ru": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Сохранённые статьи в ${applicationName}"
+            ]
+          }
+        },
+        "uk": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Збережені статті в ${applicationName}"
+            ]
+          }
+        },
+        "el": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Αποθηκευμένα άρθρα στο ${applicationName}"
+            ]
+          }
+        },
+        "ar": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "الأخبار المحفوظة في ${applicationName}"
+            ]
+          }
+        },
+        "he": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "כתבות שמורות ב-${applicationName}"
+            ]
+          }
+        },
+        "hi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} में सहेजी गई ख़बरें"
+            ]
+          }
+        },
+        "th": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "ข่าวที่บันทึกไว้ใน ${applicationName}"
+            ]
+          }
+        },
+        "ja": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}で保存した記事"
+            ]
+          }
+        },
+        "ko": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}에서 저장한 기사"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}已保存的文章"
+            ]
+          }
+        },
+        "zh-Hant": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}已儲存的文章"
+            ]
+          }
+        },
+        "es-419": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Noticias guardadas en ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Articles enregistrés dans ${applicationName}"
+            ]
+          }
+        },
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "My saved stories in ${applicationName}",
+              "What did I save in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Stories I opened in ${applicationName}": {
+      "localizations": {
+        "pt-BR": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícias que abri no ${applicationName}"
+            ]
+          }
+        },
+        "pt-PT": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícias que abri no ${applicationName}"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Noticias que abrí en ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Articles que j’ai ouverts dans ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Geöffnete Artikel in ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notizie che ho aperto su ${applicationName}"
+            ]
+          }
+        },
+        "ca": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Notícies que he obert a ${applicationName}"
+            ]
+          }
+        },
+        "nl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Artikelen die ik opende in ${applicationName}"
+            ]
+          }
+        },
+        "da": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Historier, jeg har åbnet i ${applicationName}"
+            ]
+          }
+        },
+        "sv": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Artiklar jag öppnat i ${applicationName}"
+            ]
+          }
+        },
+        "nb": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Saker jeg har åpnet i ${applicationName}"
+            ]
+          }
+        },
+        "fi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Avaamani jutut, ${applicationName}"
+            ]
+          }
+        },
+        "pl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Otwarte artykuły w ${applicationName}"
+            ]
+          }
+        },
+        "cs": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Články, které jsem otevřel(a) v ${applicationName}"
+            ]
+          }
+        },
+        "sk": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Články, ktoré som otvoril(a) v ${applicationName}"
+            ]
+          }
+        },
+        "hr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Članci koje sam otvorio/la u ${applicationName}"
+            ]
+          }
+        },
+        "hu": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Megnyitott cikkek, ${applicationName}"
+            ]
+          }
+        },
+        "ro": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Articole pe care le-am deschis în ${applicationName}"
+            ]
+          }
+        },
+        "tr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} Açtığım haberler"
+            ]
+          }
+        },
+        "id": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Berita yang saya buka di ${applicationName}"
+            ]
+          }
+        },
+        "ms": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Berita yang saya buka di ${applicationName}"
+            ]
+          }
+        },
+        "vi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Tin tôi đã mở trong ${applicationName}"
+            ]
+          }
+        },
+        "ru": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Открытые мной статьи в ${applicationName}"
+            ]
+          }
+        },
+        "uk": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Відкриті мною статті в ${applicationName}"
+            ]
+          }
+        },
+        "el": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Άρθρα που άνοιξα στο ${applicationName}"
+            ]
+          }
+        },
+        "ar": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "الأخبار التي فتحتها في ${applicationName}"
+            ]
+          }
+        },
+        "he": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "כתבות שפתחתי ב-${applicationName}"
+            ]
+          }
+        },
+        "hi": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} में मेरी खोली हुई ख़बरें"
+            ]
+          }
+        },
+        "th": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "ข่าวที่ฉันเปิดใน ${applicationName}"
+            ]
+          }
+        },
+        "ja": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}で開いた記事"
+            ]
+          }
+        },
+        "ko": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}에서 내가 연 기사"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}我打开过的文章"
+            ]
+          }
+        },
+        "zh-Hant": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}我開過的文章"
+            ]
+          }
+        },
+        "es-419": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Noticias que abrí en ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Articles que j’ai ouverts dans ${applicationName}"
+            ]
+          }
+        },
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Stories I opened in ${applicationName}",
+              "What did I read in ${applicationName}"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -5081,17 +5081,29 @@ final class FeedStore {
         reservoirCount = reservoir.reservoirCount
     }
 
-    /// Fixed history feed ordered by actual content taps, newest first.
-    /// Visibility-only impressions never write `clicked_at`.
-    private func loadLastClickedFeed() async {
-        let records: [FeedItemRecord] = (try? await db.read { db in
+    /// What the reader opened, newest first. Visibility-only impressions never write `clicked_at`.
+    private func openedRecords(limit: Int) async -> [FeedItemRecord] {
+        (try? await db.read { db in
             try FeedItemRecord.fetchAll(db, sql: """
                 SELECT * FROM feed_item
                 WHERE clicked_at IS NOT NULL
                 ORDER BY clicked_at DESC, id
-                LIMIT 1000
-                """)
+                LIMIT ?
+                """, arguments: [limit])
         }) ?? []
+    }
+
+    func openedItems(limit: Int) async -> [FeedItem] { await openedRecords(limit: limit).map { $0.toFeedItem() } }
+
+    func items(ids: [String]) async -> [FeedItem] {
+        (try? await db.read { db in
+            try FeedItemRecord.filter(ids.contains(Column("id"))).fetchAll(db).map { $0.toFeedItem() }
+        }) ?? []
+    }
+
+    /// Fixed history feed ordered by actual content taps, newest first.
+    private func loadLastClickedFeed() async {
+        let records = await openedRecords(limit: 1_000)
         guard activePreset.isLastClicked else { return }
         // The feed's runtime records its opens in the database alone.
         clickedItemIDs.formUnion(records.map(\.id))

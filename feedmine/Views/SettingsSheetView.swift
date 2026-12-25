@@ -153,6 +153,17 @@ struct SettingsSheetView: View {
                     .foregroundStyle(.quiet)
                 }
 
+                // MARK: - Assistants
+                Section {
+                    NavigationLink {
+                        AssistantsView()
+                    } label: {
+                        Label("Talk to your news", systemImage: "bubble.left.and.text.bubble.right")
+                    }
+                } footer: {
+                    Text("Use your favorite assistant to explore the stories on this device.").foregroundStyle(.quiet)
+                }
+
                 // MARK: - Reading Data
                 Section(quiet: "Reading Data") {
                     HStack {
@@ -453,6 +464,7 @@ struct PrivacyPolicyView: View {
             Section(quiet: "Sent over the network") {
                 Text("FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.")
                 Text("When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.")
+                Text("When you ask Claude or ChatGPT through a shortcut, your question and the stories about it go to that assistant.")
             }
             Section(quiet: "Deleting your data") {
                 Text("Clear your reading history or bookmarks in Settings. Deleting the app removes everything it stored on this device.")

@@ -829,7 +829,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
 
 /// A live `v2Full` runtime over two stubbed feeds, one English and one Spanish.
 @MainActor
-private final class RunningFixture {
+final class RunningFixture {
     let english = FeedSource(
         title: "EN", url: "https://feeds.example.test/en.xml", category: "News", language: "en"
     )

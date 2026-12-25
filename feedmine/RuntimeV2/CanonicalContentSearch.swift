@@ -46,9 +46,29 @@ final class CanonicalContentSearch {
     /// the query's column filter and the in-Swift check have to be kept in step; `origin_search` has
     /// one column and one scope, so a re-check could only remove rows the index deliberately matched.
     func items(matching match: String, limit: Int) async -> [FeedItem] {
+        await items { try await self.repository.search(match, limit: limit, in: self.database) }
+    }
+
+    /// What was published since then, newest first.
+    func latest(since start: Date, limit: Int) async -> [FeedItem] {
+        await items { try await self.repository.latest(since: start, until: Date(), limit: limit, in: self.database) }
+    }
+
+    /// The stories these ids stand for: the ids this search gives, or the durable ones.
+    func items(ids: [String]) async -> [FeedItem] {
+        let prefix = Self.canonicalItemIDPrefix
+        return await items {
+            try await self.repository.stories(
+                records: ids.filter { $0.hasPrefix(prefix) }.compactMap { Int64($0.dropFirst(prefix.count)) },
+                legacyItemIDs: ids.filter { !$0.hasPrefix(prefix) }, in: self.database
+            )
+        }
+    }
+
+    private func items(_ read: () async throws -> [CanonicalSearchHit]) async -> [FeedItem] {
         let hits: [CanonicalSearchHit]
         do {
-            hits = try await repository.search(match, limit: limit, in: database)
+            hits = try await read()
         } catch {
             Log.db.error("canonical content search failed: \(error.localizedDescription)")
             return []

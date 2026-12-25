@@ -72,20 +72,61 @@ public struct CanonicalSearchRepository: Sendable {
         in database: Database
     ) throws -> [CanonicalSearchHit] {
         guard limit > 0 else { throw CanonicalSearchError.nonPositiveLimit(limit) }
+        return try hits(
+            from: "origin_search JOIN origin_record r ON r.id = origin_search.rowid",
+            where: "origin_search MATCH ?", [match], limit: limit, in: database
+        )
+    }
+
+    /// The stories of a time, newest first: what a reader means by "today".
+    public func latest(since start: Date, until end: Date, limit: Int, in database: RuntimeDatabase) async throws
+        -> [CanonicalSearchHit] {
+        guard limit > 0 else { throw CanonicalSearchError.nonPositiveLimit(limit) }
+        let bounds = [start, end].map(AdmissionTimestamp.milliseconds)
+        return try await database.pool.read {
+            try hits(
+                from: "origin_record r", where: "COALESCE(rev.authored_at, rev.observed_at) BETWEEN ? AND ?",
+                [bounds[0], bounds[1]], limit: limit, in: $0
+            )
+        }
+    }
+
+    /// The stories of these records and of these legacy ids, whichever still exist.
+    public func stories(
+        records: [Int64], legacyItemIDs: [String], in database: RuntimeDatabase
+    ) async throws -> [CanonicalSearchHit] {
+        guard !records.isEmpty || !legacyItemIDs.isEmpty else { return [] }
+        @Sendable func places(_ count: Int) -> String { Array(repeating: "?", count: count).joined(separator: ", ") }
+        return try await database.pool.read {
+            try hits(
+                from: "origin_record r",
+                where: """
+                    (r.id IN (\(places(records.count))) OR r.id IN (
+                        SELECT origin_record_id FROM legacy_item_map WHERE legacy_item_id IN (\(places(legacyItemIDs.count)))
+                    ))
+                    """,
+                StatementArguments(records) + StatementArguments(legacyItemIDs),
+                limit: records.count + legacyItemIDs.count, in: $0
+            )
+        }
+    }
+
+    private func hits(
+        from tables: String, where condition: String, _ arguments: StatementArguments, limit: Int, in database: Database
+    ) throws -> [CanonicalSearchHit] {
         let rows = try Row.fetchAll(database, sql: """
-            SELECT origin_search.rowid AS origin_record_id,
+            SELECT r.id AS origin_record_id,
                    r.current_revision_id AS origin_revision_id,
                    rev.headline, rev.summary,
                    substr(rev.body_text, 1, \(Self.bodyExcerptCharacters)) AS body_excerpt,
                    rev.primary_link, rev.authored_at, rev.observed_at
-            FROM origin_search
-            JOIN origin_record r ON r.id = origin_search.rowid
+            FROM \(tables)
             JOIN origin_revision rev ON rev.id = r.current_revision_id
-            WHERE origin_search MATCH ?
+            WHERE \(condition)
               AND r.availability = 'available'
-            ORDER BY COALESCE(rev.authored_at, rev.observed_at) DESC, origin_search.rowid DESC
+            ORDER BY COALESCE(rev.authored_at, rev.observed_at) DESC, r.id DESC
             LIMIT ?
-            """, arguments: [match, limit])
+            """, arguments: arguments + [limit])
         guard !rows.isEmpty else { return [] }
 
         let recordIDs: [Int64] = rows.map { $0["origin_record_id"] }
