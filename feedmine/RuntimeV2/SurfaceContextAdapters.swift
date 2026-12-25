@@ -70,7 +70,8 @@ final class SurfaceContextAdapters {
         inputs.region = loader.selectedRegion ?? ""
         inputs.contentType = loader.selectedContentType.rawValue
         inputs.languages = loader.selectedLanguages.sorted()
-        inputs.mood = loader.selectedMood.rawValue
+        // The moods are gone, but the identity of the pages already saved still states "no mood" this way.
+        inputs.mood = "All"
         inputs.contentFilters = Self.declaredContentFilters
         if !loader.selectedNodeIDs.isEmpty {
             inputs.taxonomyURLs = TaxonomyStore.shared.feedURLs(inSubtreesOf: loader.selectedNodeIDs).sorted()

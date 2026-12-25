@@ -216,7 +216,7 @@ final class FeedComposerPreviewTests: XCTestCase {
                 try FeedItemRecord(from: item, region: "global").insert(db)
             }
         }
-        store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: [])
 
         // Condition wait — the reload publishing a page — with the measured duration recorded (see
         // `awaitPagePublication`): a cold-path stall must stay in the log, not be absorbed here.

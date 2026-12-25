@@ -542,7 +542,6 @@ struct FeedScreen: View {
         parts.append(loader.activePreset.displayName)
         parts.append(loader.selectedRegion ?? "")
         parts.append(loader.selectedContentType.rawValue)
-        parts.append(loader.selectedMood.rawValue)
         parts.append(loader.selectedNodeIDs.sorted().joined(separator: ","))
         parts.append(loader.selectedLanguages.sorted().joined(separator: ","))
         parts.append(loader.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -1087,8 +1086,7 @@ struct FeedScreen: View {
             candidates.append(contentsOf: (results.savedItems + results.localItems).map {
                 loader.sourceReference(for: $0)
             })
-        } else if loader.activePreset.collectionID == nil,
-                  loader.selectedMood == .all {
+        } else if loader.activePreset.collectionID == nil {
             candidates.append(contentsOf: loader.activeSources.map {
                 SourceReference(source: $0)
             })
@@ -1415,7 +1413,7 @@ struct FeedScreen: View {
         for _ in 0..<(searchesOnly ? 0 : 2) {
             for type in [FeedLoader.ContentType.video, .audio, .text, .all] {
                 FeedMetrics.stopwatch("step \(type.rawValue)")
-                loader.applyFilterDraft(type: type, mood: loader.selectedMood, languages: languages)
+                loader.applyFilterDraft(type: type, languages: languages)
                 await rest(8)
             }
             FeedMetrics.stopwatch("step refresh")
@@ -1437,7 +1435,7 @@ struct FeedScreen: View {
             }
         }
         closeSearch()
-        loader.applyFilterDraft(type: kind, mood: loader.selectedMood, languages: languages)
+        loader.applyFilterDraft(type: kind, languages: languages)
         await rest(3)
         FeedMetrics.stopwatch("journey end")
         await rest(0.5)

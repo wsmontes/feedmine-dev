@@ -71,7 +71,6 @@ func normalizeSharedFilterStateForTests() {
     Settings.filterTaxonomyNodes = []
     Settings.filterContentType = FeedLoader.ContentType.all.rawValue
     Settings.filterLanguages = []
-    Settings.filterMood = FeedLoader.MoodFilter.all.rawValue
     Settings.filterSetAt = 0
     Settings.hasInitializedLanguageDefault = true
     TaxonomyStore.shared.clearSelection()
@@ -406,7 +405,7 @@ final class FeedStoreTests: XCTestCase {
 
         // Trigger reload via setFilter — this computes cachedTaxonomyFeedURLs
         // internally and then flushes the pipeline after a 300ms debounce.
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
 
         // Poll for result with timeout instead of a fixed sleep (avoids CI flakiness).
         let deadline = Date().addingTimeInterval(30)
@@ -819,7 +818,6 @@ final class FeedStoreTests: XCTestCase {
         UserDefaults.standard.set(nil, forKey: "filterRegion")
         UserDefaults.standard.set([], forKey: "filterTaxonomyNodes")
         UserDefaults.standard.set("All", forKey: "filterContentType")
-        UserDefaults.standard.set("all", forKey: "filterMood")
 
         // Call restoreFilters directly — this is the actual code path that
         // reads legacy settings and populates activeLanguages
@@ -836,13 +834,12 @@ final class FeedStoreTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "filterRegion")
         UserDefaults.standard.removeObject(forKey: "filterTaxonomyNodes")
         UserDefaults.standard.removeObject(forKey: "filterContentType")
-        UserDefaults.standard.removeObject(forKey: "filterMood")
     }
 
     func testSetFilterNormalizesLanguagesOnEntry() async throws {
         let store = try FeedStore(inMemory: true)
 
-        store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: ["pt-BR", "en-US"])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt-BR", "en-US"])
 
         XCTAssertEqual(store.activeLanguages, ["en", "pt"],
                        "setFilter must normalize BCP 47 codes to base codes")
@@ -906,7 +903,7 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(taxonomyURLs.count, 4)
 
         // Set taxonomy filter (simulates selecting Acoustics node)
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
 
         // Settle signal, not a sampled duration: the assertions below read state the flush
         // writes, so wait for the pipeline to reach idle and then assert that it did — a
@@ -956,7 +953,7 @@ final class FeedStoreTests: XCTestCase {
         let nodeID = try XCTUnwrap(TaxonomyStore.shared.nodeID(for: "https://s1.com/feed"))
 
         // Select Acoustics node
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
 
         // Settle signal, not a sampled duration: the assertions below read state the flush
         // writes, so wait for the pipeline to reach idle and then assert that it did — a
@@ -1010,7 +1007,7 @@ final class FeedStoreTests: XCTestCase {
         let nodeID = try XCTUnwrap(TaxonomyStore.shared.nodeID(for: "https://s1.com/feed"))
 
         // Select taxonomy → temporarily eligible
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         // Settle signal, not a sampled duration: the assertions below read state the flush
         // writes, so wait for the pipeline to reach idle and then assert that it did — a
         // timeout here used to be silent and surfaced later as a confusing content mismatch.
@@ -1110,7 +1107,7 @@ final class FeedStoreTests: XCTestCase {
         let nodeID = try XCTUnwrap(TaxonomyStore.shared.nodeID(for: "https://acousticstoday.org/feed/"))
 
         // Select Acoustics
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
 
         // Settle signal, not a sampled duration: the assertions below read state the flush
         // writes, so wait for the pipeline to reach idle and then assert that it did — a
@@ -1155,7 +1152,7 @@ final class FeedStoreTests: XCTestCase {
         await TaxonomyStore.shared.build(from: sources)
         let nodeID = try XCTUnwrap(TaxonomyStore.shared.nodeID(for: "https://acousticstoday.org/feed/"))
 
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         // Settle signal, not a sampled duration: the assertions below read state the flush
         // writes, so wait for the pipeline to reach idle and then assert that it did — a
         // timeout here used to be silent and surfaced later as a confusing content mismatch.
@@ -1216,7 +1213,7 @@ final class FeedStoreTests: XCTestCase {
         }
 
         let nodeID = try XCTUnwrap(TaxonomyStore.shared.nodeID(for: "https://acousticalsociety.org/rss/"))
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
 
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
@@ -1265,7 +1262,7 @@ final class FeedStoreTests: XCTestCase {
         }
 
         // Apply filter
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
 
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
@@ -1308,7 +1305,7 @@ final class FeedStoreTests: XCTestCase {
         try await store.db.write { db in try asaItem.insert(db) }
 
         // Apply Acoustics filter
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
 
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
@@ -1357,7 +1354,7 @@ final class FeedStoreTests: XCTestCase {
             publishedAt: Date(), region: source.region), region: source.region)
         try await store.db.write { db in try item.insert(db) }
 
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
         while store.visibleItems.isEmpty && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -1392,7 +1389,7 @@ final class FeedStoreTests: XCTestCase {
         }
         try await store.db.write { db in for item in items { try item.insert(db) } }
 
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
         while store.visibleItems.isEmpty && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -1421,7 +1418,7 @@ final class FeedStoreTests: XCTestCase {
             region: source.region), region: source.region)
         try await store.db.write { db in try item.insert(db) }
 
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
         while store.visibleItems.isEmpty && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -1449,7 +1446,7 @@ final class FeedStoreTests: XCTestCase {
             publishedAt: Date(), region: source.region), region: source.region)
         try await store.db.write { db in try item.insert(db) }
 
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
         while store.visibleItems.isEmpty && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -1487,7 +1484,7 @@ final class FeedStoreTests: XCTestCase {
         }
         try await store.db.write { db in for item in items { try item.insert(db) } }
 
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
         while store.visibleItems.isEmpty && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -1511,7 +1508,7 @@ final class FeedStoreTests: XCTestCase {
         await TaxonomyStore.shared.build(from: sources)
         let nodeID = try XCTUnwrap(TaxonomyStore.shared.nodeID(for: "https://acousticstoday.org/feed/"))
 
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
         while store.loadingState != .idle && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -1548,7 +1545,7 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(urls.count, 1)
 
         // No items in SQLite → filter should show empty state gracefully
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
         while store.loadingState != .idle && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -1830,7 +1827,7 @@ final class FeedStoreTests: XCTestCase {
         let nodeID = try XCTUnwrap(TaxonomyStore.shared.nodeID(for: "https://legacy.com/feed"))
 
         // Activate taxonomy filter — this populates cachedTaxonomyFeedURLs
-        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [nodeID], type: .all, languages: [])
 
         // Item with http:// URL (legacy row from v1-v5 era)
         let legacyItem = FeedItem(id: "http-item", sourceTitle: "S",
@@ -1924,7 +1921,7 @@ final class FeedStoreTests: XCTestCase {
             try FeedItemRecord(from: portugueseItem, region: "global", language: portugueseItem.language).insert(db)
         }
 
-        store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: ["en"])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["en"])
 
         // Wait for async filter reload to complete.
         let deadline = Date().addingTimeInterval(30)
@@ -2172,7 +2169,7 @@ final class FeedStoreTests: XCTestCase {
             try unknownItem.insert(db)
         }
 
-        store.setFilter(region: nil, nodeIDs: [], type: .video, mood: .all, languages: ["pt"])
+        store.setFilter(region: nil, nodeIDs: [], type: .video, languages: ["pt"])
 
         let deadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
@@ -2206,7 +2203,6 @@ final class FeedStoreTests: XCTestCase {
             region: nil,
             nodeIDs: [],
             type: .video,
-            mood: .all,
             languages: ["en"]
         )
         let item = FeedItem(
@@ -2253,7 +2249,7 @@ final class FeedStoreTests: XCTestCase {
         // When the flag is true, selecting content types with empty languages
         // yields all languages (user explicitly chose 'all')
         store.setFilter(region: nil, nodeIDs: [],
-                        type: .video, mood: .all,
+                        type: .video,
                         languages: store.activeLanguages)
         XCTAssertTrue(store.activeLanguages.isEmpty,
                       "After clearAllFilters + selectContentType, languages stay empty (user chose all)")
@@ -2272,7 +2268,7 @@ final class FeedStoreTests: XCTestCase {
         ]
         let loader = FeedLoader(store: store)
 
-        store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: ["pt"])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"])
 
         loader.toggleLanguage("pt")
         XCTAssertTrue(store.activeLanguages.isEmpty)
@@ -3703,7 +3699,6 @@ final class FeedStoreTests: XCTestCase {
         store.activeNodeIDs = ["music/pop"]
         store.activeLanguages = ["en"]
         store.activeContentType = .audio
-        store.activeMood = .technical
         store.setPreset(.collection(
             collectionID: collectionID,
             collectionName: "Artists"
@@ -3721,7 +3716,6 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(definition.taxonomyNodeIDs, ["music/pop"])
         XCTAssertEqual(definition.languages, ["en"])
         XCTAssertEqual(definition.contentType, FeedLoader.ContentType.audio.rawValue)
-        XCTAssertEqual(definition.mood, FeedLoader.MoodFilter.technical.rawValue)
         XCTAssertEqual(definition.sourceCollectionID, collectionID)
 
         store.setPreset(.everything)
@@ -4070,7 +4064,7 @@ final class FeedStoreTests: XCTestCase {
 
         // Apply a filter composition and let the pipeline hydrate from SQLite. No
         // server is reachable from a test, which is the point of this test.
-        store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: nil)
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: nil)
 
         var published = false
         let publicationDeadline = Date().addingTimeInterval(30)
@@ -4858,7 +4852,7 @@ final class FeedStoreTests: XCTestCase {
         let expires = Settings.filterAutoExpire
         defer { Settings.filterAutoExpire = expires; Settings.filterSetAt = 0; store.clearAllFilters() }
         let left = Date()
-        store.setFilter(region: nil, nodeIDs: [], type: .video, mood: .all, languages: [])
+        store.setFilter(region: nil, nodeIDs: [], type: .video, languages: [])
 
         Settings.filterAutoExpire = false
         loader.readerLeft(at: left)

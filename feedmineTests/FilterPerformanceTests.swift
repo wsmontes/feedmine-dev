@@ -399,30 +399,6 @@ final class FilterPerformanceTests: XCTestCase {
         log.info("  ✅ PASS")
     }
 
-    // MARK: - Mood Filter Exact Keywords
-
-    func testMoodFilterExactKeywords() {
-        let log = Self.t
-        log.info("=== testMoodFilterKeywords ===")
-
-        let all = FeedLoader.MoodFilter.all
-        XCTAssertTrue(all.matches("anything"))
-
-        let serious = FeedLoader.MoodFilter.serious
-        log.info("  serious matches 'political crisis': \(serious.matches("political crisis"))")
-
-        let fun = FeedLoader.MoodFilter.fun
-        log.info("  fun matches 'hilarious cat video': \(fun.matches("hilarious cat video"))")
-
-        let technical = FeedLoader.MoodFilter.technical
-        log.info("  technical matches 'research quantum computing': \(technical.matches("research quantum computing"))")
-
-        let inspiring = FeedLoader.MoodFilter.inspiring
-        log.info("  inspiring matches 'incredible achievement': \(inspiring.matches("incredible achievement"))")
-
-        log.info("  ✅ PASS")
-    }
-
     // MARK: - Bench
 
     private typealias BenchResult = (count: Int, ms: Double)

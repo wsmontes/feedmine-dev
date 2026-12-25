@@ -227,7 +227,7 @@ final class ContentCollectionTests: XCTestCase {
         for (type, langs) in filterCombos {
             let langLabel = langs.isEmpty ? "all" : langs.first!
             let label = "e2e [\(type == .video ? "video" : "all")+\(langLabel)]"
-            store.setFilter(region: nil, nodeIDs: [], type: type, mood: .all, languages: langs)
+            store.setFilter(region: nil, nodeIDs: [], type: type, languages: langs)
 
             guard let settlement = await awaitFilterSettlement(of: store, label: label) else {
                 XCTFail("\(label): setFilter opened a context that never reached a terminal publication within 30s (phase \(store.feedDisplayPhase))")

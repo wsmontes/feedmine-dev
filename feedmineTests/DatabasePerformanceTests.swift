@@ -88,7 +88,7 @@ final class DatabasePerformanceTests: XCTestCase {
         // Measure the composition the reader waits for: from `setFilter` to the published page *in the
         // context it opened*. The old shape started the clock after the setter and read `visibleItems`
         // immediately — the array the setter had just cleared — so the budget timed a getter over nothing.
-        store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: ["pt"])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"])
         let opened = CFAbsoluteTimeGetCurrent()
 
         // The budget is for the composition. Settling comes after it and also waits, up to the card
@@ -135,7 +135,7 @@ final class DatabasePerformanceTests: XCTestCase {
         for (type, langs) in configs {
             let langLabel = langs.isEmpty ? "all" : langs.first!
             let label = "rapid [\(type == .video ? "video" : "all")+\(langLabel)]"
-            store.setFilter(region: nil, nodeIDs: [], type: type, mood: .all, languages: langs)
+            store.setFilter(region: nil, nodeIDs: [], type: type, languages: langs)
 
             // Each switch must end in the composition it asked for; the timer used to stop at the setter,
             // measuring how fast the filter could be *scheduled*, never whether it was applied.
@@ -181,7 +181,7 @@ final class DatabasePerformanceTests: XCTestCase {
             let sized = try FeedStore(inMemory: true)
             _ = await sized.persistFetchedItems(mixedBulk(count: size))
 
-            sized.setFilter(region: nil, nodeIDs: [], type: .video, mood: .all, languages: [])
+            sized.setFilter(region: nil, nodeIDs: [], type: .video, languages: [])
             let label = "video on \(size)"
             guard let settlement = await awaitFilterSettlement(of: sized, label: label) else {
                 XCTFail("\(label): setFilter opened a context that never reached a terminal publication within 30s (phase \(sized.feedDisplayPhase))")

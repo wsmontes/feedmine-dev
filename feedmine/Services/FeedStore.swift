@@ -159,7 +159,6 @@ final class FeedStore {
     var activeRegion: String?
     var activeNodeIDs: Set<String> = []
     var activeContentType: FeedLoader.ContentType = .all
-    var activeMood: FeedLoader.MoodFilter = .all
     var activeLanguages: Set<String> = []
     /// True when the user explicitly chose "all languages" (cleared filter).
     /// Reset when the user toggles a specific language. Not persisted — on
@@ -547,10 +546,8 @@ final class FeedStore {
     /// Hit recording is NOT performed here; it happens once at ingestion time
     /// in persistFetchedItems so each item is counted exactly once regardless
     /// of how many times applyFilters runs on the same items.
-    // Cache mood/content filter results per item ID to avoid O(k) string
+    // Cache content filter results per item ID to avoid O(k) string
     // scanning on every applyFilters call (called on each reservoir operation).
-    private var moodMatchCache: [String: Bool] = [:]
-    private var moodMatchCacheKey: String = ""
     private var contentFilterExcludeCache: [String: Bool] = [:]
     private var contentFilterCacheKey: String = ""
 
@@ -561,7 +558,6 @@ final class FeedStore {
         let region: String?
         let contentType: FeedLoader.ContentType
         let languages: Set<String>
-        let mood: FeedLoader.MoodFilter
         let deviceLanguage: String?
         let sourceFilter: Set<String>?
         let isClickHistory: Bool
@@ -580,8 +576,7 @@ final class FeedStore {
         /// Carried so the merge-back can be discarded when the filters change
         /// while this pass is still running off-main.
         let contentFilterKey: String
-        // Snapshot of caches — read-only on the filtering side
-        let moodMatchSnapshot: [String: Bool]
+        // Snapshot of the cache — read-only on the filtering side
         let contentExcludeSnapshot: [String: Bool]
         /// Pre-computed set of explicitly disabled source URLs (normalized).
         /// Used instead of calling isSourceEnabled from off-main context.
@@ -594,14 +589,13 @@ final class FeedStore {
     }
 
     /// Off-main filter: runs the full predicate loop in a detached task.
-    /// Returns filtered items + updated mood/content caches for the caller
+    /// Returns filtered items + the updated content cache for the caller
     /// to merge back on the main actor.
     static func applyFiltersOffMain(
         _ items: [FeedItem],
         input: FilterInput
-    ) async -> (filtered: [FeedItem], moodCache: [String: Bool], contentCache: [String: Bool]) {
+    ) async -> (filtered: [FeedItem], contentCache: [String: Bool]) {
         await Task.detached(priority: .userInitiated) {
-            var moodCache = input.moodMatchSnapshot
             var contentCache = input.contentExcludeSnapshot
             let filtered = items.filter { item in
                 let normalizedSourceURL = OPMLParser.normalizeURL(item.sourceURL)
@@ -639,15 +633,6 @@ final class FeedStore {
                 case .forum: guard item.isForum else { return false }
                 }
 
-                if input.mood != .all {
-                    if let cached = moodCache[item.id] { guard cached else { return false } }
-                    else {
-                        let match = input.mood.matches(item.title)
-                        moodCache[item.id] = match
-                        guard match else { return false }
-                    }
-                }
-
                 // Content filter check — mirrors the main-actor pass exactly.
                 if !input.contentFilters.isEmpty {
                     if let cached = contentCache[item.id] { guard !cached else { return false } }
@@ -661,7 +646,7 @@ final class FeedStore {
                 }
                 return true
             }
-            return (filtered, moodCache, contentCache)
+            return (filtered, contentCache)
         }.value
     }
 
@@ -681,7 +666,6 @@ final class FeedStore {
             activeRegion ?? "",
             activeContentType.rawValue,
             activeLanguages.sorted().joined(separator: ","),
-            activeMood.rawValue,
             presetSourceFilter?.sorted().joined(separator: "|") ?? "",
             cachedTaxonomyFeedURLs.sorted().joined(separator: "|"),
             contentFilterKey
@@ -760,7 +744,6 @@ final class FeedStore {
             region: activeRegion,
             contentType: activeContentType,
             languages: activeLanguages,
-            mood: activeMood,
             deviceLanguage: Self.normalizedLanguageCode(Locale.current.language.languageCode?.identifier),
             sourceFilter: presetSourceFilter,
             isClickHistory: activePreset.isLastClicked,
@@ -772,7 +755,6 @@ final class FeedStore {
             includeConsumed: includeConsumed,
             contentFilters: contentFilterState.filters,
             contentFilterKey: contentFilterState.key,
-            moodMatchSnapshot: moodMatchCache,
             contentExcludeSnapshot: contentFilterExcludeCache,
             disabledSourceURLs: eligibility.disabled,
             explicitlyDisabledSourceURLs: eligibility.explicitlyDisabled
@@ -799,24 +781,10 @@ final class FeedStore {
         return (filters, filterKey)
     }
 
-    /// Drops mood-match cache entries when the mood changes — a cached verdict
-    /// is only valid for the mood it was computed under.
-    private func invalidateMoodMatchCacheIfNeeded(_ mood: FeedLoader.MoodFilter) {
-        let moodKey = mood.rawValue
-        if moodKey != moodMatchCacheKey {
-            moodMatchCache.removeAll()
-            moodMatchCacheKey = moodKey
-        }
-    }
-
     /// Run applyFilters off the main actor. Used in hot paths (startup,
     /// filter changes, append/refresh) to keep the main thread responsive.
     func applyFiltersAsync(_ items: [FeedItem], includeConsumed: Bool = true) async -> [FeedItem] {
         guard !items.isEmpty else { return [] }
-        // Same invalidation rules as the synchronous pass, applied before the
-        // snapshot is taken — otherwise stale cache entries merged back below
-        // would outlive the filter change that invalidated them.
-        invalidateMoodMatchCacheIfNeeded(activeMood)
         // The synchronous `applyFilters` refreshes this cache as its first step; the async pass
         // must do the same, or the two disagree exactly when a taxonomy selection is active:
         // without the URLs, an explicit catalogue query is not recognised as one, the selected
@@ -824,14 +792,11 @@ final class FeedStore {
         refreshCachedTaxonomyFeedURLsIfNeeded()
         let eligibility = await eligibilitySets()
         let input = buildFilterInput(includeConsumed: includeConsumed, eligibility: eligibility)
-        let (filtered, moodCache, contentCache) = await Self.applyFiltersOffMain(items, input: input)
-        // Merge caches back so subsequent synchronous applyFilters calls benefit —
-        // but only while the keys still match the pass that produced them. The
+        let (filtered, contentCache) = await Self.applyFiltersOffMain(items, input: input)
+        // Merge the cache back so subsequent synchronous applyFilters calls benefit —
+        // but only while its key still matches the pass that produced it. The
         // user can change filters while the detached pass runs, and the verdicts
         // it computed under the previous set must not survive that change.
-        if !moodCache.isEmpty, input.mood.rawValue == moodMatchCacheKey {
-            moodMatchCache.merge(moodCache) { _, new in new }
-        }
         if !contentCache.isEmpty, input.contentFilterKey == contentFilterCacheKey {
             contentFilterExcludeCache.merge(contentCache) { _, new in new }
         }
@@ -845,7 +810,6 @@ final class FeedStore {
         let region = activeRegion
         let contentType = filterContentType
         let languages = activeLanguages
-        let mood = activeMood
         let contentFilters = activeContentFiltersForFilterPass().filters
         let deviceLanguage = Self.normalizedLanguageCode(Locale.current.language.languageCode?.identifier)
         let sourceFilter = presetSourceFilter
@@ -855,10 +819,6 @@ final class FeedStore {
         let clickIDs = clickedItemIDs
         let smartFeedIDs = activeSmartFeedItemIDs
         let consumedIDs = consumedItemIDs
-
-        // Mood and content-filter caches are keyed on the filter state they
-        // were computed under; both helpers are shared with the off-main path.
-        invalidateMoodMatchCacheIfNeeded(mood)
 
         return items.filter { item in
             let normalizedSourceURL = OPMLParser.normalizeURL(item.sourceURL)
@@ -873,16 +833,6 @@ final class FeedStore {
             guard cachedTaxonomyFeedURLs.isEmpty || cachedTaxonomyFeedURLs.contains(normalizedSourceURL) else { return false }
             guard searching || Self.languageFilterMatchesNormalized(itemLanguage: item.language, selectedLanguages: languages, deviceLanguage: deviceLanguage) else { return false }
             guard contentType(item) else { return false }
-
-            // Mood check — cached per item ID (deterministic for a given mood)
-            if mood != .all {
-                if let cached = moodMatchCache[item.id] { guard cached else { return false } }
-                else {
-                    let match = mood.matches(item.title)
-                    moodMatchCache[item.id] = match
-                    guard match else { return false }
-                }
-            }
 
             // Content filter check — cached per item ID
             if !contentFilters.isEmpty {
@@ -2699,7 +2649,6 @@ final class FeedStore {
             region: activeRegion,
             nodeIDs: activeNodeIDs,
             type: activeContentType,
-            mood: activeMood,
             languages: activeLanguages
         )
         FeedMetrics.event(
@@ -3634,7 +3583,6 @@ final class FeedStore {
         Settings.filterTaxonomyNodes = Array(activeNodeIDs)
         Settings.filterContentType = activeContentType.rawValue
         Settings.filterLanguages = Array(activeLanguages)
-        Settings.filterMood = activeMood.rawValue
         Settings.filterSetAt = Date().timeIntervalSince1970
         noteFilterUse()
     }
@@ -3702,13 +3650,11 @@ final class FeedStore {
             || !Settings.filterTaxonomyNodes.isEmpty
             || (FeedLoader.ContentType(rawValue: Settings.filterContentType) ?? .all) != .all
             || !Settings.filterLanguages.isEmpty
-            || (FeedLoader.MoodFilter(rawValue: Settings.filterMood) ?? .all) != .all
 
         if hasActiveFilters, filtersExpired(at: Date()) {
             Settings.filterRegion = nil
             Settings.filterTaxonomyNodes = []
             Settings.filterContentType = "All"
-            Settings.filterMood = "all"
             Settings.filterLanguages = []
             Settings.filterSetAt = 0
             return
@@ -3749,13 +3695,10 @@ final class FeedStore {
         if let type = FeedLoader.ContentType(rawValue: Settings.filterContentType) {
             activeContentType = type
         }
-        if let mood = FeedLoader.MoodFilter(rawValue: Settings.filterMood) {
-            activeMood = mood
-        }
         noteFilterUse()
     }
 
-    func setFilter(region: String?, nodeIDs: Set<String>, type: FeedLoader.ContentType, mood: FeedLoader.MoodFilter = .all, languages: Set<String>? = nil) {
+    func setFilter(region: String?, nodeIDs: Set<String>, type: FeedLoader.ContentType, languages: Set<String>? = nil) {
         leaveBookmarkBox()
         // Increment generation BEFORE updating state — every async operation
         // captures this and discards results if a newer filter supersedes it.
@@ -3781,7 +3724,6 @@ final class FeedStore {
         activeRegion = region
         activeNodeIDs = nodeIDs
         activeContentType = type
-        activeMood = mood
         let oldLanguages = activeLanguages
         if let langs = languages {
             activeLanguages = Self.normalizedLanguageSet(langs)
@@ -4039,7 +3981,6 @@ final class FeedStore {
         activeRegion = nil
         activeNodeIDs = []
         activeContentType = .all
-        activeMood = .all
         activeLanguages = []
         hasUserClearedLanguageFilter = true
         cachedTaxonomyNodeIDs = []
@@ -5520,7 +5461,6 @@ final class FeedStore {
             let updatedIDs = Set(updateEnriched.map(\.id))
             for item in succeeded {
                 loadedIDs.insert(item.id)
-                moodMatchCache.removeValue(forKey: item.id)
                 contentFilterExcludeCache.removeValue(forKey: item.id)
             }
             loadedIDsCount = loadedIDs.count
@@ -7562,7 +7502,6 @@ final class FeedStore {
             taxonomyNodeIDs: Array(activeNodeIDs),
             languages: Array(activeLanguages),
             contentType: activeContentType.rawValue,
-            mood: activeMood.rawValue,
             sourceCollectionID: activePreset.collectionID,
             excludedKeywords: ContentFilterStore.shared.activeFilters
                 .flatMap { $0.keywords }
@@ -7731,8 +7670,6 @@ final class FeedStore {
         }
         let contentType = FeedLoader.ContentType(rawValue: definition.contentType) ?? .all
         guard contentType.matches(item) else { return false }
-        let mood = FeedLoader.MoodFilter(rawValue: definition.mood) ?? .all
-        guard mood == .all || mood.matches(item.title) else { return false }
         if definition.excludedKeywords.contains(where: {
             item.searchableText.contains(Self.normalizedSmartFeedText($0))
         }) {

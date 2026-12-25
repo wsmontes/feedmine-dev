@@ -16277,244 +16277,6 @@
         }
       }
     },
-    "Fun": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fun"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ممتع"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Divertit"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zábavné"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sjovt"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unterhaltung"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Διασκεδαστικό"
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fun"
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fun"
-          }
-        },
-        "en-IN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fun"
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diversión"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diversión"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hauska"
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Divertissement"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Divertissement"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "משעשע"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "मज़ेदार"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zabavno"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Szórakoztató"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seru"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Divertimento"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "楽しい"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "재미"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menyeronokkan"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gøy"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leuk"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zabawne"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diversão"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diversão"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Amuzant"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Весёлое"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zábavné"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Roligt"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "สนุก"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eğlenceli"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Веселе"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vui vẻ"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有趣"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有趣"
-          }
-        }
-      }
-    },
     "gamecontroller.fill": {
       "localizations": {
         "en": {
@@ -18493,244 +18255,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "匯入 OPML 檔案"
-          }
-        }
-      }
-    },
-    "Inspiring": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspiring"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ملهم"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirador"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirativní"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirerende"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirierend"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Εμπνευστικό"
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspiring"
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspiring"
-          }
-        },
-        "en-IN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspiring"
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirador"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirador"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Innostava"
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirant"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirant"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מעורר השראה"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "प्रेरक"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nadahnjujuće"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspiráló"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspiratif"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ispiratore"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刺激的"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "영감"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Memberi inspirasi"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirerende"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirerend"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirujące"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirador"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirador"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirator"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вдохновляющее"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inšpiratívne"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspirerande"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "สร้างแรงบันดาลใจ"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İlham verici"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Надихаюче"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Truyền cảm hứng"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "启发"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "啟發"
           }
         }
       }
@@ -21432,244 +20956,6 @@
         }
       },
       "comment": "Palette family name"
-    },
-    "Mood": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mood"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "المزاج"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estat d’ànim"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nálada"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stemning"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stimmung"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Διάθεση"
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mood"
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mood"
-          }
-        },
-        "en-IN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mood"
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estado de ánimo"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estado de ánimo"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tunnelma"
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Humeur"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Humeur"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מצב רוח"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "मूड"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Raspoloženje"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hangulat"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Umore"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ムード"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "분위기"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stemning"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stemming"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nastrój"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Humor"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Humor"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stare de spirit"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Настроение"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nálada"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stämning"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ruh hali"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Настрій"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "心情"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "心情"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suasana"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suasana"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tâm trạng"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "อารมณ์"
-          }
-        }
-      }
     },
     "Morning": {
       "localizations": {
@@ -29674,244 +28960,6 @@
         }
       }
     },
-    "Serious": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serious"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "جاد"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seriós"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vážné"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alvorligt"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ernst"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Σοβαρό"
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serious"
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serious"
-          }
-        },
-        "en-IN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serious"
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serio"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serio"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vakava"
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sérieux"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sérieux"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "רציני"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "गंभीर"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ozbiljno"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Komoly"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serius"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serio"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "真面目"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "진지함"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serius"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seriøst"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serieus"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Poważne"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sério"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sério"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serios"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Серьёзное"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vážne"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allvarligt"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "จริงจัง"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ciddi"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Серйозне"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nghiêm túc"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "严肃"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "嚴肅"
-          }
-        }
-      }
-    },
     "Settings": {
       "localizations": {
         "en": {
@@ -32984,244 +32032,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toque para tentar de novo"
-          }
-        }
-      }
-    },
-    "Technical": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technical"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تقني"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tècnic"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technické"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teknisk"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technisch"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Τεχνικό"
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technical"
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technical"
-          }
-        },
-        "en-IN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technical"
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Técnico"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Técnico"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tekninen"
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technique"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technique"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "טכני"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "तकनीकी"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tehničko"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technikai"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teknis"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tecnico"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "テクニカル"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기술적"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teknikal"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teknisk"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technisch"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Techniczne"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Técnico"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Técnico"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tehnic"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Техническое"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technické"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tekniskt"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เทคนิค"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teknik"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Технічне"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kỹ thuật"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "技术"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "技術"
           }
         }
       }
@@ -95067,216 +93877,216 @@
         }
       }
     },
-    "Category, mood, and content type filters reset after 4 hours away so you never open to an empty feed.": {
+    "Category and content type filters reset after 4 hours away so you never open to an empty feed.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os filtros de categoria, clima e tipo de conteúdo são limpos após 4 horas fora do app, para você nunca encontrar um feed vazio."
+            "value": "Os filtros de categoria e tipo de conteúdo são limpos após 4 horas fora do app, para você nunca encontrar um feed vazio."
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os filtros de categoria, tom e tipo de conteúdo são limpos após 4 horas fora da app, para nunca encontrar um feed vazio."
+            "value": "Os filtros de categoria e tipo de conteúdo são limpos após 4 horas fora da app, para nunca encontrar um feed vazio."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los filtros de categoría, tono y tipo de contenido se borran tras 4 horas de ausencia, para que nunca encuentres un feed vacío."
+            "value": "Los filtros de categoría y tipo de contenido se borran tras 4 horas de ausencia, para que nunca encuentres un feed vacío."
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los filtros de categoría, tono y tipo de contenido se borran tras 4 horas de ausencia, para que nunca encuentres un feed vacío."
+            "value": "Los filtros de categoría y tipo de contenido se borran tras 4 horas de ausencia, para que nunca encuentres un feed vacío."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les filtres de catégorie, d’ambiance et de type de contenu s’effacent après 4 heures d’absence, pour ne jamais ouvrir un flux vide."
+            "value": "Les filtres de catégorie et de type de contenu s’effacent après 4 heures d’absence, pour ne jamais ouvrir un flux vide."
           }
         },
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les filtres de catégorie, d’ambiance et de type de contenu s’effacent après 4 heures d’absence, pour ne jamais ouvrir un flux vide."
+            "value": "Les filtres de catégorie et de type de contenu s’effacent après 4 heures d’absence, pour ne jamais ouvrir un flux vide."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filter für Kategorie, Stimmung und Inhaltstyp werden nach 4 Stunden Abwesenheit gelöscht, damit dein Feed nie leer ist."
+            "value": "Filter für Kategorie und Inhaltstyp werden nach 4 Stunden Abwesenheit gelöscht, damit dein Feed nie leer ist."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "I filtri per categoria, tono e tipo di contenuto si azzerano dopo 4 ore di assenza, così non trovi mai un feed vuoto."
+            "value": "I filtri per categoria e tipo di contenuto si azzerano dopo 4 ore di assenza, così non trovi mai un feed vuoto."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "カテゴリ、ムード、種類のフィルターは、4時間離れるとリセットされます。空のフィードが開くことはありません。"
+            "value": "カテゴリと種類のフィルターは、4時間離れるとリセットされます。空のフィードが開くことはありません。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "离开 4 小时后，分类、心情和内容类型筛选会重置，避免打开时信息流为空。"
+            "value": "离开 4 小时后，分类和内容类型筛选会重置，避免打开时信息流为空。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "離開 4 小時後，分類、心情和內容類型篩選會重置，避免打開時資訊流為空。"
+            "value": "離開 4 小時後，分類和內容類型篩選會重置，避免打開時資訊流為空。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "카테고리, 분위기, 콘텐츠 유형 필터는 4시간 동안 떠나 있으면 재설정되어 빈 피드가 열리지 않습니다."
+            "value": "카테고리 및 콘텐츠 유형 필터는 4시간 동안 떠나 있으면 재설정되어 빈 피드가 열리지 않습니다."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Фильтры категории, настроения и типа контента сбрасываются через 4 часа отсутствия, чтобы лента не открывалась пустой."
+            "value": "Фильтры категории и типа контента сбрасываются через 4 часа отсутствия, чтобы лента не открывалась пустой."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تُعاد تصفية الفئة والمزاج ونوع المحتوى إلى وضعها بعد غياب 4 ساعات، كي لا تفتح خلاصة فارغة."
+            "value": "تُعاد تصفية الفئة ونوع المحتوى إلى وضعها بعد غياب 4 ساعات، كي لا تفتح خلاصة فارغة."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filter kategori, suasana, dan jenis konten diatur ulang setelah 4 jam ditinggalkan agar feed tidak pernah kosong saat dibuka."
+            "value": "Filter kategori dan jenis konten diatur ulang setelah 4 jam ditinggalkan agar feed tidak pernah kosong saat dibuka."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kategori, ruh hali ve içerik türü filtreleri 4 saat uzak kalınca sıfırlanır; böylece akış boş açılmaz."
+            "value": "Kategori ve içerik türü filtreleri 4 saat uzak kalınca sıfırlanır; böylece akış boş açılmaz."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filters voor categorie, stemming en soort inhoud worden na 4 uur afwezigheid hersteld, zodat je nooit een lege feed opent."
+            "value": "Filters voor categorie en soort inhoud worden na 4 uur afwezigheid hersteld, zodat je nooit een lege feed opent."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtry kategorii, nastroju i rodzaju treści są zerowane po 4 godzinach nieobecności, aby kanał nigdy nie otwierał się pusty."
+            "value": "Filtry kategorii i rodzaju treści są zerowane po 4 godzinach nieobecności, aby kanał nigdy nie otwierał się pusty."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Фільтри категорії, настрою та типу вмісту скидаються після 4 годин відсутності, щоб стрічка не відкривалася порожньою."
+            "value": "Фільтри категорії та типу вмісту скидаються після 4 годин відсутності, щоб стрічка не відкривалася порожньою."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filter för kategori, stämning och innehållstyp återställs efter 4 timmars frånvaro så att du aldrig möts av ett tomt flöde."
+            "value": "Filter för kategori och innehållstyp återställs efter 4 timmars frånvaro så att du aldrig möts av ett tomt flöde."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtre for kategori, stemning og indholdstype nulstilles efter 4 timers fravær, så du aldrig åbner et tomt feed."
+            "value": "Filtre for kategori og indholdstype nulstilles efter 4 timers fravær, så du aldrig åbner et tomt feed."
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtre for kategori, stemning og innholdstype nullstilles etter 4 timers fravær, så du aldri åpner en tom strøm."
+            "value": "Filtre for kategori og innholdstype nullstilles etter 4 timers fravær, så du aldri åpner en tom strøm."
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Els filtres de categoria, estat d’ànim i tipus de contingut es restableixen després de 4 hores fora perquè mai no obris un canal buit."
+            "value": "Els filtres de categoria i tipus de contingut es restableixen després de 4 hores fora perquè mai no obris un canal buit."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtrele de categorie, stare și tip de conținut se resetează după 4 ore de absență, ca să nu deschizi niciodată un flux gol."
+            "value": "Filtrele de categorie și tip de conținut se resetează după 4 ore de absență, ca să nu deschizi niciodată un flux gol."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Penapis kategori, suasana dan jenis kandungan ditetapkan semula selepas 4 jam anda tiada supaya suapan tidak pernah dibuka kosong."
+            "value": "Penapis kategori dan jenis kandungan ditetapkan semula selepas 4 jam anda tiada supaya suapan tidak pernah dibuka kosong."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtry kategorie, nálady a typu obsahu se po 4 hodinách nepřítomnosti resetují, aby se kanál nikdy neotevřel prázdný."
+            "value": "Filtry kategorie a typu obsahu se po 4 hodinách nepřítomnosti resetují, aby se kanál nikdy neotevřel prázdný."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtre kategórie, nálady a typu obsahu sa po 4 hodinách neprítomnosti resetujú, aby sa kanál nikdy neotvoril prázdny."
+            "value": "Filtre kategórie a typu obsahu sa po 4 hodinách neprítomnosti resetujú, aby sa kanál nikdy neotvoril prázdny."
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtri kategorije, raspoloženja i vrste sadržaja poništavaju se nakon 4 sata odsutnosti kako se kanal nikad ne bi otvorio prazan."
+            "value": "Filtri kategorije i vrste sadržaja poništavaju se nakon 4 sata odsutnosti kako se kanal nikad ne bi otvorio prazan."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Luokka-, tunnelma- ja sisältösuodattimet nollautuvat 4 tunnin poissaolon jälkeen, jotta syöte ei koskaan avaudu tyhjänä."
+            "value": "Luokka- ja sisältösuodattimet nollautuvat 4 tunnin poissaolon jälkeen, jotta syöte ei koskaan avaudu tyhjänä."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A kategória-, hangulat- és tartalomszűrők 4 óra távollét után visszaállnak, hogy a hírfolyam sose nyíljon meg üresen."
+            "value": "A kategória- és tartalomszűrők 4 óra távollét után visszaállnak, hogy a hírfolyam sose nyíljon meg üresen."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bộ lọc danh mục, tâm trạng và loại nội dung được đặt lại sau 4 giờ vắng mặt để bảng tin không bao giờ mở ra trống trơn."
+            "value": "Bộ lọc danh mục và loại nội dung được đặt lại sau 4 giờ vắng mặt để bảng tin không bao giờ mở ra trống trơn."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Τα φίλτρα κατηγορίας, διάθεσης και τύπου περιεχομένου επαναφέρονται μετά από 4 ώρες απουσίας, ώστε η ροή να μην ανοίγει ποτέ κενή."
+            "value": "Τα φίλτρα κατηγορίας και τύπου περιεχομένου επαναφέρονται μετά από 4 ώρες απουσίας, ώστε η ροή να μην ανοίγει ποτέ κενή."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "מסנני הקטגוריה, מצב הרוח וסוג התוכן מתאפסים אחרי 4 שעות היעדרות, כדי שהפיד לעולם לא ייפתח ריק."
+            "value": "מסנני הקטגוריה וסוג התוכן מתאפסים אחרי 4 שעות היעדרות, כדי שהפיד לעולם לא ייפתח ריק."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "4 घंटे दूर रहने पर श्रेणी, मूड और सामग्री प्रकार के फ़िल्टर रीसेट हो जाते हैं, ताकि फ़ीड कभी ख़ाली न खुले।"
+            "value": "4 घंटे दूर रहने पर श्रेणी और सामग्री प्रकार के फ़िल्टर रीसेट हो जाते हैं, ताकि फ़ीड कभी ख़ाली न खुले।"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ตัวกรองหมวดหมู่ อารมณ์ และประเภทเนื้อหาจะรีเซ็ตหลังคุณไม่อยู่ 4 ชั่วโมง เพื่อไม่ให้ฟีดเปิดมาแล้วว่างเปล่า"
+            "value": "ตัวกรองหมวดหมู่และประเภทเนื้อหาจะรีเซ็ตหลังคุณไม่อยู่ 4 ชั่วโมง เพื่อไม่ให้ฟีดเปิดมาแล้วว่างเปล่า"
           }
         }
       }

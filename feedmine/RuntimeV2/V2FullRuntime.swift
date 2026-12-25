@@ -268,7 +268,7 @@ enum RuntimeCardUserActionError: Error, Equatable, CustomStringConvertible {
 /// The plan a live session composes under, replaceable while the session runs.
 ///
 /// The session's plan source is a closure taken once at composition, and the reader's editorial inputs —
-/// region, content type, languages, mood, taxonomy filters — change while the screen is open. Holding the
+/// region, content type, languages, taxonomy filters — change while the screen is open. Holding the
 /// plan in a box is the smallest thing that lets the closure answer with the *current* plan without
 /// giving the session a mutable object of its own. The lock is the same technique `ConnectorRegistry`
 /// uses for the same reason.

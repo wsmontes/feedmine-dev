@@ -15,7 +15,6 @@ Organizado em ondas sequenciais. Cada onda desbloqueia a próxima.
 |---|------|---------|
 | 1.1 | shakeToRefresh batch UPDATE | Usar `WHERE id IN (...)` em vez de loop per-item |
 | 1.2 | Region filter no applyFilters | Items de região errada podem vazar — adicionar check in-memory |
-| 1.3 | MoodFilter word boundaries | "AI" matcha "said" — usar `\b` regex ou NLTagger |
 | 1.4 | ImageCache callers → async | `image(for:)` deprecated mas ainda chamado — migrar para `diskImage(for:)` |
 | 1.5 | Testes filter system | Debounce, race conditions, combinações de filtros |
 

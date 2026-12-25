@@ -150,7 +150,7 @@ struct SettingsSheetView: View {
                 } footer: {
                     Group {
                         if filterAutoExpire {
-                            Text("Category, mood, and content type filters reset after 4 hours away so you never open to an empty feed.")
+                            Text("Category and content type filters reset after 4 hours away so you never open to an empty feed.")
                         }
                     }
                     .foregroundStyle(.quiet)

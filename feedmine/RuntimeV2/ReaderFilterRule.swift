@@ -23,7 +23,6 @@ struct ReaderFilterRule: Hashable, Sendable {
     private let region: String?
     private let contentType: FeedLoader.ContentType
     private let languages: Set<String>
-    private let mood: FeedLoader.MoodFilter
     private let taxonomyURLs: Set<String>
     /// The preset whose sources are the whole feed. The runtime is handed only those, so an item from any other
     /// source is one it does not know.
@@ -35,7 +34,6 @@ struct ReaderFilterRule: Hashable, Sendable {
         region = isFeed && !plan.region.isEmpty ? plan.region : nil
         contentType = isFeed ? FeedLoader.ContentType(rawValue: plan.contentType) ?? .all : .all
         languages = isFeed ? Set(plan.languages) : []
-        mood = isFeed ? FeedLoader.MoodFilter(rawValue: plan.mood) ?? .all : .all
         taxonomyURLs = isFeed ? Set(plan.taxonomyURLs) : []
         let everything = ["", PresetSelector.everything.cacheKey]
         preset = isFeed && !everything.contains(plan.presetIdentity) ? plan.presetIdentity : nil
@@ -43,7 +41,7 @@ struct ReaderFilterRule: Hashable, Sendable {
 
     /// Whether anything is filtered at all.
     var isActive: Bool {
-        needsCatalogue || contentType != .all || mood != .all || !taxonomyURLs.isEmpty
+        needsCatalogue || contentType != .all || !taxonomyURLs.isEmpty
     }
 
     var isPreset: Bool { preset != nil }
@@ -78,9 +76,8 @@ struct ReaderFilterRule: Hashable, Sendable {
         case .forum: guard isForum else { return false }
         }
 
-        let headline = candidate.headline ?? ""
-        guard mood.matches(headline) else { return false }
         guard !languages.isEmpty else { return true }
+        let headline = candidate.headline ?? ""
         return FeedStore.languageFilterMatchesNormalized(
             itemLanguage: FeedStore.resolvedLanguage(
                 title: headline,

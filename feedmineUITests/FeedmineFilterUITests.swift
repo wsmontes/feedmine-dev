@@ -262,40 +262,6 @@ final class FeedmineFilterUITests: XCTestCase {
         log.info("  ✅ PASS")
     }
 
-    // MARK: - Mood Filter
-
-    func testMoodFilterSelectionRespondsQuickly() {
-        let log = Self.ui
-        log.info("=== testMoodFilterSelection ===")
-
-        waitForAppReady()
-        openFilter()
-
-        // Scroll to Mood section (bottom)
-        for _ in 0..<10 { app.swipeUp(); usleep(150_000) }
-
-        // Find mood buttons
-        let moodLabels = ["👻 Fun", "📰 Serious", "⚙️ Technical", "✨ Inspiring"]
-        var found = false
-        for label in moodLabels {
-            let btn = app.buttons.element(matching: NSPredicate(format: "label CONTAINS %@", label))
-            if btn.exists {
-                log.info("  Found mood: \(label)")
-                let start = CFAbsoluteTimeGetCurrent()
-                btn.tap()
-                let ms = (CFAbsoluteTimeGetCurrent() - start) * 1000
-                log.info("  [tap] \(label): \(String(format: "%.2f", ms))ms")
-                found = true
-                break
-            }
-        }
-
-        if !found { log.warning("  No mood filter buttons found") }
-
-        app.buttons["filter-done"].tap()
-        log.info("  ✅ PASS")
-    }
-
     // MARK: - Clear All Filters
 
     func testClearAllFiltersRemovesAllSelections() {
@@ -305,7 +271,7 @@ final class FeedmineFilterUITests: XCTestCase {
         waitForAppReady()
         openFilter()
 
-        // Apply video + at least one mood
+        // Apply video
         tapFilterButton("content-type-videos", log: log)
 
         // Find and tap Clear All
@@ -830,10 +796,6 @@ final class FeedmineFilterUITests: XCTestCase {
         // Content type: the four values that are not the "All" reset state, which the baseline already applies.
         for id in ["content-type-articles", "content-type-videos", "content-type-podcasts", "content-type-forums"] {
             cases.append(.sheetControl(axis: "content_type", id: id))
-        }
-        // Mood: every case except `.all`, again the reset the baseline applies.
-        for id in ["mood-serious", "mood-fun", "mood-technical", "mood-inspiring"] {
-            cases.append(.sheetControl(axis: "mood", id: id))
         }
         // Language: whatever the sheet actually offers — read off the sheet, not hardcoded, because the list is
         // data-driven (`loader.availableLanguages`) and changes with the enabled registry.

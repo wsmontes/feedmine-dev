@@ -56,11 +56,20 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         }
     }
 
-    func testMoodReadsTheHeadlineAndNotTheSummary() throws {
-        let rule = try rule(mood: "Technical")
+    /// The moods are gone. A plan or a followed search that was saved under one shows everything again.
+    func testAMoodSavedByAnEarlierVersionNarrowsNothing() throws {
+        var inputs = MainFeedPlan.Inputs(scopeKey: "moods")
+        inputs.mood = "Technical"
+        let rule = ReaderFilterRule(plan: try MainFeedPlan.plan(inputs))
+        XCTAssertFalse(rule.isActive)
         let source = source("https://a.test/feed.xml")
-        XCTAssertTrue(rule.admits(try candidate(source, headline: "New robot"), source: source))
-        XCTAssertFalse(rule.admits(try candidate(source, headline: "News", summary: "New robot"), source: source))
+        XCTAssertTrue(rule.admits(try candidate(source, headline: "News"), source: source))
+
+        let saved = Data(#"{"query":"madonna","includeSources":false,"includeContents":true,"mood":"Technical"}"#.utf8)
+        XCTAssertEqual(
+            try JSONDecoder().decode(SmartFeedDefinition.self, from: saved),
+            SmartFeedDefinition(query: "madonna", includeSources: false, includeContents: true)
+        )
     }
 
     func testTopicsAdmitOnlyTheirSources() throws {
@@ -367,7 +376,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
     func testALaunchWithASavedLanguageNeverWatchesTheUnfilteredCatalogue() async throws {
         // Every saved filter is stated, not only the one under test: the host app's own are read otherwise.
         let keys = [
-            "filterRegion", "filterTaxonomyNodes", "filterContentType", "filterMood", "filterSetAt",
+            "filterRegion", "filterTaxonomyNodes", "filterContentType", "filterSetAt",
             "filterAutoExpire", "filterLanguages", "hasInitializedLanguageDefault",
         ]
         let saved = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
@@ -375,7 +384,6 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         Settings.filterRegion = nil
         Settings.filterTaxonomyNodes = []
         Settings.filterContentType = "All"
-        Settings.filterMood = "All"
         Settings.filterAutoExpire = false
         Settings.filterLanguages = ["pt"]
         Settings.hasInitializedLanguageDefault = true
@@ -774,16 +782,16 @@ final class ReaderFilterRuntimeTests: XCTestCase {
 
     private func rule(
         region: String = "", contentType: String = "All", languages: [String] = [],
-        mood: String = "All", taxonomyURLs: [String] = []
+        taxonomyURLs: [String] = []
     ) throws -> ReaderFilterRule {
         ReaderFilterRule(plan: try plan(
-            region: region, contentType: contentType, languages: languages, mood: mood, taxonomyURLs: taxonomyURLs
+            region: region, contentType: contentType, languages: languages, taxonomyURLs: taxonomyURLs
         ).plan)
     }
 
     private func plan(
         region: String = "", contentType: String = "All", languages: [String] = [],
-        mood: String = "All", taxonomyURLs: [String] = [], subject: SubjectSelection? = nil,
+        taxonomyURLs: [String] = [], subject: SubjectSelection? = nil,
         preset: String = "", at date: Date = Date()
     ) throws -> ResolvedFeedPlan {
         var inputs = MainFeedPlan.Inputs(scopeKey: "preset=latest|box=-")
@@ -791,7 +799,6 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         inputs.region = region
         inputs.contentType = contentType
         inputs.languages = languages
-        inputs.mood = mood
         inputs.taxonomyURLs = taxonomyURLs
         inputs.subjectSelection = subject
         return try FeedPlanResolver(clock: FixedSurfaceClock(milliseconds: Int64(date.timeIntervalSince1970 * 1000)))

@@ -571,7 +571,6 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             _ = loader.selectedRegion
             _ = loader.selectedContentType
             _ = loader.selectedLanguages
-            _ = loader.selectedMood
             _ = loader.selectedNodeIDs
             _ = ContentFilterStore.shared.filters
         } onChange: { [weak self] in

@@ -96,7 +96,7 @@ final class FeedLoaderCacheTests: XCTestCase {
             }
         }
 
-        store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: ["zh"])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["zh"])
         let loader = FeedLoader(store: store)
 
         // Condition wait — the reload publishing a page — with the measured duration recorded (see
@@ -140,7 +140,7 @@ final class FeedLoaderCacheTests: XCTestCase {
             }
         }
 
-        store.setFilter(region: nil, nodeIDs: [], type: .all, mood: .all, languages: ["zh"])
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["zh"])
         let loader = FeedLoader(store: store)
         _ = await awaitPagePublication(of: store, label: self.name)
         XCTAssertFalse(store.visibleItems.isEmpty, "precondition: the filter reload published a page")
