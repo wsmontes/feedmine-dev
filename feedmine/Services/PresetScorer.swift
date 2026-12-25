@@ -167,7 +167,9 @@ enum Showcase {
                 return FeedLane(theme, every: shares[theme] ?? 34)
             }
         }
-        return source.tags.contains { narrow.contains($0.lowercased()) } ? narrowLane : otherLane
+        // The channels nobody picked are mostly shouting: their grade says they post often and with a picture.
+        let isNarrow = source.mediaKind == .video || source.tags.contains { narrow.contains($0.lowercased()) }
+        return isNarrow ? narrowLane : otherLane
     }
 
     private static let ownLane = FeedLane("own", subject: nil, every: 4)

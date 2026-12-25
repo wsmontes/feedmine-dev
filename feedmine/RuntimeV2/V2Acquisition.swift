@@ -309,7 +309,9 @@ actor V2Acquisition: FeedCompositionAcquiring {
     }
 
     private static func byLane(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
-        var kinds = Dictionary(grouping: descriptors.shuffled(), by: \.kind).values.shuffled().map { ofKind in
+        // Forums are few, and in the feed they are something to read.
+        var kinds = Dictionary(grouping: descriptors.shuffled()) { $0.kind == .forum ? .text : $0.kind }
+            .values.shuffled().map { ofKind in
             Dictionary(grouping: ofKind, by: \.lane).map { (lane: $0.key, sources: $0.value) }
         }
         var turns = LaneTurns()

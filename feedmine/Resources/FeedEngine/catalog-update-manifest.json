@@ -2,9 +2,9 @@
   "fileCount": 118,
   "files": [
     {
-      "bytes": 1655674,
+      "bytes": 1655646,
       "path": "Feeds/01_News_&_Current_Affairs/01_News_&_Current_Affairs.opml",
-      "sha256": "7aca21327c747c87161261ab573ef0bcd91be2fd153ca7ab4f2436e250dd09fa"
+      "sha256": "d6788e58f097acd2725bb544f853cb1237bb17407f0aebf3aa93f74592d9cbcc"
     },
     {
       "bytes": 786693,
@@ -17,9 +17,9 @@
       "sha256": "d65e56847a2d7c537546655dfa00f7c7587fb203459a58b7e7e556311cc0bd3e"
     },
     {
-      "bytes": 940892,
+      "bytes": 940875,
       "path": "Feeds/04_Technology_&_Science/04_Technology_&_Science.opml",
-      "sha256": "ae5122d9b4467fc2afe6ee59f37c53bf1f340d310022045e6fead2cfa91a6c57"
+      "sha256": "ffb3055d15a7d8460d0b73fb7b74dbf560eae2820e054960f371ba948735033e"
     },
     {
       "bytes": 567104,
@@ -82,9 +82,9 @@
       "sha256": "102e3504b16412078673fc299156ecc69c36c7ebd9020cc21f87b716a917f4df"
     },
     {
-      "bytes": 2798369,
+      "bytes": 2798360,
       "path": "Feeds/17_General_Interests/17_General_Interests.opml",
-      "sha256": "a632ddabc581c020de5f7d5a4c450d4a6c14f64fd7f18cc76ceed7c35e1693a7"
+      "sha256": "89aa219518432987188e21f9704ab9671d6473448f6b94b20e9be155feb0382f"
     },
     {
       "bytes": 254931,
@@ -142,9 +142,9 @@
       "sha256": "7bef53f0c38045c3659f4b32ac19efe562cbdf8f13a2a31c7e3211a99e3a95e8"
     },
     {
-      "bytes": 1484739,
+      "bytes": 1484692,
       "path": "Feeds/90_countries/brazil/brazil.opml",
-      "sha256": "206b418d564e7b82d9852b2fb7ffb07c505d39393650cb41c3f47a66956c72e5"
+      "sha256": "8995219ab402ef8438079f711024af5a9f445d5e160ad93dd6753e89e4b6b609"
     },
     {
       "bytes": 225193,
@@ -592,9 +592,9 @@
       "sha256": "152308d0dc6727e4d321caefffc61949e8b0be58f9191234a81576338c93ae04"
     }
   ],
-  "generatedAt": "2026-12-25T19:43:20Z",
+  "generatedAt": "2026-12-25T19:47:49Z",
   "revision": 13,
   "schemaVersion": 1,
-  "signature": "b29c2005dd1931c84c9082f04e0857d9f8955dc8deba7c755ffe6c2239424dbb0ff7d869faa95c4e38e4dd427cc1625a0b6cebb9556460c64e8889bb450cac0f",
+  "signature": "26f7da10f5100b1022362a61aeb23b89a381149f13e03cd99f171e4414bb9ed9b24077adca04501a27c9a80ed22c7e112e9a92b3e9d3d77691ab2e473e0e6903",
   "sourceCount": 77201
 }

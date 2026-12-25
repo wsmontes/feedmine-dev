@@ -246,6 +246,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertEqual(Showcase.lane(of: gem).subject, "music")
         XCTAssertGreaterThan(Showcase.lane(of: sermon).every, Showcase.lane(of: other).every)
         XCTAssertGreaterThan(Showcase.lane(of: other).every, 6)
+        XCTAssertEqual(Showcase.lane(of: marked("channel", ["politics"], kind: .video)), Showcase.lane(of: sermon))
         XCTAssertEqual(picked.subjects, ["philosophy"], "the mark is ours, not something to show")
     }
 
