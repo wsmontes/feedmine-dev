@@ -293,6 +293,9 @@ struct FeedmineApp: App {
         Settings.filterSetAt = 0
         Settings.hasInitializedLanguageDefault = true
         TaxonomyStore.shared.clearSelection()
+        // A word blocked by the last case hides cards from the next, and names the button "1 active".
+        let words = ContentFilterStore.shared
+        for filter in words.filters where !filter.isTemplate { words.removeCustom(filter.id) }
         UserDefaults.standard.synchronize()
     }
 
