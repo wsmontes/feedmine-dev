@@ -897,7 +897,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let page = SourceRotation(
             lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind,
             reserved: Set(reserved.map(\.candidate.sourceKey)), lane: lanes(input.plan.plan)
-        ).arrange(pool.choices + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true)
+        ).arrange(pool.choices + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true, settlesForOthers: false)
         // Fewer than this is what the rotation gives when every source here was just shown.
         guard page.count > SourceRotation.returning else { return nil }
         return LocalPage(past: past, pool: pool, cursor: cursor, page: page)

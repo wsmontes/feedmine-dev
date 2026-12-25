@@ -29,7 +29,22 @@ struct SourceRotation: Sendable {
     /// as on one source's own page, the few there are fill it.
     ///
     /// While others may come, a source never follows itself: the page ends there, and the next ones are asked.
-    func arrange(_ choices: [SelectionChoice], limit: Int, moreSourcesMayCome: Bool) -> [SelectionChoice] {
+    ///
+    /// Under lanes it also ends rather than fill with what is about nothing in particular, or go on with one kind of
+    /// content. When that leaves next to nothing, the others do fill it, unless whoever asks would rather wait.
+    func arrange(
+        _ choices: [SelectionChoice], limit: Int, moreSourcesMayCome: Bool, settlesForOthers: Bool = true
+    ) -> [SelectionChoice] {
+        if moreSourcesMayCome, choices.contains(where: { lane($0.candidate.sourceKey) != nil }) {
+            let page = arrange(choices, limit: limit, moreSourcesMayCome: true, inTurn: true)
+            if page.count > Self.returning || !settlesForOthers { return page }
+        }
+        return arrange(choices, limit: limit, moreSourcesMayCome: moreSourcesMayCome, inTurn: false)
+    }
+
+    private func arrange(
+        _ choices: [SelectionChoice], limit: Int, moreSourcesMayCome: Bool, inTurn: Bool
+    ) -> [SelectionChoice] {
         var queues: [EditorialSourceKey: ArraySlice<SelectionChoice>] = [:]
         for choice in choices { queues[choice.candidate.sourceKey, default: []].append(choice) }
         let now = lastShown.values.max() ?? 0
@@ -56,6 +71,7 @@ struct SourceRotation: Sendable {
         var laneTurns = LaneTurns()
         for (source, turn) in lastShown { laneTurns.took(lane(source), at: turn) }
         let lanes = Dictionary(uniqueKeysWithValues: queues.keys.compactMap { source in lane(source).map { (source, $0) } })
+        let hasOtherKinds = Set(choices.lazy.map { kind($0.candidate) }).count > 1
         var taken: [EditorialSourceKey: Int] = [:]
         var result: [SelectionChoice] = []
         while result.count < limit {
@@ -63,7 +79,7 @@ struct SourceRotation: Sendable {
             for (source, queue) in queues {
                 guard let choice = queue.first else { continue }
                 let round = taken[source, default: 0]
-                guard round < perSource else { continue }
+                guard round < perSource, !inTurn || laneTurns.isDue(lanes[source], at: turn) else { continue }
                 let kind = kind(choice.candidate)
                 let isReserved = reserved.contains(source)
                 let hasTurn = isReserved
@@ -80,6 +96,7 @@ struct SourceRotation: Sendable {
                 best = (choice, round, kind, waits)
             }
             guard let best else { break }
+            if inTurn, hasOtherKinds, kindTurns[best.kind] == turn { break }
             let source = best.choice.candidate.sourceKey
             turn += 1
             queues[source]?.removeFirst()

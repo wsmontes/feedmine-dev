@@ -31,6 +31,12 @@ public struct LaneTurns: Sendable {
         return (lane.subject != nil && lane.subject == subject ? 1 : 0, -Double(turn - since) / Double(lane.every))
     }
 
+    /// Whether its turn came. A subject may always speak; what is about nothing in particular keeps to its share.
+    func isDue(_ lane: FeedLane?, at turn: Int64) -> Bool {
+        guard let lane, lane.subject == nil else { return true }
+        return turn - last[lane.name, default: 0] >= lane.every
+    }
+
     public mutating func took(_ lane: FeedLane?, at turn: Int64) {
         if turn >= latest {
             latest = turn

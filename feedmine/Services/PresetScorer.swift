@@ -217,7 +217,7 @@ enum Showcase {
             #"[(\[](?:reheat|rerun|re-run|re-?release|rebroadcast|encore|repost|reprise)[)\]]"#,
             #"^(?:coming soon|em breve)\W*$"#,
             #"\bgiveaway\b|\bpromo code\b|\bcupom de desconto\b|\b\d+% off\b"#,
-            #"\bhoróscopo\b|\bhoroscope\b|\bmega-sena\b|\blotofácil\b|\blottery results\b"#,
+            #"\bhor[óo]scopos?\b|\bhoroscopes?\b|\bnumerolog(?:ia|y)\b|\bmega-sena\b|\blotofácil\b|\blottery results\b"#,
         ].joined(separator: "|"),
         options: .caseInsensitive
     )

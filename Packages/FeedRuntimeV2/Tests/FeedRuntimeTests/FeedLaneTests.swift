@@ -75,6 +75,40 @@ final class FeedLaneTests: SelectionTestCase {
         XCTAssertGreaterThanOrEqual(page.filter { $0 == "science" }.count, 4, "\(page)")
     }
 
+    /// A phone in use had hundreds of the others stored and a few of the picked: the page was filled with the others.
+    func testAPageEndsRatherThanFillWithTheOthers() throws {
+        let shown = [try sourceKey("rest-900"): Int64(500), try sourceKey("news-900"): 499]
+        var pool: [SelectionChoice] = []
+        for index in 0..<60 { pool.append(try choice("rest-\(index)", 0, audio: index % 2 == 0)) }
+        for index in 0..<4 {
+            pool.append(try choice("science-\(index)", 0, audio: index % 2 == 0, age: 86_400))
+            pool.append(try choice("books-\(index)", 0, audio: index % 2 == 0, age: 86_400))
+        }
+        let page = arrange(pool, lastShown: shown)
+        XCTAssertGreaterThan(page.count, 4)
+        XCTAssertFalse(page.contains("rest"), "\(page)")
+    }
+
+    /// Nor does it go on with one kind of content while there are others: they are asked for.
+    func testAPageEndsRatherThanRepeatAKind() throws {
+        let shown = [try sourceKey("rest-900"): Int64(500)]
+        var pool: [SelectionChoice] = []
+        for index in 0..<60 { pool.append(try choice("rest-\(index)", 0)) }
+        for index in 0..<12 { pool.append(try choice("science-\(index)", 0, audio: true)) }
+        for index in 0..<3 { pool.append(try choice("books-\(index)", 0)) }
+        let page = arrange(pool, lastShown: shown)
+        XCTAssertEqual(page.filter { $0 == "books" }.count, 3)
+        XCTAssertLessThanOrEqual(page.count, 7, "\(page)")
+        XCTAssertFalse(page.contains("rest"), "\(page)")
+    }
+
+    /// The feed goes on when none of the picked has anything.
+    func testTheOthersFillThePageWhenThereIsNobodyElse() throws {
+        let shown = [try sourceKey("rest-900"): Int64(500)]
+        let pool = try (0..<30).map { try choice("rest-\($0)", 0) } + [try choice("news-1", 0)]
+        XCTAssertEqual(arrange(pool, lastShown: shown).count, 24)
+    }
+
     func testKindsStillAlternate() throws {
         var pool: [SelectionChoice] = []
         for index in 0..<12 {

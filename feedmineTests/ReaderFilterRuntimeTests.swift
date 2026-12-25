@@ -272,7 +272,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         for notice in [
             "Trailer: The Lost City", "Season 3 Trailer", "The Lost City (Trailer)", "Introducing: Another Show",
             "Coming Soon", "Encore: The Whale", "The Whale (Rerun)", "[REPRISE] A baleia", "Holiday Giveaway", "Save 40% off now",
-            "Mega-Sena: resultado do concurso", "Horóscopo do dia", "Use the promo code FEED", "Test",
+            "Mega-Sena: resultado do concurso", "Horóscopo do dia", "Para a numerologia, 2027 é o ano do recomeço", "Use the promo code FEED", "Test",
         ] {
             XCTAssertFalse(opening.admits(try candidate(source, headline: notice), source: source), notice)
             XCTAssertTrue(everything.admits(try candidate(source, headline: notice), source: source), notice)
