@@ -1,3 +1,4 @@
+import FeedRuntime
 import Foundation
 
 /// Stateless utility that builds a preset multiplier dictionary for the fetch pipeline.
@@ -26,11 +27,19 @@ enum PresetScorer {
                 return scoped.filter { CuratedPreferenceEngine.preference(for: $0, profile: profile) >= 0 }
             }
         }
-        // High Quality is a grade, not a share of the catalogue: every source that has it is in, however many
-        // or few, and no other. Only where none has it does the feed fall back to the best there is.
+        // High Quality is a grade, not a share of the catalogue: every source that has it is in, however many.
+        // The feed opens in it, and most topics have less than ten: there the next best go in, up to a feed.
         if preset == .editorial(.highQuality) {
-            let graded = scoped.filter { ($0.qualityScore ?? 0) >= highQualityGrade }
-            if !graded.isEmpty { return graded }
+            // The grade measures how well a feed is kept, and gave Aeon 82: a source picked by hand has it.
+            // The reader's own has no grade, and they asked for it by name.
+            let graded = scoped.filter {
+                ($0.qualityScore ?? 0) >= highQualityGrade || Showcase.isPicked($0) || $0.isReadersOwn
+            }
+            let enough = 60
+            guard graded.count < enough else { return graded }
+            let isIn = Set(graded.map(\.url))
+            let next = scoped.filter { !isIn.contains($0.url) }.sorted { ($0.qualityScore ?? 0) > ($1.qualityScore ?? 0) }
+            return graded + next.prefix(enough - graded.count)
         }
         let atLeast = 200
         guard scoped.count > atLeast else { return scoped }
@@ -129,4 +138,93 @@ enum PresetScorer {
         case .globalMix:      return .globalMix
         }
     }
+}
+
+/// What a reader who said nothing about themselves sees first: sources picked by hand (`editorial/showcase`),
+/// their subjects taking turns, a little-known one now and then, and the other good ones a few at a time.
+///
+/// The catalogue carries the pick as a tag, `showcase:<theme>` or `gem:<theme>`, so it moves with the catalogue.
+enum Showcase {
+    static let picked = "showcase:"
+    static let gem = "gem:"
+
+    static func isMark(_ tag: String) -> Bool { tag.hasPrefix(picked) || tag.hasPrefix(gem) }
+
+    static func isPicked(_ source: FeedSource) -> Bool { source.tags.contains(where: isMark) }
+
+    /// Whether these filters open with it. Any other preset is a choice of its own, and so is Everything.
+    static func opens(presetIdentity: String) -> Bool {
+        presetIdentity == PresetSelector.editorial(.highQuality).cacheKey
+    }
+
+    static func lane(of source: FeedSource) -> FeedLane {
+        if source.isReadersOwn { return ownLane }
+        // The mark is written last.
+        for tag in source.tags.reversed() {
+            if tag.hasPrefix(gem) { return FeedLane("gem", subject: String(tag.dropFirst(gem.count)), every: 6) }
+            if tag.hasPrefix(picked) {
+                let theme = String(tag.dropFirst(picked.count))
+                return FeedLane(theme, every: shares[theme] ?? 34)
+            }
+        }
+        return source.tags.contains { narrow.contains($0.lowercased()) } ? narrowLane : otherLane
+    }
+
+    private static let ownLane = FeedLane("own", subject: nil, every: 4)
+    private static let otherLane = FeedLane("other", subject: nil, every: 8)
+    private static let narrowLane = FeedLane("narrow", subject: nil, every: 60)
+
+    /// One card in this many.
+    private static let shares: [String: Int64] = [
+        "news": 11, "stories": 17, "science": 17, "history": 17, "ideas": 17, "books": 23, "arts": 23,
+        "money": 49, "sport": 49, "games": 86,
+    ]
+
+    /// What many look for and few want unasked. All of it is there for whoever filters or searches.
+    private static let narrow: Set<String> = [
+        "christianity", "christian", "sermons", "church", "bible", "faith", "bible study", "bible teaching", "catholic",
+        "theology", "worship", "gospel", "prayer", "ministry", "discipleship", "baptist", "prophecy", "devotional",
+        "devotionals", "spirituality", "spiritual growth", "islam", "torah", "teachings", "spiritism", "astrology", "tarot",
+        "manifestation", "healing", "entrepreneurship", "leadership", "personal growth", "personal development",
+        "self-improvement", "self-help", "mindset", "motivation", "success", "productivity", "coaching", "career",
+        "career advice", "professional development", "marketing", "sales", "management", "real estate", "investing",
+        "investment", "investments", "stock market", "market analysis", "markets", "personal finance", "wealth", "cryptocurrency",
+        "bitcoin", "conspiracy theories", "conspiracy", "paranormal", "ufos", "supernatural", "true crime", "murder",
+        "murder cases", "serial killers", "cold cases", "criminal cases", "unsolved mysteries", "celebrity news",
+        "celebrity gossip", "celebrities", "celebrity", "gossip", "reality tv", "soap operas", "local news", "regional news",
+        "weather", "government", "university news", "press releases", "transfers", "transfer news", "premier league",
+        "bundesliga", "football podcast", "match analysis", "nfl", "nba", "nhl", "mlb", "afl", "australian rules football",
+        "fantasy football", "wrestling", "betting", "gambling", "relationships", "dating", "parenting", "motherhood",
+        "children s stories", "kids", "nursery rhymes", "language learning", "english learning", "vocabulary",
+        "listening practice", "immigration", "expat life", "medical education", "human resources", "insurance", "law",
+        "conservative", "daily briefing", "breaking news", "dj mixes", "sleep", "japanese radio", "talk radio", "radio program",
+    ]
+
+    /// A notice about a post, not one: a trailer, a rerun, a promotion, the draw of the lottery.
+    static func isFiller(_ headline: String) -> Bool {
+        let title = headline.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty
+            || filler.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) != nil
+    }
+
+    private static let filler = try! NSRegularExpression(
+        pattern: [
+            #"^(?:trailer|teaser|introducing|encore|rerun|re-run|reprise|test|teste)\s*(?:[:|–—-]|$)"#,
+            #"[(\[|:–—-]\s*(?:official |oficial )?(?:trailer|teaser)\s*(?:[)\]|:]|$)"#,
+            #"\b(?:season|temporada)(?: \d+)? (?:trailer|teaser)\b"#,
+            #"[(\[](?:reheat|rerun|re-run|re-?release|rebroadcast|encore|repost|reprise)[)\]]"#,
+            #"^(?:coming soon|em breve)\W*$"#,
+            #"\bgiveaway\b|\bpromo code\b|\bcupom de desconto\b|\b\d+% off\b"#,
+            #"\bhoróscopo\b|\bhoroscope\b|\bmega-sena\b|\blotofácil\b|\blottery results\b"#,
+        ].joined(separator: "|"),
+        options: .caseInsensitive
+    )
+}
+
+extension FeedSource {
+    /// Added by the reader, and in no catalogue.
+    var isReadersOwn: Bool { region == "imported" }
+
+    /// What the source is about, without our own mark.
+    var subjects: [String] { tags.filter { !Showcase.isMark($0) } }
 }

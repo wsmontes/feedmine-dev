@@ -474,7 +474,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         )
         XCTAssertEqual(
             contexts.mainFeedInputs(loader: loader).scopeKey,
-            "preset=everything|box=7",
+            "preset=\(loader.activePreset.cacheKey)|box=7",
             "and the key carries the box, so the plan and the selection cannot disagree"
         )
     }
@@ -1624,6 +1624,40 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         for start in stride(from: 0, to: 15, by: 3) {
             XCTAssertEqual(Set(queue[start..<(start + 3)].map(\.kind)).count, 3)
         }
+    }
+
+    /// What is asked first is what the feed opens with: the picked sources, their subjects taking turns.
+    func testThePickedSourcesAreAskedFirstAndComeRoundAgain() {
+        func descriptor(_ name: String, _ lane: FeedLane, _ kind: MediaKind = .text) -> V2AcquisitionSourceDescriptor {
+            V2AcquisitionSourceDescriptor(
+                catalogKey: name, compactID: CatalogSourceID(1),
+                endpoint: URL(string: "https://feeds.example.test/\(name)")!, title: "", kind: kind, lane: lane
+            )
+        }
+        let other = FeedLane("other", subject: nil, every: 8)
+        var all: [V2AcquisitionSourceDescriptor] = []
+        for index in 0..<200 { all.append(descriptor("other\(index)", other, index % 2 == 0 ? .text : .audio)) }
+        for (theme, every) in [("news", 11), ("science", 17), ("books", 23), ("music", 34)] {
+            for index in 0..<10 {
+                all.append(descriptor("\(theme)\(index)", FeedLane(theme, every: Int64(every)), index % 2 == 0 ? .text : .audio))
+            }
+        }
+        let line = V2Acquisition.newcomers(all)
+        XCTAssertEqual(Set(line), Set(all))
+        let first = line.prefix(16)
+        XCTAssertLessThanOrEqual(first.filter { $0.lane == other }.count, 7)
+        XCTAssertEqual(Set(first.compactMap { $0.lane?.subject }).count, 4)
+        XCTAssertEqual(first.filter { $0.kind == .audio }.count, 8)
+
+        let hour: Int64 = 3_600_000
+        let now = 100 * hour
+        let asked = V2Acquisition.line(
+            [descriptor("new", other), descriptor("rested", FeedLane("news", every: 11)),
+             descriptor("just-asked", FeedLane("news", every: 11)), descriptor("old", other)],
+            asked: ["rested": now - 7 * hour, "just-asked": now - hour, "old": now - 90 * hour],
+            now: now, ordersNewcomers: { $0 }
+        )
+        XCTAssertEqual(asked.map(\.catalogKey), ["new", "rested", "old", "just-asked"])
     }
 
     /// A bridge write the schema refuses is a refusal, not silence.

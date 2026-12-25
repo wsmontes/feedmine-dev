@@ -27,6 +27,8 @@ struct ReaderFilterRule: Hashable, Sendable {
     /// The preset whose sources are the whole feed. The runtime is handed only those, so an item from any other
     /// source is one it does not know.
     private let preset: String?
+    /// The feed opens with the picked sources (`Showcase`).
+    let isShowcase: Bool
 
     init(plan: FeedPlan) {
         // A bookmark box shows what the reader filed in it, whatever filter the feed behind it is under.
@@ -37,6 +39,7 @@ struct ReaderFilterRule: Hashable, Sendable {
         taxonomyURLs = isFeed ? Set(plan.taxonomyURLs) : []
         let everything = ["", PresetSelector.everything.cacheKey]
         preset = isFeed && !everything.contains(plan.presetIdentity) ? plan.presetIdentity : nil
+        isShowcase = isFeed && Showcase.opens(presetIdentity: plan.presetIdentity)
     }
 
     /// Whether anything is filtered at all.
@@ -58,6 +61,7 @@ struct ReaderFilterRule: Hashable, Sendable {
     func admits(_ candidate: SupplyCandidate, source: FeedSource?) -> Bool {
         let key = candidate.sourceKey.catalogIdentity
         if preset != nil, source == nil { return false }
+        if isShowcase, Showcase.isFiller(candidate.headline ?? candidate.filterText) { return false }
         if !taxonomyURLs.isEmpty, !taxonomyURLs.contains(key) { return false }
         if let region {
             guard let source, source.region == region || source.region.hasPrefix(region + "/") else { return false }

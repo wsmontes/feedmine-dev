@@ -19,7 +19,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
     /// A launch opens under the saved filters, and these tests state their own.
     override func setUp() async throws {
         let keys = [
-            "filterRegion", "filterTaxonomyNodes", "filterContentType", "filterLanguages", "activePreset",
+            "filterRegion", "filterTaxonomyNodes", "filterContentType", "filterLanguages", "activePreset", "activePreset.2",
         ]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
         addTeardownBlock { zip(keys, saved).forEach { UserDefaults.standard.set($1, forKey: $0) } }

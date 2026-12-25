@@ -437,12 +437,16 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
             ])
     }
 
-    /// The search index is written from the rows already in the database, by the database.
+    /// The search index is written from the rows already in the database, by the database. The mark of a picked
+    /// source (`Showcase`) is the last tag, and not a subject to be found by.
     private static let ftsInsertion = """
         INSERT INTO catalog_source_fts
             (rowid, title, description, tags, display_host, language, media_kind, path)
         SELECT
-            s.id, s.title, COALESCE(s.description, ''), replace(s.tags, ',', ' '), COALESCE(s.display_host, ''),
+            s.id, s.title, COALESCE(s.description, ''), replace(CASE
+                WHEN instr(s.tags, 'showcase:') > 0 THEN substr(s.tags, 1, instr(s.tags, 'showcase:') - 1)
+                WHEN instr(s.tags, 'gem:') > 0 THEN substr(s.tags, 1, instr(s.tags, 'gem:') - 1)
+                ELSE s.tags END, ',', ' '), COALESCE(s.display_host, ''),
             COALESCE(s.language, ''), s.media_kind,
             (SELECT group_concat(path, ' ') FROM (
                 SELECT replace(n.key, '/', ' ') AS path

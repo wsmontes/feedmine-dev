@@ -718,7 +718,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             let facts = !narrows && rule.readsWholeCatalogue
                 ? lookup.withoutDisabled
                 : Dictionary((narrows ? sources : enabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: sources)
+            let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: sources, inLanes: rule.isShowcase)
             return LaunchSources(
                 rule: rule,
                 descriptors: descriptors,

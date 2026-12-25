@@ -585,7 +585,10 @@ def compile_catalog(occurrences: list[Occurrence], output: Path, file_count: int
                     "title": source["title"],
                     "display_host": source["display_host"] or "",
                     "description": source["description"] or "",
-                    "tags": source["tags"] or "",
+                    # The mark of a picked source is not a subject to be found by.
+                    "tags": ",".join(
+                        tag for tag in (source["tags"] or "").split(",") if not tag.startswith(("showcase:", "gem:"))
+                    ),
                     "language": source["language"] or "",
                     "media_kind": source["media_kind"],
                     "path": " ".join(paths_by_source.get(int(source["id"]), [])),

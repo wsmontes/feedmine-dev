@@ -448,7 +448,7 @@ final class SearchEngine {
                     mediaKind: MediaKind(rawValue: kindValue) ?? .text,
                     language: row["language"],
                     sourceDescription: row["description"],
-                    tags: (rawTags ?? "").split(separator: ",").map(String.init),
+                    tags: (rawTags ?? "").split(separator: ",").map(String.init).filter { !Showcase.isMark($0) },
                     nature: row["nature"],
                     activity: row["activity"],
                     qualityScore: row["quality_score"],

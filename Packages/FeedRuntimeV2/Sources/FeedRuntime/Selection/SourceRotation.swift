@@ -2,6 +2,9 @@ import FeedDomain
 
 /// Whose turn it is: sources queue, and kinds of content alternate.
 ///
+/// Under lanes the subjects take turns too, inside the turns of the kinds, and the queue is each lane's own: the
+/// sources of one never shown go before those that were, and wait for no other lane's.
+///
 /// A source that was shown goes to the end of the queue, and one that never was stands at its head.
 /// Among the sources never shown, and then among the others, the kind shown longest ago goes first.
 /// What comes from the reserve keeps the turn of its kind even when its sources were shown already, and it is
@@ -15,6 +18,8 @@ struct SourceRotation: Sendable {
     let kind: @Sendable (SupplyCandidate) -> String
     /// The sources whose choices were taken from the reserve.
     var reserved: Set<EditorialSourceKey> = []
+    /// The lane of a source, when subjects take turns.
+    var lane: @Sendable (EditorialSourceKey) -> FeedLane? = { _ in nil }
 
     /// Orders a pool, best ranked first, and keeps what one segment may publish.
     ///
@@ -48,10 +53,13 @@ struct SourceRotation: Sendable {
         // A turn for each of the others comes before the next one from the reserve.
         let otherKinds = Set(queues.values.lazy.compactMap(\.first).map { kind($0.candidate) }).subtracting(reservedKinds)
         var kindTurns: [String: Int64] = previousKind.map { [$0: turn] } ?? [:]
+        var laneTurns = LaneTurns()
+        for (source, turn) in lastShown { laneTurns.took(lane(source), at: turn) }
+        let lanes = Dictionary(uniqueKeysWithValues: queues.keys.compactMap { source in lane(source).map { (source, $0) } })
         var taken: [EditorialSourceKey: Int] = [:]
         var result: [SelectionChoice] = []
         while result.count < limit {
-            var best: (choice: SelectionChoice, round: Int, kind: String, waits: (Int, Int64, Int64))?
+            var best: (choice: SelectionChoice, round: Int, kind: String, waits: (Int, Int64, Int, Double, Int64))?
             for (source, queue) in queues {
                 guard let choice = queue.first else { continue }
                 let round = taken[source, default: 0]
@@ -61,7 +69,9 @@ struct SourceRotation: Sendable {
                 let hasTurn = isReserved
                     && (kindTurns[kind].map { turn - $0 >= Int64(max(1, otherKinds.count)) } ?? true)
                 if isReserved, !hasTurn, rationed, !result.isEmpty { continue }
-                let waits = (hasTurn || (shown[source] == nil && !isReserved) ? 0 : 1, kindTurns[kind] ?? -1, shown[source] ?? -1)
+                let isNext = hasTurn || (!isReserved && (shown[source] == nil || lanes[source] != nil))
+                let (repeats, due) = laneTurns.wait(for: lanes[source], at: turn)
+                let waits = (isNext ? 0 : 1, kindTurns[kind] ?? -1, repeats, due, shown[source] ?? -1)
                 if let best {
                     if round != best.round { if round > best.round { continue } }
                     else if waits != best.waits { if waits > best.waits { continue } }
@@ -76,6 +86,7 @@ struct SourceRotation: Sendable {
             taken[source, default: 0] += 1
             shown[source] = turn
             kindTurns[best.kind] = turn
+            laneTurns.took(lanes[source], at: turn)
             result.append(best.choice)
         }
         return result

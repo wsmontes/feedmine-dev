@@ -51,6 +51,12 @@ enum PresetSelector: Codable, Sendable, Hashable {
     case smartFeed(smartFeedID: Int64, smartFeedName: String)
     case curatedFeed(curatedFeedID: Int64, curatedFeedName: String)
 
+    /// What the feed opens with, and goes back to when the filters are cleared.
+    static let opening = PresetSelector.editorial(.highQuality)
+
+    /// Whether the reader narrowed anything by choosing it. Turning the opening one off is not that either.
+    var isFilter: Bool { self != .opening && self != .everything }
+
     var displayName: String {
         switch self {
         case .everything:               return "Everything"

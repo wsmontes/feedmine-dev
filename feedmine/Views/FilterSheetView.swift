@@ -6,7 +6,7 @@ struct FilterSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draftContentType: FeedLoader.ContentType = .all
     @State private var draftLanguages: Set<String> = []
-    @State private var draftPreset: PresetSelector = .everything
+    @State private var draftPreset: PresetSelector = .opening
     @State private var presetIsDirty = false
     @State private var overlayFiltersAreDirty = false
     @State private var availableCollections: [SourceCollection] = []
@@ -16,7 +16,7 @@ struct FilterSheetView: View {
     private var hasDraftFilters: Bool {
         draftContentType != .all
             || !draftLanguages.isEmpty
-            || draftPreset != .everything
+            || draftPreset.isFilter
             || loader.hasRegionSelection
             || loader.hasTaxonomySelection
     }

@@ -189,7 +189,7 @@ enum CuratedPreferenceEngine {
         let context = editorialText([
             source.title,
             source.sourceDescription ?? "",
-            source.tags.joined(separator: " "),
+            source.subjects.joined(separator: " "),
         ].joined(separator: " ")).utf8CString
 
         let recognized = recognizedPublisherSignals.appear(in: identity)
@@ -384,7 +384,7 @@ enum CuratedPreferenceEngine {
         // so tiny ambiguous tokens are not part of the vocabulary.
         let fields = [
             category,
-            normalizedText(source.tags.joined(separator: " ")),
+            normalizedText(source.subjects.joined(separator: " ")),
             normalizedText(source.sourceDescription ?? ""),
             normalizedText(source.title),
         ]

@@ -309,6 +309,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let sequencer: EditorialSequencer
     private let kind: @Sendable (SupplyCandidate) -> String
     private let reserve: FeedReserve?
+    private let lanes: @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane?
     private let coordinator: PublicationCoordinator
     private let supply: SelectionSupplyRepository
     private let ledger = CompositionLedger()
@@ -331,6 +332,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         sequencer: EditorialSequencer = EditorialSequencer(),
         kind: (@Sendable (SupplyCandidate) -> String)? = nil,
         reserve: FeedReserve? = nil,
+        lanes: @escaping @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane? = { _ in { _ in nil } },
         openingCards: Int? = nil,
         observe: (@Sendable (FeedCompositionEvent) -> Void)? = nil
     ) {
@@ -345,6 +347,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         self.sequencer = sequencer
         self.kind = kind ?? SourceRotation.declaredKind
         self.reserve = reserve
+        self.lanes = lanes
         self.openingCards = openingCards
         self.supply = SelectionSupplyRepository()
         self.observe = observe
@@ -522,7 +525,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
                 previousKind: await ledger.lastKind(of: editionID),
                 previousSource: reason == .replenishment ? past.lastShown.max { $0.value < $1.value }?.key : nil,
                 kind: kind,
-                reserved: Set(reserved.map(\.candidate.sourceKey))
+                reserved: Set(reserved.map(\.candidate.sourceKey)),
+                lane: lanes(input.plan.plan)
             ).arrange(
                 draft.choices + reserved,
                 limit: input.plan.budget.cardLimit,
@@ -892,7 +896,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         else { return nil }
         let page = SourceRotation(
             lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind,
-            reserved: Set(reserved.map(\.candidate.sourceKey))
+            reserved: Set(reserved.map(\.candidate.sourceKey)), lane: lanes(input.plan.plan)
         ).arrange(pool.choices + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true)
         // Fewer than this is what the rotation gives when every source here was just shown.
         guard page.count > SourceRotation.returning else { return nil }

@@ -41,7 +41,8 @@ enum Keys {
     static let lastOpenDate = "lastOpenDate"
 
     // Feed preset
-    static let activePreset = "activePreset"
+    static let activePreset = "activePreset.2"
+    static let earlierPreset = "activePreset"
     static let preferredBookmarkListID = "preferredBookmarkListID"
 
     // Source registry
@@ -138,10 +139,13 @@ enum Settings {
     // MARK: Feed Preset
     static var activePreset: PresetSelector {
         get {
-            guard let data = d.data(forKey: Keys.activePreset),
-                  let preset = try? JSONDecoder().decode(PresetSelector.self, from: data)
-            else { return .everything }
-            return preset
+            func stored(_ key: String) -> PresetSelector? {
+                d.data(forKey: key).flatMap { try? JSONDecoder().decode(PresetSelector.self, from: $0) }
+            }
+            if let chosen = stored(Keys.activePreset) { return chosen }
+            // Everything was what the feed opened with, not a choice; any other preset was one.
+            if let earlier = stored(Keys.earlierPreset), earlier != .everything { return earlier }
+            return .opening
         }
         set {
             if let data = try? JSONEncoder().encode(newValue) {

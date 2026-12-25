@@ -541,6 +541,10 @@ final class V2FullRuntime {
             },
             // YouTube's channel lists stop answering for hours or days at a time.
             reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/"),
+            lanes: { [sourceFacts] plan in
+                guard ReaderFilterRule(plan: plan).isShowcase, let known = sourceFacts.current() else { return { _ in nil } }
+                return { key in known[key.catalogIdentity].map(Showcase.lane) }
+            },
             // Two or three fill the screen.
             openingCards: 5,
             // One line per composition, always. A publication path that logs nothing is a path nobody

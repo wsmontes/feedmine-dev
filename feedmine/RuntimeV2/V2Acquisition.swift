@@ -25,6 +25,11 @@ struct V2AcquisitionSourceDescriptor: Hashable, Sendable {
     var kind: MediaKind = .text
     /// The reader added this source; it did not come with the app.
     var isPersonal = false
+    /// Its place in a feed whose subjects take turns.
+    var lane: FeedLane?
+
+    /// Picked by hand, so worth asking again before the ones that were not.
+    var isPicked: Bool { lane?.subject != nil }
 
     var host: String? { endpoint.host()?.lowercased() }
 }
@@ -256,7 +261,8 @@ actor V2Acquisition: FeedCompositionAcquiring {
     }
 
     /// The reader's own sources go first, and again an hour after they were asked: behind a catalogue of
-    /// thousands, the end of the line is never.
+    /// thousands, the end of the line is never. The picked ones wait with the new, for the same reason, once six
+    /// hours have passed.
     static func line(
         _ descriptors: [V2AcquisitionSourceDescriptor],
         asked: [String: Int64],
@@ -269,29 +275,59 @@ actor V2Acquisition: FeedCompositionAcquiring {
         }
         let personal = descriptors.filter(isDue)
         let others = personal.isEmpty ? descriptors : descriptors.filter { !isDue($0) }
-        return waiting(personal, asked: asked, ordersNewcomers: ordersNewcomers)
-            + waiting(others, asked: asked, ordersNewcomers: ordersNewcomers)
+        return waiting(personal, asked: asked, now: now, ordersNewcomers: ordersNewcomers)
+            + waiting(others, asked: asked, now: now, ordersNewcomers: ordersNewcomers)
     }
 
     private static func waiting(
         _ descriptors: [V2AcquisitionSourceDescriptor],
         asked: [String: Int64],
+        now: Int64,
         ordersNewcomers: ([V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor]
     ) -> [V2AcquisitionSourceDescriptor] {
-        let newcomers = descriptors.filter { asked[$0.catalogKey] == nil }
-        let returning = descriptors
+        let sixHoursAgo = now - 6 * 3_600_000
+        let isNext: (V2AcquisitionSourceDescriptor) -> Bool = {
+            guard let last = asked[$0.catalogKey] else { return true }
+            return $0.isPicked && last < sixHoursAgo
+        }
+        let newcomers = descriptors.filter(isNext)
+        let returning = descriptors.lazy.filter { !isNext($0) }
             .compactMap { descriptor in asked[descriptor.catalogKey].map { (date: $0, descriptor: descriptor) } }
             .sorted { $0.date < $1.date }
             .map(\.descriptor)
         return ordersNewcomers(newcomers) + returning
     }
 
-    /// Shuffled, with the kinds of content taking turns, so any few consecutive sources are a mix.
+    /// Shuffled, with the kinds of content taking turns, so any few consecutive sources are a mix. In a feed whose
+    /// subjects take turns, they do here too: what is asked first is what there is to open with.
     static func newcomers(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+        if descriptors.contains(where: { $0.lane != nil }) { return byLane(descriptors) }
         let kinds = Dictionary(grouping: descriptors.shuffled(), by: \.kind).values.shuffled()
         return (0..<(kinds.map(\.count).max() ?? 0)).flatMap { turn in
             kinds.compactMap { turn < $0.count ? $0[turn] : nil }
         }
+    }
+
+    private static func byLane(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+        var kinds = Dictionary(grouping: descriptors.shuffled(), by: \.kind).values.shuffled().map { ofKind in
+            Dictionary(grouping: ofKind, by: \.lane).map { (lane: $0.key, sources: $0.value) }
+        }
+        var turns = LaneTurns()
+        var line: [V2AcquisitionSourceDescriptor] = []
+        line.reserveCapacity(descriptors.count)
+        while line.count < descriptors.count {
+            for kind in kinds.indices {
+                let turn = Int64(line.count + 1)
+                let next = kinds[kind].indices.min {
+                    turns.wait(for: kinds[kind][$0].lane, at: turn) < turns.wait(for: kinds[kind][$1].lane, at: turn)
+                }
+                guard let next, let source = kinds[kind][next].sources.popLast() else { continue }
+                line.append(source)
+                turns.took(source.lane, at: turn)
+                if kinds[kind][next].sources.isEmpty { kinds[kind].remove(at: next) }
+            }
+        }
+        return line
     }
 
     private static let targetPrefix = "syndication:source:"
@@ -822,8 +858,15 @@ extension V2AcquisitionSourceDescriptor {
     /// the function whose result `SQLiteCatalogStore` inserts as `catalog_source.id` — applied to the
     /// same key the descriptor carries. Nothing here derives a runtime id: the runtime allocates its
     /// own, and `legacy_source_map` is the only place the two meet (ADR-003 D2).
-    static func descriptors(for sources: [FeedSource]) -> [V2AcquisitionSourceDescriptor] {
-        known.lookUp(sources)
+    static func descriptors(for sources: [FeedSource], inLanes: Bool = false) -> [V2AcquisitionSourceDescriptor] {
+        let descriptors = known.lookUp(sources)
+        guard inLanes else { return descriptors }
+        let lanes = Dictionary(sources.map { ($0.id, Showcase.lane(of: $0)) }, uniquingKeysWith: { first, _ in first })
+        return descriptors.map {
+            var descriptor = $0
+            descriptor.lane = lanes[$0.catalogKey]
+            return descriptor
+        }
     }
 
     private static let known = KnownDescriptors()
@@ -836,7 +879,7 @@ extension V2AcquisitionSourceDescriptor {
             endpoint: endpoint,
             title: source.title,
             kind: source.isYouTube ? .video : source.mediaKind,
-            isPersonal: source.region == "imported"
+            isPersonal: source.isReadersOwn
         )
     }
 }

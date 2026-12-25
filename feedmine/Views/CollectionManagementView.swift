@@ -440,10 +440,11 @@ struct SourceFeedView: View {
             if let description = source.sourceDescription, !description.isEmpty {
                 Text(description).font(.subheadline)
             }
-            if !source.tags.isEmpty {
+            let tags = source.tags.filter { !Showcase.isMark($0) }
+            if !tags.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
-                        ForEach(source.tags, id: \.self) { tag in
+                        ForEach(tags, id: \.self) { tag in
                             Text(tag)
                                 .font(.caption)
                                 .padding(.horizontal, 8)

@@ -242,7 +242,7 @@ final class FeedLoader {
     var hasRegionSelection: Bool { selectedRegion != nil }
     var hasActiveFilters: Bool {
         if activePreset.isSmartFeed { return true }
-        return activePreset != .everything
+        return activePreset.isFilter
             || hasRegionSelection || hasTaxonomySelection
             || selectedContentType != .all || hasLanguageSelection
     }
@@ -251,7 +251,7 @@ final class FeedLoader {
             return searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 1 : 2
         }
         var count = 0
-        if activePreset != .everything { count += 1 }
+        if activePreset.isFilter { count += 1 }
         if hasRegionSelection { count += 1 }
         count += selectedNodeIDs.count
         count += selectedLanguages.count
@@ -837,8 +837,8 @@ final class FeedLoader {
             clearSubmittedSearch()
         }
         TaxonomyStore.shared.clearSelection()
-        if activePreset != .everything {
-            store.setPreset(.everything)
+        if activePreset.isFilter {
+            store.setPreset(.opening)
         }
         store.clearAllFilters()
     }

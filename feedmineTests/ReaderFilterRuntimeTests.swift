@@ -4,6 +4,7 @@ import FeedRuntime
 import FeedUIBridge
 import FeedStorage
 import Foundation
+import GRDB
 import XCTest
 @testable import feedmine
 
@@ -214,9 +215,92 @@ final class ReaderFilterRuntimeTests: XCTestCase {
 
         let few = best(Array(portuguese.prefix(300)), .highQuality)
         XCTAssertEqual(few.count, 105, "a small language keeps the grade: 200 was a number nobody chose")
+        let topic = best(Array(portuguese.filter { $0.qualityScore! < 85 }.prefix(100)) + portuguese.filter { $0.qualityScore! >= 85 }.prefix(3), .highQuality)
+        XCTAssertEqual(topic.count, 60, "the feed opens in it, so a topic with three good sources is not three sources")
+        XCTAssertEqual(topic.filter { $0.qualityScore! >= 85 }.count, 3)
         XCTAssertTrue(few.allSatisfy { $0.qualityScore! >= 85 })
         XCTAssertEqual(best(Array(portuguese.prefix(20)), .highQuality).count, 20, "with none of the grade, its best")
         XCTAssertEqual(best(portuguese, .evergreen).count, 200)
+    }
+
+    private func marked(_ name: String, _ tags: [String], quality: Int = 90, kind: MediaKind = .text) -> FeedSource {
+        FeedSource(title: name, url: "https://\(name).example/feed", category: "News", region: "global",
+                   mediaKind: kind, language: "en", tags: tags, qualityScore: quality)
+    }
+
+    /// The grade measures how well a feed is kept: Aeon has 82, and the first page was sermons and local news.
+    func testAPickedSourceIsInWhateverItsGradeAndTakesItsSubjectsTurn() {
+        let picked = marked("aeon", ["philosophy", "showcase:ideas"], quality: 82)
+        let gem = marked("small", ["radio", "gem:music"], quality: 60)
+        let sermon = marked("sermon", ["Podcast", "Sermons"])
+        let other = marked("other", ["podcast"])
+        let rest = (0..<80).map { marked("bad\($0)", [], quality: 70) } + (0..<80).map { marked("good\($0)", []) }
+        let own = FeedSource(title: "mine", url: "https://mine.example/feed", category: "Mine", region: "imported")
+        let all = [picked, gem, sermon, other, own] + rest
+        let best = PresetScorer.preferred(all, of: all, by: .opening, profile: nil).map(\.title)
+        XCTAssertEqual(best.count, 85)
+        XCTAssertTrue(Set(best).isSuperset(of: ["aeon", "small", "sermon", "other", "mine"]))
+
+        XCTAssertLessThan(Showcase.lane(of: own).every, 6, "added by the reader")
+        XCTAssertEqual(Showcase.lane(of: picked).name, "ideas")
+        XCTAssertEqual(Showcase.lane(of: gem).subject, "music")
+        XCTAssertGreaterThan(Showcase.lane(of: sermon).every, Showcase.lane(of: other).every)
+        XCTAssertGreaterThan(Showcase.lane(of: other).every, 6)
+        XCTAssertEqual(picked.subjects, ["philosophy"], "the mark is ours, not something to show")
+    }
+
+    /// Every theme of the lists is one the app knows, and the catalogue it opens with has them all.
+    func testTheCatalogueCarriesTheShowcase() throws {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: "catalog", ofType: "sqlite"))
+
+        var configuration = Configuration()
+        configuration.readonly = true
+        let (marks, found) = try DatabaseQueue(path: path, configuration: configuration).read { db in
+            (try String.fetchAll(db, sql: "SELECT tags FROM catalog_source WHERE tags LIKE '%showcase:%' OR tags LIKE '%gem:%'"),
+             try Int.fetchOne(db, sql: "SELECT count(*) FROM catalog_source_fts WHERE catalog_source_fts MATCH 'tags:showcase'"))
+        }
+        XCTAssertGreaterThan(marks.count, 600)
+        XCTAssertLessThan(try XCTUnwrap(found), 10, "a search for showcases would have found them all")
+    }
+
+    func testANoticeAboutAPostIsNotAPostWhenTheFeedOpens() throws {
+        let plan = { (preset: PresetSelector) in try self.plan(preset: preset.cacheKey) }
+        let source = marked("a", [])
+        let opening = ReaderFilterRule(plan: try plan(.opening).plan)
+        let everything = ReaderFilterRule(plan: try plan(.everything).plan)
+        for notice in [
+            "Trailer: The Lost City", "Season 3 Trailer", "The Lost City (Trailer)", "Introducing: Another Show",
+            "Coming Soon", "Encore: The Whale", "The Whale (Rerun)", "[REPRISE] A baleia", "Holiday Giveaway", "Save 40% off now",
+            "Mega-Sena: resultado do concurso", "Horóscopo do dia", "Use the promo code FEED", "Test",
+        ] {
+            XCTAssertFalse(opening.admits(try candidate(source, headline: notice), source: source), notice)
+            XCTAssertTrue(everything.admits(try candidate(source, headline: notice), source: source), notice)
+        }
+        for post in [
+            "Trailer parks and the housing crisis", "Introducing the octopus to its reflection", "The first trailer for Dune is here",
+            "An encore for the ages", "Testing the limits of memory", "O horizonte de eventos", "Why reruns comfort us",
+        ] {
+            XCTAssertTrue(opening.admits(try candidate(source, headline: post), source: source), post)
+        }
+    }
+
+    /// Everything was what the feed opened with, so having it stored says nothing; another preset was chosen.
+    func testTheFeedOpensInHigherQualityUnlessTheReaderChoseOtherwise() throws {
+        let defaults = UserDefaults.standard
+        let keys = ["activePreset", "activePreset.2"]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
+        keys.forEach(defaults.removeObject)
+        XCTAssertEqual(Settings.activePreset, .editorial(.highQuality))
+        defaults.set(try JSONEncoder().encode(PresetSelector.everything), forKey: "activePreset")
+        XCTAssertEqual(Settings.activePreset, .editorial(.highQuality))
+        defaults.set(try JSONEncoder().encode(PresetSelector.editorial(.evergreen)), forKey: "activePreset")
+        XCTAssertEqual(Settings.activePreset, .editorial(.evergreen))
+        Settings.activePreset = .everything
+        XCTAssertEqual(Settings.activePreset, .everything, "turned off, it stays off")
+        XCTAssertFalse(PresetSelector.everything.isFilter)
+        XCTAssertFalse(PresetSelector.opening.isFilter)
+        XCTAssertTrue(PresetSelector.editorial(.evergreen).isFilter)
     }
 
     /// Every country is off at first except the device's own, so a reader of Portuguese in Canada had neither
@@ -397,10 +481,11 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         // Every saved filter is stated, not only the one under test: the host app's own are read otherwise.
         let keys = [
             "filterRegion", "filterTaxonomyNodes", "filterContentType", "filterSetAt",
-            "filterAutoExpire", "filterLanguages", "hasInitializedLanguageDefault",
+            "filterAutoExpire", "filterLanguages", "hasInitializedLanguageDefault", "activePreset.2",
         ]
         let saved = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
         defer { for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) } }
+        Settings.activePreset = .everything
         Settings.filterRegion = nil
         Settings.filterTaxonomyNodes = []
         Settings.filterContentType = "All"

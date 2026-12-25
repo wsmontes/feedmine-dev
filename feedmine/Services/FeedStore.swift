@@ -7353,7 +7353,7 @@ final class FeedStore {
     func deleteCuratedFeed(id: Int64) async throws {
         try await curatedFeedStore.delete(id: id)
         if activePreset.curatedFeedID == id {
-            setPreset(.everything)
+            setPreset(.opening)
         }
     }
 
@@ -7578,7 +7578,7 @@ final class FeedStore {
     func deleteSmartFeed(id: Int64) async throws {
         try await smartFeedStore.deleteSmartFeed(id: id)
         if activePreset.smartFeedID == id {
-            setPreset(.everything)
+            setPreset(.opening)
         }
         startSmartFeedMaintenance(initialDelay: 30)
     }
@@ -7836,7 +7836,7 @@ final class FeedStore {
             source.url,
             source.category,
             source.sourceDescription ?? "",
-            source.tags.joined(separator: " "),
+            source.subjects.joined(separator: " "),
             source.nature ?? "",
             source.activity ?? "",
         ].joined(separator: " "))
