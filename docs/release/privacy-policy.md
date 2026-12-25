@@ -16,6 +16,8 @@ hosts. Like any browser, this shows them your IP address. Pages you open can set
 
 When you add an Apple Podcasts link, FeedMine asks Apple for that podcast's feed address.
 
+When you ask Claude or ChatGPT through a shortcut, your question and the stories about it go to that assistant.
+
 ## Deleting your data
 
 Clear your reading history or bookmarks in Settings. Deleting the app removes everything it stored on your device.

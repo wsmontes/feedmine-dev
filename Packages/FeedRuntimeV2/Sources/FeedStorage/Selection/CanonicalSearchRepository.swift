@@ -78,14 +78,15 @@ public struct CanonicalSearchRepository: Sendable {
         )
     }
 
-    /// The stories of a time, newest first: what a reader means by "today".
+    /// The stories of a time, newest first: what a reader means by "today". A story without a date of its own is
+    /// left out, because the day it was downloaded says nothing of how old it is.
     public func latest(since start: Date, until end: Date, limit: Int, in database: RuntimeDatabase) async throws
         -> [CanonicalSearchHit] {
         guard limit > 0 else { throw CanonicalSearchError.nonPositiveLimit(limit) }
         let bounds = [start, end].map(AdmissionTimestamp.milliseconds)
         return try await database.pool.read {
             try hits(
-                from: "origin_record r", where: "COALESCE(rev.authored_at, rev.observed_at) BETWEEN ? AND ?",
+                from: "origin_record r", where: "rev.authored_at BETWEEN ? AND ?",
                 [bounds[0], bounds[1]], limit: limit, in: $0
             )
         }

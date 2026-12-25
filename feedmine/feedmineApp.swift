@@ -256,6 +256,7 @@ struct FeedmineApp: App {
         let library = AssistantLibrary(loader: loader, database: runtime.full?.database)
         self.library = library
         AppDependencyManager.shared.add(dependency: library)
+        loader.onReaderDataCleared = { Task { await library.updateSpotlight() } }
         if testConfiguration.resetFilters {
             resetFiltersForUITestLaunch()
         }

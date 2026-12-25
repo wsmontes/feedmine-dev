@@ -50,6 +50,16 @@ final class AssistantLibraryTests: XCTestCase {
         XCTAssertEqual(same.map(\.id), ["1", "2"], "and the system finds them again by id")
     }
 
+    /// What the reader clears leaves the phone's own search then, and not when the app next goes away.
+    func testClearingWhatWasReadOrSavedIsToldAtOnce() async throws {
+        let loader = FeedLoader(store: try FeedStore(inMemory: true))
+        var told = 0
+        loader.onReaderDataCleared = { told += 1 }
+        await loader.clearReadHistory()
+        await loader.clearAllBookmarks()
+        XCTAssertEqual(told, 2)
+    }
+
     func testTheBriefHasTheQuestionAndItsStories() async throws {
         let store = try FeedStore(inMemory: true)
         _ = await store.persistFetchedItems([item("1", "Housing crisis grows in Canada")])
@@ -65,7 +75,8 @@ final class AssistantLibraryTests: XCTestCase {
     func testTodayReadsWhatTheFeedDownloaded() async throws {
         let plan = try FeedPlanResolver(clock: SystemEditorialClock())
             .resolve(MainFeedPlan.plan(MainFeedPlan.Inputs(scopeKey: "preset=latest|box=-")), projections: .empty)
-        let fixture = try await RunningFixture(plan: plan)
+        let hourAgo = Date(timeIntervalSinceNow: -3_600).formatted(.iso8601)
+        let fixture = try await RunningFixture(plan: plan, englishDate: "", spanishDate: hourAgo)
         defer { fixture.close() }
         await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
         let store = try FeedStore(inMemory: true)
@@ -73,11 +84,16 @@ final class AssistantLibraryTests: XCTestCase {
             loader: FeedLoader(store: store), database: fixture.database, blockedWords: { [] }, languages: { ["es"] }
         )
         var today: [FeedItem] = []
-        for _ in 0..<40 where today.count < 2 {
-            today = await library.today(now: .distantPast.addingTimeInterval(86_400))
+        for _ in 0..<40 where today.isEmpty {
+            today = await library.today()
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertEqual(today.first?.title, "Una noticia de ejemplo en español", "the reader's language first")
+        let stored = await library.stories(about: "example")
+        XCTAssertEqual(stored.map(\.title), ["Example post in English"], "the undated one is there")
+        XCTAssertEqual(
+            today.map(\.title), ["Una noticia de ejemplo en español"],
+            "and may be years old: it is not today's"
+        )
         let again = await library.stories(ids: today.map(\.id))
         XCTAssertEqual(again.map(\.title), today.map(\.title))
         await fixture.full.teardown()

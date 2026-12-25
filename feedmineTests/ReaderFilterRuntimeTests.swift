@@ -846,7 +846,9 @@ final class RunningFixture {
     var descriptors: [V2AcquisitionSourceDescriptor] { V2AcquisitionSourceDescriptor.descriptors(for: [spanish, english]) }
     var sources: [String: FeedSource] { [english.id: english, spanish.id: spanish] }
 
-    init(plan: ResolvedFeedPlan) async throws {
+    init(
+        plan: ResolvedFeedPlan, englishDate: String = statedDate, spanishDate: String = statedDate
+    ) async throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("reader-filter-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -854,7 +856,8 @@ final class RunningFixture {
         StubURLProtocol.answer { request in
             let isEnglish = request.url?.lastPathComponent == "en.xml"
             return (200, ["ETag": "\"v1\""], Data(Self.rss(
-                title: isEnglish ? "Example post in English" : "Una noticia de ejemplo en español"
+                title: isEnglish ? "Example post in English" : "Una noticia de ejemplo en español",
+                date: isEnglish ? englishDate : spanishDate
             ).utf8))
         }
         let configuration = URLSessionConfiguration.ephemeral
@@ -895,12 +898,14 @@ final class RunningFixture {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    nonisolated static func rss(title: String?, audio: String? = nil) -> String {
+    nonisolated static let statedDate = "Mon, 15 Sep 2026 10:00:00 GMT"
+
+    nonisolated static func rss(title: String?, audio: String? = nil, date: String = statedDate) -> String {
         let item = title.map {
             """
             <item><title>\($0)</title>
             <link>https://example.test/\($0.count)</link><guid isPermaLink="false">\($0)</guid>
-            <pubDate>Mon, 15 Sep 2026 10:00:00 GMT</pubDate>\(audio.map {
+            \(date.isEmpty ? "" : "<pubDate>\(date)</pubDate>")\(audio.map {
                 "<enclosure url=\"\($0)\" type=\"audio/mpeg\" length=\"1\"/>"
             } ?? "")</item>
             """

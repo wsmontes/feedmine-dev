@@ -896,6 +896,7 @@ final class FeedLoader {
     func clearReadHistory() async {
         clearRuntimeHistory?()
         await store.clearReadHistory()
+        onReaderDataCleared?()
     }
 
     func readingStats() async -> FeedStore.ReadingStats { await store.readingStats() }
@@ -916,6 +917,9 @@ final class FeedLoader {
         store.clearAllFilters()
     }
 
+    /// The history or the saved stories are gone: whoever keeps a copy outside the app takes it out too.
+    @ObservationIgnored var onReaderDataCleared: (() -> Void)?
+
     /// Clears the history the launch's runtime keeps, installed by the runtime that owns the feed.
     @ObservationIgnored var clearRuntimeHistory: (() -> Void)?
 
@@ -926,6 +930,7 @@ final class FeedLoader {
     func clearAllBookmarks() async {
         await store.clearAllBookmarks()
         if let openBox = selectedBookmarkListID { selectedBookmarkListID = openBox }
+        onReaderDataCleared?()
     }
 
     func resetAllSourceToggles() {
