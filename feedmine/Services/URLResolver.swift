@@ -8,6 +8,7 @@ private enum DownloadLimit {
     static let feedDiscoveryHTML = 256_000  // HTML page for feed discovery
 
     static let lookupJSON = 1_000_000       // iTunes lookup response — JSON, tiny
+    static let episodesJSON = 4_000_000     // up to 200 episodes with their descriptions
 }
 
 /// Download with a byte ceiling. Streams the response body and aborts
@@ -455,5 +456,63 @@ actor URLResolver {
     func answersWithAFeed(_ urlString: String) async -> Bool {
         guard let url = URL(string: urlString) else { return false }
         return await firstPart(of: url)?.looksLikeFeedData ?? false
+    }
+}
+
+// MARK: - Apple Podcasts
+
+/// Where Apple Podcasts has an episode. Its own link for a feed only asks the reader to follow the podcast, so Apple's
+/// directory is asked by name, and only the podcast with this very feed is believed.
+enum ApplePodcasts {
+    struct Listing: Decodable {
+        var collectionId: Int?
+        var feedUrl: String?
+        var collectionViewUrl: String?
+        var trackName: String?
+        var trackViewUrl: String?
+        var episodeUrl: String?
+    }
+    private struct Answer: Decodable { let results: [Listing] }
+
+    /// The episode's page, or its podcast's; nil when Apple does not have the podcast or does not answer.
+    static func page(for item: FeedItem) async -> URL? {
+        guard let shows = await ask("search", ["media": "podcast", "limit": "50", "term": item.sourceTitle],
+                                    upTo: DownloadLimit.lookupJSON),
+              let show = show(withFeed: item.sourceURL, in: shows), let id = show.collectionId else { return nil }
+        let episodes = await ask("lookup", ["id": "\(id)", "entity": "podcastEpisode", "limit": "200"],
+                                 upTo: DownloadLimit.episodesJSON) ?? []
+        return address(episode(of: item, in: episodes)?.trackViewUrl) ?? address(show.collectionViewUrl)
+    }
+
+    static func show(withFeed feed: String, in shows: [Listing]) -> Listing? {
+        shows.first { $0.feedUrl.map(bare) == bare(feed) }
+    }
+
+    static func episode(of item: FeedItem, in episodes: [Listing]) -> Listing? {
+        let sound = item.audioURL.map(bare), title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return episodes.first { $0.episodeUrl != nil && $0.episodeUrl.map(bare) == sound }
+            ?? episodes.first { $0.trackName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .localizedCaseInsensitiveCompare(title) == .orderedSame }
+    }
+
+    /// Only a page of Apple Podcasts itself.
+    static func address(_ raw: String?) -> URL? {
+        raw.flatMap { URL(string: $0) }.flatMap { $0.scheme == "https" && $0.host() == "podcasts.apple.com" ? $0 : nil }
+    }
+
+    private static func bare(_ address: String) -> String {
+        var text = address.lowercased()
+        for start in ["https://", "http://", "www."] where text.hasPrefix(start) { text.removeFirst(start.count) }
+        while text.hasSuffix("/") { text.removeLast() }
+        return text
+    }
+
+    private static func ask(_ service: String, _ query: [String: String], upTo limit: Int) async -> [Listing]? {
+        var parts = URLComponents(string: "https://itunes.apple.com/\(service)")
+        var query = query
+        query["country"] = Locale.current.region?.identifier.count == 2 ? Locale.current.region?.identifier : "US"
+        parts?.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = parts?.url, let (data, _) = try? await boundedDownload(from: url, maxBytes: limit) else { return nil }
+        return try? JSONDecoder().decode(Answer.self, from: data).results
     }
 }

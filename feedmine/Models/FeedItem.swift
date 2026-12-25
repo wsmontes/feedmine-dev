@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import CryptoKit
 
 struct FeedItem: Identifiable, Sendable, Codable, Equatable {
@@ -560,13 +561,21 @@ extension FeedItem {
         }
         let page = web(url)
         if isPodcast {
-            // Apple Podcasts knows a podcast by its feed; there is no address that leads it to one episode.
+            // What Apple Podcasts makes of a feed. `open` asks Apple for the episode's own page first.
             var feed = web(sourceURL).flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
             feed?.scheme = "podcast"
             return [feed?.url.map { OutsideOffer(app: .podcasts, url: $0) }, page.map { OutsideOffer(app: .browser, url: $0) }]
                 .compactMap { $0 }
         }
         return page.map { [OutsideOffer(app: isYouTube ? .youTube : .browser, url: $0)] } ?? []
+    }
+
+    /// Opens the story there. A tap that may play here instead asks for `orElseHere`: a podcast Apple does not have is
+    /// better played than answered with a request to follow it.
+    @MainActor func open(_ offer: OutsideOffer, orElseHere: Bool = false) async -> Bool {
+        guard offer.app == .podcasts else { return await UIApplication.shared.open(offer.url) }
+        if let page = await ApplePodcasts.page(for: self) { return await UIApplication.shared.open(page) }
+        return orElseHere ? false : await UIApplication.shared.open(offer.url)
     }
 
     /// Where a tap opens this story, when the reader chose that for its kind.

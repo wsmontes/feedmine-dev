@@ -16,6 +16,8 @@ hosts. Like any browser, this shows them your IP address. Pages you open can set
 
 When you add an Apple Podcasts link, FeedMine asks Apple for that podcast's feed address.
 
+When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by the podcast's name.
+
 When you ask Claude or ChatGPT through a shortcut, your question and the stories about it go to that assistant.
 
 ## Deleting your data

@@ -596,7 +596,7 @@ struct OutsideOffersMenu: View {
     var body: some View {
         ForEach(item.outsideOffers, id: \.app) { offer in
             Button {
-                Task { if await UIApplication.shared.open(offer.url) { runtime.opened(itemID: item.id) } }
+                Task { if await item.open(offer) { runtime.opened(itemID: item.id) } }
             } label: {
                 Label(offer.app.actionName, systemImage: offer.app.symbol)
             }

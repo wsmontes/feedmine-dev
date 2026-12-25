@@ -885,7 +885,7 @@ struct FeedScreen: View {
             searchFocused = false
             loader.markAsClicked(item.id)
             Task {
-                if let offer = item.chosenOutside, await UIApplication.shared.open(offer.url) { return }
+                if let offer = item.chosenOutside, await item.open(offer, orElseHere: true) { return }
                 articleItem = item
             }
         } label: {

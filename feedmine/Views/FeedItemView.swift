@@ -235,7 +235,7 @@ struct FeedItemView: View {
     private func openOutside(orElse openHere: @escaping () -> Void) {
         guard let offer = item.chosenOutside else { return openHere() }
         Task {
-            if await UIApplication.shared.open(offer.url) { runtime.opened(itemID: item.id) } else { openHere() }
+            if await item.open(offer, orElseHere: true) { runtime.opened(itemID: item.id) } else { openHere() }
         }
     }
 

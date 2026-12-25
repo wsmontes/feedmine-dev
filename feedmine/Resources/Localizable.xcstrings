@@ -127266,6 +127266,244 @@
           }
         }
       }
+    },
+    "When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by the podcast’s name.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by the podcast’s name."
+          }
+        },
+        "en-AU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by the podcast’s name."
+          }
+        },
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by the podcast’s name."
+          }
+        },
+        "en-IN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by the podcast’s name."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عندما تفتح بودكاست في Apple Podcasts، يطلب FeedMine صفحته من Apple باستخدام اسم البودكاست."
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quan obres un pòdcast a Apple Podcasts, FeedMine en demana la pàgina a Apple amb el nom del pòdcast."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Když otevřete podcast v Apple Podcasts, FeedMine si od Applu vyžádá jeho stránku podle názvu podcastu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Når du åbner en podcast i Apple Podcasts, beder FeedMine Apple om dens side ud fra podcastens navn."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du einen Podcast in Apple Podcasts öffnest, fragt FeedMine Apple anhand des Podcast-Namens nach seiner Seite."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Όταν ανοίγετε ένα podcast στο Apple Podcasts, το FeedMine ζητά από την Apple τη σελίδα του με βάση το όνομα του podcast."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando abres un podcast en Apple Podcasts, FeedMine le pide a Apple su página usando el nombre del podcast."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando abres un pódcast en Apple Podcasts, FeedMine pide a Apple su página usando el nombre del pódcast."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kun avaat podcastin Apple Podcastsissa, FeedMine pyytää Applelta sen sivua podcastin nimellä."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lorsque vous ouvrez un balado dans Apple Podcasts, FeedMine demande sa page à Apple à partir du nom du balado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lorsque vous ouvrez un podcast dans Apple Podcasts, FeedMine demande sa page à Apple à partir du nom du podcast."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כשפותחים פודקאסט ב-Apple Podcasts, אפליקציית FeedMine מבקשת מ-Apple את הדף שלו לפי שם הפודקאסט."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जब आप कोई पॉडकास्ट Apple Podcasts में खोलते हैं, तो FeedMine पॉडकास्ट के नाम से Apple से उसका पेज माँगता है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kad otvorite podcast u aplikaciji Apple Podcasts, FeedMine od Applea traži njegovu stranicu prema nazivu podcasta."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amikor megnyitsz egy podcastot az Apple Podcastsban, a FeedMine a podcast neve alapján kéri el az oldalát az Apple-től."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat Anda membuka podcast di Apple Podcasts, FeedMine meminta halamannya kepada Apple berdasarkan nama podcast."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando apri un podcast in Apple Podcasts, FeedMine chiede ad Apple la sua pagina usando il nome del podcast."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ポッドキャストをApple Podcastsで開くと、FeedMineは番組名を使ってAppleにそのページを問い合わせます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "팟캐스트를 Apple Podcasts에서 열면 FeedMine이 팟캐스트 이름으로 Apple에 해당 페이지를 요청합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apabila anda membuka podcast dalam Apple Podcasts, FeedMine meminta halamannya daripada Apple menggunakan nama podcast."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Når du åpner en podkast i Apple Podcasts, ber FeedMine Apple om siden ut fra navnet på podkasten."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als je een podcast opent in Apple Podcasts, vraagt FeedMine Apple om de pagina aan de hand van de naam van de podcast."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gdy otwierasz podcast w Apple Podcasts, FeedMine prosi Apple o jego stronę na podstawie nazwy podcastu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando você abre um podcast no Apple Podcasts, o FeedMine pede à Apple a página dele usando o nome do podcast."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando abre um podcast no Apple Podcasts, o FeedMine pede à Apple a página dele através do nome do podcast."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Când deschizi un podcast în Apple Podcasts, FeedMine cere de la Apple pagina lui după numele podcastului."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Когда вы открываете подкаст в Apple Podcasts, FeedMine запрашивает у Apple его страницу по названию подкаста."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keď otvoríte podcast v Apple Podcasts, FeedMine si od Applu vyžiada jeho stránku podľa názvu podcastu."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "När du öppnar en podcast i Apple Podcasts ber FeedMine Apple om dess sida utifrån podcastens namn."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อคุณเปิดพอดแคสต์ใน Apple Podcasts แอป FeedMine จะขอหน้าของพอดแคสต์นั้นจาก Apple โดยใช้ชื่อพอดแคสต์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir podcast’i Apple Podcasts’te açtığınızda FeedMine, podcast’in adını kullanarak sayfasını Apple’dan ister."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коли ви відкриваєте подкаст в Apple Podcasts, FeedMine запитує в Apple його сторінку за назвою подкасту."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bạn mở một podcast trong Apple Podcasts, FeedMine hỏi Apple trang của podcast đó bằng tên podcast."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你在 Apple Podcasts 中打开播客时，FeedMine 会用播客名称向 Apple 查询其页面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你在 Apple Podcasts 中打開 Podcast 時，FeedMine 會用 Podcast 名稱向 Apple 查詢其頁面。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

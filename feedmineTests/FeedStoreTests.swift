@@ -4283,6 +4283,27 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(offers("tel:123"), [])
     }
 
+    /// Apple's directory answers a name with many podcasts: only the one with this feed counts, then its episode.
+    func testAnEpisodeIsFoundInApplePodcastsByItsFeedAndItsSound() {
+        func item(_ title: String, audio: String) -> FeedItem {
+            FeedItem(id: "e", sourceTitle: "Show", sourceURL: "https://s.example/feed/", category: "", title: title,
+                     excerpt: "", url: "", imageURL: nil, publishedAt: Date(), audioURL: audio, region: "global", language: nil)
+        }
+        let shows = [ApplePodcasts.Listing(collectionId: 1, feedUrl: "https://other.example/feed"),
+                     .init(collectionId: 2, feedUrl: "http://www.s.example/feed")]
+        XCTAssertEqual(ApplePodcasts.show(withFeed: "https://s.example/feed/", in: shows)?.collectionId, 2)
+        XCTAssertNil(ApplePodcasts.show(withFeed: "https://s.example/another", in: shows))
+        let episodes = [ApplePodcasts.Listing(feedUrl: "https://s.example/feed", trackName: "Show"),
+                        .init(trackName: "One", trackViewUrl: "1", episodeUrl: "https://cdn.example/1.mp3"),
+                        .init(trackName: "Two", trackViewUrl: "2", episodeUrl: "https://cdn.example/2.mp3")]
+        XCTAssertEqual(ApplePodcasts.episode(of: item("One", audio: "https://cdn.example/2.mp3"), in: episodes)?.trackViewUrl, "2")
+        XCTAssertEqual(ApplePodcasts.episode(of: item(" one", audio: "https://new.example/9.mp3"), in: episodes)?.trackViewUrl, "1")
+        XCTAssertNil(ApplePodcasts.episode(of: item("Three", audio: "https://new.example/9.mp3"), in: episodes))
+        XCTAssertNotNil(ApplePodcasts.address("https://podcasts.apple.com/us/podcast/x/id1?i=2"))
+        XCTAssertNil(ApplePodcasts.address("https://podcasts.apple.com.evil.example/x"))
+        XCTAssertNil(ApplePodcasts.address("tel:1"))
+    }
+
     /// A tap leaves FeedMine only for the kinds the reader chose.
     func testATapStaysInFeedMineUntilTheReaderChoosesOtherwise() {
         let keys = OutsideApp.allCases.map(\.key)
