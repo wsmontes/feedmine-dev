@@ -168,6 +168,23 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertTrue(picker.staticTexts["Everything"].exists, "Turned off, it stays off")
     }
 
+    /// Its pages are short, ending where only the sources nobody picked are left: the next one must be there in time.
+    func testHigherQualityHasNoEnd() {
+        launch()
+        choosePreset("Higher Quality")
+        var seen: Set<String> = []
+        XCTAssertTrue(waitUntil(45) { self.cards.count > 0 })
+        for _ in 1...30 {
+            app.swipeUp(velocity: 900)
+            for card in cards.allElementsBoundByIndex { seen.insert(card.identifier) }
+        }
+        XCTAssertTrue(waitUntil(20) {
+            self.app.swipeUp()
+            for card in self.cards.allElementsBoundByIndex { seen.insert(card.identifier) }
+            return seen.count >= 45
+        }, "Only \(seen.count) cards")
+    }
+
     func testASourceTurnedOffLeavesTheFeed() throws {
         launch()
         let card = try findCard()
