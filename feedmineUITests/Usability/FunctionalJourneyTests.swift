@@ -265,6 +265,18 @@ final class FunctionalJourneyTests: XCTestCase {
         XCTAssertTrue(waitUntil(30) { self.cards.count > 1 }, "The feed must come back")
     }
 
+    /// Talking to the news takes no setting up: the shortcuts are there, one tap from being added.
+    func testTheAssistantsAreOfferedInSettings() {
+        launch()
+        more("Settings")
+        let entry = app.buttons["Talk to your news"]
+        for _ in 0..<6 where !entry.isHittable || entry.frame.maxY > app.frame.height - 60 { app.swipeUp(velocity: 500) }
+        tap(entry, "Talk to your news")
+        XCTAssertTrue(app.buttons["add-shortcut-ChatGPT"].waitForExistence(timeout: 10))
+        tap(app.buttons["add-shortcut-Claude"], "Add shortcut")
+        XCTAssertTrue(shareSheet.waitForExistence(timeout: 20), "The shortcut must be on its way to Shortcuts")
+    }
+
     /// The introduction opened behind Settings, and the button seemed to do nothing.
     func testTheIntroductionCanBeSeenAgain() {
         launch()
