@@ -4869,3 +4869,82 @@ final class FeedStoreTests: XCTestCase {
     }
 
 }
+
+/// The words the reader does not want to see are kept from one launch to the next.
+@MainActor
+final class ContentFilterStoreTests: XCTestCase {
+    private var file: URL!
+    private var defaults: UserDefaults!
+    private let suite = "content-filter-tests"
+
+    override func setUp() {
+        file = FileManager.default.temporaryDirectory.appendingPathComponent("filters-\(UUID().uuidString).json")
+        defaults = UserDefaults(suiteName: suite)
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: file.appendingPathExtension("damaged"))
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    private func launch() -> ContentFilterStore { ContentFilterStore(file: file, defaults: defaults) }
+
+    func testFiltersSurviveTwoLaunches() throws {
+        let first = launch()
+        let templates = first.filters.count
+        XCTAssertGreaterThan(templates, 0)
+        first.addCustom(name: "Spoilers", keywords: ["finale"])
+        first.toggle(first.filters[0].id)
+        first.isEnabled = false
+        for _ in 0..<2 {
+            let next = launch()
+            XCTAssertEqual(next.filters.count, templates + 1)
+            XCTAssertEqual(next.filters.map(\.id), first.filters.map(\.id))
+            XCTAssertEqual(next.filters.first?.isEnabled, true)
+            XCTAssertEqual(next.filters.last?.keywords, ["finale"])
+            XCTAssertFalse(next.isEnabled)
+        }
+    }
+
+    /// Earlier versions emptied the list at every launch: the ready-made ones come back, turned off.
+    func testAnEmptiedListGetsItsTemplatesBackTurnedOff() throws {
+        try Data("[]".utf8).write(to: file)
+        let store = launch()
+        XCTAssertEqual(store.filters.count, ContentFilterStore.loadBundledTemplates().count)
+        XCTAssertFalse(store.filters.contains(where: \.isEnabled))
+    }
+
+    func testOneUnreadableFilterDoesNotTakeTheOthersWithIt() throws {
+        let kept = try JSONEncoder().encode(ContentFilter(name: "Kept", keywords: ["word"]))
+        let damaged = "[" + String(decoding: kept, as: UTF8.self) + ", {\"name\": 3}]"
+        try Data(damaged.utf8).write(to: file)
+        XCTAssertEqual(launch().filters.first?.name, "Kept")
+        XCTAssertEqual(
+            try String(contentsOf: file.appendingPathExtension("damaged"), encoding: .utf8), damaged,
+            "and what was there is still there"
+        )
+    }
+
+    /// One switch, one answer: the feed, the search and the followed terms all ask the same list.
+    func testTheMainSwitchTurnsEveryFilterOffEverywhere() throws {
+        let filters = ContentFilterStore.shared
+        let wasEnabled = filters.isEnabled
+        filters.isEnabled = true
+        filters.addCustom(name: "Zqx", keywords: ["zqxword"])
+        let added = try XCTUnwrap(filters.filters.last)
+        defer {
+            filters.removeCustom(added.id)
+            filters.isEnabled = wasEnabled
+        }
+        func declared() -> [String] { SurfaceContextAdapters.declaredContentFilters.flatMap(\.keywords) }
+        XCTAssertTrue(declared().contains("zqxword"))
+        let told = expectation(description: "the feed hears of the switch")
+        withObservationTracking { _ = declared() } onChange: { told.fulfill() }
+        filters.isEnabled = false
+        wait(for: [told], timeout: 1)
+        XCTAssertEqual(declared(), [])
+        XCTAssertEqual(filters.activeFilters.count, 0)
+    }
+}

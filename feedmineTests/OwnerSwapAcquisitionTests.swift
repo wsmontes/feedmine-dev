@@ -670,6 +670,21 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(item.id, CanonicalContentSearch.canonicalItemIDPrefix + "1")
         XCTAssertFalse(store.activeSearchDemandsOnlineContent, "a local index answer is not a network demand")
         XCTAssertEqual(store.sourceDemandCounters.demands, 0)
+
+        // Opened from here, it is in what the reader read: only the engine had it until now.
+        store.markAsClicked(item)
+        var opened: [FeedItem] = []
+        for _ in 0..<200 where opened.isEmpty {
+            opened = await store.openedItems(limit: 5)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(opened.map(\.title), ["First post"])
+        XCTAssertEqual(opened.map(\.id), [CanonicalContentSearch.durable(item).id], "under the id its card has")
+        XCTAssertEqual(opened.first?.audioURL, item.audioURL)
+
+        store.search("First post", includeSources: false, includeContents: true, demandOnlineContent: false)
+        await waitForSearch(store)
+        XCTAssertEqual(store.unifiedSearchResults.localItems.map(\.isRead), [true], "once, and as read")
     }
 
     // MARK: - The catalogue bridge

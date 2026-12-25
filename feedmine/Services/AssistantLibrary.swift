@@ -14,28 +14,33 @@ final class AssistantLibrary {
     private let feed: CanonicalContentSearch?
     private let blockedWords: () -> [String]
     private let languages: () -> [String]
+    /// Without a screen nobody has read which sources there are and which the reader turned off.
+    private let prepare: () async -> Void
     private var indexed: Int?
 
     init(
         loader: FeedLoader,
         database: RuntimeDatabase?,
         blockedWords: @escaping () -> [String] = {
-            ContentFilterStore.shared.isEnabled ? ContentFilterStore.shared.activeFilters.flatMap(\.keywords) : []
+            ContentFilterStore.shared.activeFilters.flatMap(\.keywords)
         },
         languages: @escaping () -> [String] = {
             Settings.filterLanguages.isEmpty ? Locale.preferredLanguages : Array(Settings.filterLanguages)
-        }
+        },
+        prepare: (() async -> Void)? = nil
     ) {
         self.loader = loader
         self.feed = database.map { CanonicalContentSearch(database: $0, registry: loader.sourceRegistry) }
         self.blockedWords = blockedWords
         self.languages = languages
+        self.prepare = prepare ?? { await loader.knowSources() }
     }
 
     // MARK: - What can be asked
 
     /// The last day's stories, one of each source before any second one, those the reader can read first.
     func today(limit: Int = 10, now: Date = Date()) async -> [FeedItem] {
+        await prepare()
         let recent = allowed(await feed?.latest(since: now.addingTimeInterval(-86_400), limit: 300) ?? [])
         let codes = Set(languages().compactMap { Locale.Language(identifier: $0).languageCode?.identifier })
         let readable = await Task.detached(priority: .userInitiated) {
@@ -96,8 +101,7 @@ final class AssistantLibrary {
 
     /// A question and the reader's own stories about it, as one text any assistant can answer from.
     func brief(for question: String) async -> String {
-        var items = await stories(about: question, limit: 12)
-        if items.isEmpty { items = await today(limit: 12) }
+        let items = await stories(about: question, limit: 12)
         let stories = items.enumerated().map { index, item in
             let date = item.statedDate.map { ", " + $0.formatted(.iso8601.year().month().day()) } ?? ""
             return ["\(index + 1). \(item.title) (\(item.sourceTitle)\(date))", String(item.excerpt.prefix(400)), item.url]
@@ -140,6 +144,7 @@ final class AssistantLibrary {
 
     private func matching(_ expression: SearchExpression) async -> [FeedItem] {
         guard expression.canSearch else { return [] }
+        await prepare()
         return allowed(await loader.storedStories(matching: expression, feed: feed))
     }
 

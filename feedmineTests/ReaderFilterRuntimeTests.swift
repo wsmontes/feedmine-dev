@@ -329,6 +329,26 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         await fixture.full.teardown()
     }
 
+    /// Back to the filters of the page before the others were in place: the others do not arrive afterwards.
+    func testFiltersChangedBackAtOnceStayAsTheyWere() async throws {
+        let everything = try plan()
+        let fixture = try await RunningFixture(plan: everything)
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        let before = try XCTUnwrap(fixture.full.currentPlan()).editorialRevision
+
+        let english = try plan(languages: ["en"])
+        let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: [fixture.english])
+        let away = Task { await fixture.full.planReplaced(english, descriptors: descriptors) }
+        await Task.yield()
+        let current = try XCTUnwrap(fixture.full.currentPlan())
+        XCTAssertEqual(current.editorialRevision, before, "the others are on their way")
+        await fixture.full.planReplaced(current, descriptors: fixture.descriptors)
+        await away.value
+        XCTAssertEqual(fixture.full.currentPlan()?.editorialRevision, before)
+        await fixture.full.teardown()
+    }
+
     /// Images are kept up to a limit, and leaving the app is when it is applied, not every single time.
     func testLeavingTheAppReleasesImagesOverTheLimit() async throws {
         let fixture = try await RunningFixture(plan: try plan())

@@ -572,7 +572,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             _ = loader.selectedContentType
             _ = loader.selectedLanguages
             _ = loader.selectedNodeIDs
-            _ = ContentFilterStore.shared.filters
+            _ = SurfaceContextAdapters.declaredContentFilters
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isCatalogueObservationAttached else { return }
@@ -932,6 +932,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         Task { @MainActor in
             _ = await bridge.reconcileForLaunch()
         }
+        loader.markBookmarksInRuntime = { _ = await bridge.reconcileForLaunch() }
         return RuntimeCardUserActions(
             cards: full.repository,
             userState: bridge,
@@ -988,6 +989,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         // next launch does not compose would search an index nothing writes.
         loader?.useCanonicalContentSearch(nil)
         loader?.clearRuntimeHistory = nil
+        loader?.markBookmarksInRuntime = nil
         loader?.runtimePage = nil
         presentation.detach()
         refreshTask?.cancel()

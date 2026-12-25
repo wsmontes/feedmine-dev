@@ -136,7 +136,7 @@ struct SettingsSheetView: View {
                         SpreadRow {
                             Label("Content Filters", systemImage: "eye.slash.fill")
                         } value: {
-                            let count = ContentFilterStore.shared.filters.filter(\.isEnabled).count
+                            let count = ContentFilterStore.shared.activeFilters.count
                             if count > 0 {
                                 Text("\(count) active")
                                     .font(.caption)

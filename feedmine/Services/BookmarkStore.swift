@@ -223,6 +223,28 @@ final class BookmarkStore {
     func clearAllBookmarks() async {
         do {
             try await userDB.write { db in
+                // Each one is a removal like any other: it is what takes the mark off in the feed's own database, now or
+                // at the next launch.
+                let saved = try Row.fetchAll(db, sql: """
+                    SELECT item_id, list_id FROM bookmark_item
+                    UNION
+                    SELECT subject_id, json_extract(payload_json, '$.listID') FROM user_operation
+                    WHERE kind = 'bookmark.set' AND json_extract(payload_json, '$.wanted')
+                    """)
+                let now = Int(Date().timeIntervalSince1970)
+                for row in saved {
+                    guard let listID: Int64 = row["list_id"] else { continue }
+                    try db.execute(sql: """
+                        INSERT INTO user_operation
+                            (operation_id, kind, subject_id, payload_json, state, created_at, applied_at)
+                        VALUES (?, 'bookmark.set', ?, ?, ?, ?, ?)
+                        """, arguments: [
+                            UUID().uuidString, row["item_id"] as String,
+                            Self.operationPayload(wanted: false, listID: listID),
+                            BookmarkOperationState.applied.rawValue, now, now
+                        ])
+                }
+                // Their copies go with them (`v12_bookmark_copies`).
                 try db.execute(sql: "DELETE FROM bookmark_item")
             }
             try await synchronizeRetentionPins()

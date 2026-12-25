@@ -882,7 +882,7 @@ struct FeedScreen: View {
     private func searchContentRow(_ item: FeedItem, saved: Bool) -> some View {
         Button {
             searchFocused = false
-            loader.markAsClicked(item.id)
+            loader.markAsClicked(item)
             Task {
                 if let offer = item.chosenOutside, await item.open(offer, orElseHere: true) { return }
                 articleItem = item

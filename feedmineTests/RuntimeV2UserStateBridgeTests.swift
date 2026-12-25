@@ -275,6 +275,42 @@ final class RuntimeV2UserStateBridgeTests: XCTestCase {
         )
     }
 
+    // MARK: - Clearing everything
+
+    /// Cleared is gone: from every box, the copies kept to read offline, and what the feed and the search mark.
+    func testClearingEveryBookmarkLeavesNoCopyAndNoMark() async throws {
+        let article = item(id: "item-clear")
+        let defaultList = await store.bookmarkStore.defaultListID()
+        let secondList = try await store.bookmarkStore.createBookmarkList(name: "Second box")
+        for (index, list) in [defaultList, secondList].enumerated() {
+            _ = await bridge.setBookmarked(
+                itemID: article.id, wanted: true, operationID: "op-clear-\(index)", listID: list,
+                snapshot: BookmarkSnapshot(item: article, listID: list, at: fixedDate), at: fixedDate
+            )
+        }
+
+        await store.clearAllBookmarks()
+
+        for list in [defaultList, secondList] {
+            let copies = try await store.bookmarkStore.bookmarkSnapshots(listID: list)
+            XCTAssertEqual(copies.map(\.title), [], "the copy goes with the bookmark")
+        }
+        // The process may end here: the next launch puts the other database right.
+        _ = await bridge.reconcileForLaunch()
+        let projections = UserStateProjectionStore(database: runtimeDatabase)
+        XCTAssertEqual(try projections.projection(kind: .bookmark, subjectID: article.id)?.wanted, false)
+        for list in [defaultList, secondList] {
+            XCTAssertEqual(
+                try projections.listMembership(
+                    listKey: UserStateBridge.listKey(for: list), subjectID: article.id
+                )?.wanted,
+                false
+            )
+        }
+        let saved = try await store.bookmarkStore.isBookmarkedAnywhere(itemID: article.id)
+        XCTAssertFalse(saved)
+    }
+
     // MARK: - Crash between the two databases
 
     func testCrashBetweenTheDatabasesIsRepairedByReconcile() async throws {

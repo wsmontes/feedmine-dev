@@ -456,6 +456,22 @@ final class UserStateStore {
             try db.create(index: "idx_user_operation_state", on: "user_operation", columns: ["state"])
         }
 
+        migrator.registerMigration("v12_bookmark_copies") { db in
+            // The copy kept to read a bookmark offline is the bookmark's: it goes when the bookmark does, whatever
+            // took it out. Clearing all of them used to leave the copies behind, and those go now.
+            let orphans = """
+                DELETE FROM bookmark_snapshot WHERE NOT EXISTS (
+                    SELECT 1 FROM bookmark_item AS kept
+                    WHERE kept.list_id = bookmark_snapshot.list_id AND kept.item_id = bookmark_snapshot.item_id)
+                """
+            try db.execute(sql: orphans)
+            try db.execute(sql: """
+                CREATE TRIGGER IF NOT EXISTS bookmark_copy_goes_with_it AFTER DELETE ON bookmark_item BEGIN
+                    DELETE FROM bookmark_snapshot WHERE list_id = OLD.list_id AND item_id = OLD.item_id;
+                END
+                """)
+        }
+
         try migrator.migrate(db)
     }
 

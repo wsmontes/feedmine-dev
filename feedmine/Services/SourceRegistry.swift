@@ -974,6 +974,16 @@ final class SourceRegistry {
 
     // MARK: - Load
 
+    @ObservationIgnored private var loading: Task<Void, Never>?
+
+    /// Loads the catalogue, or joins the load already under way: the screen and Siri can both ask for it at once.
+    func loadCatalogue(adding added: [FeedSource]) async {
+        let task = loading ?? Task { await loadFromOPML(adding: added) }
+        loading = task
+        await task.value
+        if loading == task { loading = nil }
+    }
+
     /// - Parameter added: the reader's own sources, which join the catalogue in the same pass: as a second one they
     ///   made everything that follows the list work twice at each launch.
     func loadFromOPML(adding added: [FeedSource] = []) async {

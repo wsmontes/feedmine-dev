@@ -345,7 +345,24 @@ final class CatalogIdentityContractTests: XCTestCase {
         var imported = try store.userRepo.loadImportedSources()
         XCTAssertEqual(imported.count, 1, "Should have 1 imported source in SQLite")
 
+        _ = await store.persistFetchedItems(["kept", "loose"].map { id in
+            FeedItem(id: id, sourceTitle: "A feed", sourceURL: "https://example.com/feed.xml?auth=secret", category: "News",
+                     title: "Zeppelin \(id)", excerpt: "", url: "https://example.com/\(id)", imageURL: nil,
+                     publishedAt: Date(), region: "global")
+        })
+        try await store.toggleBookmark(itemID: "kept")
+        func found() async throws -> UnifiedSearchResults {
+            store.search("zeppelin", includeSources: false, demandOnlineContent: false)
+            for _ in 0..<400 where store.isSearchLoading { try await Task.sleep(for: .milliseconds(5)) }
+            return store.unifiedSearchResults
+        }
+        let before = try await found()
+        XCTAssertEqual(before.localItems.map(\.id), ["loose"])
+
         await loader.removeAddedSource("https://example.com/feed.xml?auth=secret")
+        let after = try await found()
+        XCTAssertEqual(after.localItems.map(\.id), [], "a source taken away does not come back in a search")
+        XCTAssertEqual(after.savedItems.map(\.id), ["kept"], "what the reader saved from it is theirs")
         XCTAssertEqual(loader.addedSources.count, 0)
         XCTAssertFalse(loader.removedSourceURLs.isEmpty, "its cards leave the page on screen")
 
@@ -357,5 +374,7 @@ final class CatalogIdentityContractTests: XCTestCase {
         relaunched.importPipeline = loader.importPipeline
         _ = await relaunched.importFeeds(urls: ["https://example.com/feed.xml?auth=secret"])
         XCTAssertTrue(FeedLoader(store: store).removedSourceURLs.isEmpty, "added again, it is back")
+        let back = try await found()
+        XCTAssertEqual(back.localItems.map(\.id), ["loose"])
     }
 }

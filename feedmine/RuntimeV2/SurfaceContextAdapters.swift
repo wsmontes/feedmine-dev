@@ -90,11 +90,12 @@ final class SurfaceContextAdapters {
     /// The content filters the reader has enabled, in the plan's vocabulary.
     ///
     /// `ContentFilterStore` stays the owner of this durable state (recon §4): the adapter reads it and
-    /// states it, and a filter the reader switched off is not part of the plan. An enabled filter is
+    /// states it, and a filter the reader switched off, alone or with the main switch, is not part of the plan. An enabled filter is
     /// hard eligibility — the store's model hides matches rather than scoring them down — so it maps
     /// to a mandatory filter, never to a soft preference.
     static var declaredContentFilters: [FeedDomain.ContentFilter] {
-        ContentFilterStore.shared.filters.compactMap { filter in
+        guard ContentFilterStore.shared.isEnabled else { return [] }
+        return ContentFilterStore.shared.filters.compactMap { filter in
             guard filter.isEnabled, !filter.keywords.isEmpty else { return nil }
             return try? FeedDomain.ContentFilter(
                 filterID: filter.templateKey ?? filter.name,

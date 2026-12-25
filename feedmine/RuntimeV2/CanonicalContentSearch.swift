@@ -145,9 +145,24 @@ final class CanonicalContentSearch {
         }
     }
 
+    /// The reader opened a story found here: the feed knows it as read too.
+    func opened(_ story: FeedItem) {
+        let userState = userState
+        Task.detached {
+            do {
+                try userState.apply(
+                    kind: .read, subjectID: story.id, wanted: true, operationID: UUID().uuidString, at: Date()
+                )
+            } catch {
+                Log.db.error("opened from the search, not marked in the feed: \(error.localizedDescription)")
+            }
+        }
+    }
+
     /// The same story under its durable id.
     static func durable(_ item: FeedItem) -> FeedItem {
-        FeedItem(
+        guard item.id.hasPrefix(canonicalItemIDPrefix) else { return item }
+        return FeedItem(
             id: userStateSubjectID(for: item), sourceTitle: item.sourceTitle, sourceURL: item.sourceURL,
             category: item.category, title: item.title, excerpt: item.excerpt, url: item.url, imageURL: item.imageURL,
             publishedAt: item.publishedAt, audioURL: item.audioURL, region: item.region, language: item.language

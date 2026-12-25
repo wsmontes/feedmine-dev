@@ -73,6 +73,8 @@ final class FeedStore {
     private var cardPreparationTask: Task<Void, Never>?
     let networkMonitor = NetworkMonitor()
     let userRepo: UserStateStore
+    /// The sources the reader added and then took away: what is stored of them is not shown again.
+    @ObservationIgnored lazy var removedSourceURLs = userRepo.removedSourceURLs()
     let bookmarkStore: BookmarkStore
     let smartFeedStore: SmartFeedStore
     let curatedFeedStore: CuratedFeedStore
@@ -656,11 +658,9 @@ final class FeedStore {
     /// deliberately excluded, because it changes on every interaction and a
     /// signature that volatile would leave the cache permanently unreachable.
     var pageCacheSignature: String {
-        let contentFilterKey = ContentFilterStore.shared.isEnabled
-            ? ContentFilterStore.shared.activeFilters
-                .map { "\($0.id):\($0.keywords.joined(separator: ","))" }
-                .joined(separator: "|")
-            : ""
+        let contentFilterKey = ContentFilterStore.shared.activeFilters
+            .map { "\($0.id):\($0.keywords.joined(separator: ","))" }
+            .joined(separator: "|")
         return [
             activePreset.cacheKey,
             activeRegion ?? "",
@@ -768,8 +768,7 @@ final class FeedStore {
     /// re-check it after the pass.
     private func activeContentFiltersForFilterPass()
         -> (filters: [(id: UUID, keywords: [String])], key: String) {
-        let filters = ContentFilterStore.shared.isEnabled
-            ? ContentFilterStore.shared.activeFilters : []
+        let filters = ContentFilterStore.shared.activeFilters
         if filters.isEmpty {
             contentFilterExcludeCache.removeAll()
         }
@@ -2203,7 +2202,7 @@ final class FeedStore {
         }
 
         let endOPMLMetric = FeedMetrics.beginInterval("OPML.load")
-        await registry.loadFromOPML(adding: storedAddedSources())
+        await registry.loadCatalogue(adding: storedAddedSources())
         // The runtime's first page waits for the filters. Only a saved topic needs the taxonomy to be
         // validated, so every other launch settles them here rather than after the taxonomy is built.
         if !legacyOwnsMainFeedPage, Settings.filterTaxonomyNodes.isEmpty {
@@ -4125,7 +4124,7 @@ final class FeedStore {
         unifiedSearchResults = UnifiedSearchResults(
             sources: bestSourcesFirst(shown, names: names),
             savedItems: readersLanguageFirst(applyFilters(rawResults.savedItems, searching: true), \.language),
-            localItems: readersLanguageFirst(applyFilters(rawResults.localItems, searching: true), \.language)
+            localItems: readersLanguageFirst(found(rawResults.localItems), \.language)
         )
         isSearchLoading = false
         FeedMetrics.stopwatch("search end")
@@ -4193,12 +4192,18 @@ final class FeedStore {
     /// A podcast named after the term brings hundreds, which its own page shows; the list is everyone's.
     private static let searchStoriesPerSource = 10
 
+    /// What a search may show of these stories. Those of a source the reader took away are not, unless saved.
+    private func found(_ items: [FeedItem]) -> [FeedItem] {
+        applyFilters(items, searching: true)
+            .filter { !removedSourceURLs.contains(OPMLParser.normalizeURL($0.sourceURL)) }
+    }
+
     /// Adds what a source just brought below what is already listed: a row on screen never moves.
     private func listFindings(_ found: [FeedItem]) {
         let listed = unifiedSearchResults.savedItems + unifiedSearchResults.localItems
         var ids = Set(listed.map(\.id))
         var links = Set(listed.map(\.url).filter { !$0.isEmpty })
-        let new = applyFilters(found, searching: true)
+        let new = self.found(found)
             .sorted { ($0.statedDate ?? .distantPast) > ($1.statedDate ?? .distantPast) }
             .filter { ids.insert($0.id).inserted && ($0.url.isEmpty || links.insert($0.url).inserted) }
             .prefix(Self.searchStoriesPerSource)
@@ -4628,7 +4633,15 @@ final class FeedStore {
         }
     }
 
-    func markAsClicked(_ itemID: String) {
+    /// A story opened from a search. The feed may be the only one to have it: the reader's own database keeps it from
+    /// here on, under the id its card has.
+    func markAsClicked(_ item: FeedItem) {
+        let story = CanonicalContentSearch.durable(item)
+        markAsClicked(story.id, keeping: story)
+        searchEngine.canonicalContentSearch?.opened(story)
+    }
+
+    func markAsClicked(_ itemID: String, keeping story: FeedItem? = nil) {
         let wasAlreadyClicked = clickedItemIDs.contains(itemID)
         let clickedItem = visibleItems.first(where: { $0.id == itemID })
         readItemIDs.insert(itemID)
@@ -4639,8 +4652,10 @@ final class FeedStore {
             display.mutateVisibleItem(at: idx) { $0.isRead = true }
         }
         let now = Int(Date().timeIntervalSince1970)
+        let record = story.map { FeedItemRecord(from: $0, region: $0.region, language: $0.language) }
         Task {
             try await db.write { db in
+                try record?.insert(db, onConflict: .ignore)
                 try db.execute(sql: """
                     UPDATE feed_item
                     SET is_read = 1, opened_at = ?, clicked_at = ?,
@@ -6418,13 +6433,18 @@ final class FeedStore {
         )
     }
 
+    func knowSources() async {
+        guard usesPersistentStorage, registry.sources.isEmpty else { return }
+        await registry.loadCatalogue(adding: storedAddedSources())
+    }
+
     /// Prepares only the catalog structures required to evaluate saved Smart
     /// Feed definitions. Unlike normal startup, this does not start the main
     /// feed runway, image prefetching, catalog updates, or regular refresh.
     func prepareForBackgroundSmartFeedRefresh() async {
         guard usesPersistentStorage else { return }
         if registry.sources.isEmpty {
-            await registry.loadFromOPML(adding: storedAddedSources())
+            await registry.loadCatalogue(adding: storedAddedSources())
             reservoir.sourceRegionMap = registry.regionMap
         }
         if TaxonomyStore.shared.flatIndex.isEmpty {
@@ -7662,7 +7682,8 @@ final class FeedStore {
             return false
         }
         // As in the search: only a source the reader switched off is left out.
-        if definition.sourceCollectionID == nil, registry.isSourceExplicitlyDisabled(item.sourceURL) { return false }
+        if definition.sourceCollectionID == nil,
+           registry.isSourceExplicitlyDisabled(item.sourceURL) || removedSourceURLs.contains(sourceURL) { return false }
         if let region = definition.region,
            item.region != region,
            !item.region.hasPrefix(region + "/") {

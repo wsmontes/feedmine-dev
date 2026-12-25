@@ -37,6 +37,28 @@ final class AssistantLibraryTests: XCTestCase {
         XCTAssertEqual(found.map(\.id), ["1"])
     }
 
+    /// Siri can ask before any screen has loaded the catalogue, and with it what the reader turned off.
+    func testNothingIsToldBeforeWhatTheReaderTurnedOffIsKnown() async throws {
+        let store = try FeedStore(inMemory: true)
+        _ = await store.persistFetchedItems([
+            item("1", "Budget vote today"), item("2", "Budget abroad", source: "https://off.com/feed")
+        ])
+        defer { if !store.registry.isSourceEnabled("https://off.com/feed") { store.registry.toggleSource("https://off.com/feed") } }
+        let library = AssistantLibrary(
+            loader: FeedLoader(store: store), database: nil, blockedWords: { [] }, languages: { ["en"] },
+            prepare: {
+                await Task.yield()
+                guard store.registry.sources.isEmpty else { return }
+                store.registry.append([
+                    FeedSource(title: "Off", url: "https://off.com/feed", category: "News", region: "global")
+                ])
+                store.registry.toggleSource("https://off.com/feed")
+            }
+        )
+        let found = await library.stories(about: "budget")
+        XCTAssertEqual(found.map(\.id), ["1"])
+    }
+
     func testSavedStoriesComeFromEveryBoxTheLatestFirst() async throws {
         let store = try FeedStore(inMemory: true)
         _ = await store.persistFetchedItems([item("1", "First"), item("2", "Second"), item("3", "Never saved")])
@@ -94,6 +116,9 @@ final class AssistantLibraryTests: XCTestCase {
             today.map(\.title), ["Una noticia de ejemplo en español"],
             "and may be years old: it is not today's"
         )
+        let brief = await library.brief(for: "volcano")
+        XCTAssertTrue(brief.contains("(none)"), "today's news about something else do not answer it:\n\(brief)")
+        XCTAssertFalse(brief.contains("Una noticia"))
         let again = await library.stories(ids: today.map(\.id))
         XCTAssertEqual(again.map(\.title), today.map(\.title))
         await fixture.full.teardown()

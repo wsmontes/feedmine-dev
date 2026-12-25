@@ -311,6 +311,9 @@ final class FeedLoader {
 
     // MARK: - What the assistants read
 
+    /// Which sources there are, and which the reader turned off, for whoever asks before a screen has read them.
+    func knowSources() async { await store.knowSources() }
+
     func storedStories(matching expression: SearchExpression, feed: CanonicalContentSearch?) async -> [FeedItem] {
         // A process opened without a screen has no session to install the feed's index.
         if store.searchEngine.canonicalContentSearch == nil { useCanonicalContentSearch(feed) }
@@ -870,12 +873,16 @@ final class FeedLoader {
     /// Clears the history the launch's runtime keeps, installed by the runtime that owns the feed.
     @ObservationIgnored var clearRuntimeHistory: (() -> Void)?
 
+    /// Brings the launch's runtime up to date with what is saved, installed by the runtime that owns the feed.
+    @ObservationIgnored var markBookmarksInRuntime: (() async -> Void)?
+
     /// The page the launch's runtime has published, installed by that runtime. The store's own page stays
     /// empty in that mode, because the store acquires nothing.
     @ObservationIgnored var runtimePage: (() -> [MainFeedRow])?
 
     func clearAllBookmarks() async {
         await store.clearAllBookmarks()
+        await markBookmarksInRuntime?()
         if let openBox = selectedBookmarkListID { selectedBookmarkListID = openBox }
         onReaderDataCleared?()
     }
@@ -1239,6 +1246,7 @@ final class FeedLoader {
     func markAsSeen(_ itemID: String) { store.markAsSeen(itemID) }
     func markAsRead(_ itemID: String) { store.markAsRead(itemID) }
     func markAsClicked(_ itemID: String) { store.markAsClicked(itemID) }
+    func markAsClicked(_ item: FeedItem) { store.markAsClicked(item) }
     func learn(fromOpening item: FeedItem) async { await store.learnCuratedPreference(from: item) }
     func markAsUnread(_ itemID: String) { store.markAsUnread(itemID) }
     func isRead(_ itemID: String) -> Bool { store.readItemIDs.contains(itemID) }
@@ -1451,10 +1459,10 @@ final class FeedLoader {
 
     /// Taken away by the reader: their cards leave the page on screen, and those stored do not come back at the
     /// next launch.
-    @ObservationIgnored private(set) lazy var removedSourceURLs = store.userRepo.removedSourceURLs()
+    var removedSourceURLs: Set<String> { store.removedSourceURLs }
 
     private func keepRemoved(_ urls: Set<String>) {
-        removedSourceURLs = urls
+        store.removedSourceURLs = urls
         do {
             try store.userRepo.saveRemovedSourceURLs(urls)
         } catch {

@@ -883,11 +883,12 @@ final class V2FullRuntime {
         guard plan.context == contextKey else { return }
         // A change that resolves the same revision is not a change: the reader's inputs may have moved
         // through a value and back (a preset round trip), and composing for that would replace the page
-        // they are on to publish the same view again.
-        guard plan.editorialRevision != self.plan.current()?.plan.editorialRevision else { return }
-        // Filters restored late, or changed and changed back, may be the ones the stored page was written under.
+        // they are on to publish the same view again. It is still the last word: another plan on its way here
+        // does not arrive after it.
         planChanges += 1
         let change = planChanges
+        guard plan.editorialRevision != self.plan.current()?.plan.editorialRevision else { return }
+        // Filters restored late, or changed and changed back, may be the ones the stored page was written under.
         var plan = plan
         if let stored = await storedEdition(for: plan.context),
            stored.editorialRevision != plan.editorialRevision,
