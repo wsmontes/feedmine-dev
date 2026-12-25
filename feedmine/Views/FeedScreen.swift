@@ -1408,7 +1408,8 @@ struct FeedScreen: View {
         let rest = { (seconds: Double) in try? await Task.sleep(for: .seconds(seconds)) }
         let languages = loader.selectedLanguages, kind = loader.selectedContentType
         await rest(10)
-        for _ in 1...2 {
+        let searchesOnly = ProcessInfo.processInfo.arguments.contains("-journeySearch")
+        for _ in 0..<(searchesOnly ? 0 : 2) {
             for type in [FeedLoader.ContentType.video, .audio, .text, .all] {
                 FeedMetrics.stopwatch("step \(type.rawValue)")
                 loader.applyFilterDraft(type: type, mood: loader.selectedMood, languages: languages)

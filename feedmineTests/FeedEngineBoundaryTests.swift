@@ -619,6 +619,7 @@ final class RSSFetcherTextSanitizerTests: XCTestCase {
         XCTAssertEqual(shown("<!-- wp:paragraph {\"a\">1} -->Text"), "Text")
         XCTAssertEqual(shown("Cut short <style>.a { gap"), "Cut short")
         XCTAssertEqual(shown("How the <style> tag works"), "How the tag works")
+        XCTAssertEqual(shown("  Plain\n text > all "), "Plain text > all", "and plain text is only tidied")
     }
 
     func testDisplayExcerptStripsMarkupAndCapsAtAWordBoundary() {

@@ -75,10 +75,8 @@ final class CanonicalContentSearch {
         }
         // Hundreds of texts to clean: away from the main actor, with the catalogue as it is now.
         let catalogue = registry.lookupSnapshot().sourcesByNormalizedURL
-        let baseItems = await Task.detached(priority: .userInitiated) {
-            hits.map { Self.item(for: $0, in: catalogue) }
-        }.value
-        let subjectIDs = baseItems.map(Self.userStateSubjectID(for:))
+        let known = await Self.items(for: hits, in: catalogue)
+        let baseItems = known.map(\.item), subjectIDs = known.map(\.subjectID)
         async let bookmarkTask = userState.projections(kind: .bookmark, subjectIDs: subjectIDs)
         async let readTask = userState.projections(kind: .read, subjectIDs: subjectIDs)
         let bookmarks = (try? await bookmarkTask) ?? [:]
@@ -97,7 +95,7 @@ final class CanonicalContentSearch {
     /// A V2-only hit has no `legacy_item_map` row until an action needs one. The action bridge derives
     /// that subject from source + link/title/date, so Search must use the same derivation instead of its
     /// display-only `origin:<record>` id. Once an alias exists, `item.id` is already that same subject.
-    private static func userStateSubjectID(for item: FeedItem) -> String {
+    private nonisolated static func userStateSubjectID(for item: FeedItem) -> String {
         if !item.id.hasPrefix(canonicalItemIDPrefix) { return item.id }
         return FeedItem.generateID(
             sourceURL: item.sourceURL,
@@ -106,6 +104,27 @@ final class CanonicalContentSearch {
             title: item.title,
             publishedAt: item.publishedAt
         )
+    }
+
+    /// Every core cleans its share: a reader waits for this at each letter typed.
+    @concurrent
+    private nonisolated static func items(
+        for hits: [CanonicalSearchHit], in catalogue: [String: FeedSource]
+    ) async -> [(item: FeedItem, subjectID: String)] {
+        let share = 24
+        return await withTaskGroup(of: (Int, [(item: FeedItem, subjectID: String)]).self) { group in
+            for start in stride(from: 0, to: hits.count, by: share) {
+                group.addTask {
+                    (start, hits[start..<min(start + share, hits.count)].map {
+                        let item = item(for: $0, in: catalogue)
+                        return (item, userStateSubjectID(for: item))
+                    })
+                }
+            }
+            var shares: [Int: [(item: FeedItem, subjectID: String)]] = [:]
+            for await (start, items) in group { shares[start] = items }
+            return shares.sorted { $0.key < $1.key }.flatMap(\.value)
+        }
     }
 
     /// The same story under its durable id.

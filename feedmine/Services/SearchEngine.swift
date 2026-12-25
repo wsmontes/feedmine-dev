@@ -270,16 +270,16 @@ final class SearchEngine {
             return .empty
         }
 
-        // The catalogue is a database of its own: it answers while the stories are looked up.
+        // The catalogue, the feed and the reader's own stories are databases of their own: all three are asked at once.
         async let listed = includeSources ? searchSources(expression, isTyping: isTyping) : []
+        async let feed = includeContents ? feedItems(expression, isTyping: isTyping) : []
+        async let own = includeContents ? ownItems(expression, isTyping: isTyping) : []
         let savedIDs = includeContents ? await loadBookmarkedIDs() : []
         FeedMetrics.stopwatch("search bookmarks read")
         let savedRecords = includeContents
             ? await searchSavedRecords(expression, itemIDs: savedIDs, isTyping: isTyping)
             : []
-        let localItems = includeContents
-            ? await localContentItems(expression, excluding: savedIDs, isTyping: isTyping)
-            : []
+        let localItems = Self.merged(own: await own, feed: await feed, excluding: savedIDs)
         FeedMetrics.stopwatch("search stories read")
         return UnifiedSearchResults(
             sources: await listed,
@@ -302,19 +302,7 @@ final class SearchEngine {
     }
 
     /// The local half of a search: what the feed stored and what the reader's own surfaces did, each story once.
-    private func localContentItems(
-        _ expression: SearchExpression,
-        excluding savedIDs: Set<String>,
-        isTyping: Bool
-    ) async -> [FeedItem] {
-        let own = await searchLocalRecords(expression, isTyping: isTyping).map {
-            $0.toFeedItem().stamped(readItemIDs: $0.isRead ? [$0.id] : [], bookmarkItemIDs: [])
-        }
-        FeedMetrics.stopwatch("search own read")
-        let feed = await canonicalContentSearch?.items(
-            matching: Self.canonicalContentFTSQuery(for: expression, isTyping: isTyping),
-            limit: Self.localContentLimit
-        ) ?? []
+    private static func merged(own: [FeedItem], feed: [FeedItem], excluding savedIDs: Set<String>) -> [FeedItem] {
         var ids = savedIDs
         var links = Set<String>()
         let all = (own + feed).filter {
@@ -322,6 +310,21 @@ final class SearchEngine {
         }
         guard !feed.isEmpty else { return Array(all.prefix(Self.localContentResultCount)) }
         return Array(all.sorted { $0.publishedAt > $1.publishedAt }.prefix(Self.localContentResultCount))
+    }
+
+    private func ownItems(_ expression: SearchExpression, isTyping: Bool) async -> [FeedItem] {
+        let items = await searchLocalRecords(expression, isTyping: isTyping).map {
+            $0.toFeedItem().stamped(readItemIDs: $0.isRead ? [$0.id] : [], bookmarkItemIDs: [])
+        }
+        FeedMetrics.stopwatch("search own read")
+        return items
+    }
+
+    private func feedItems(_ expression: SearchExpression, isTyping: Bool) async -> [FeedItem] {
+        await canonicalContentSearch?.items(
+            matching: Self.canonicalContentFTSQuery(for: expression, isTyping: isTyping),
+            limit: Self.localContentLimit
+        ) ?? []
     }
 
     private func searchSavedRecords(

@@ -1444,6 +1444,8 @@ enum FeedTextSanitizer {
     /// Convert feed HTML/XML fragments into display text without pulling in
     /// NSAttributedString's HTML parser for every item.
     static func sanitizedHTMLText(_ html: String) -> String {
+        // Plain text, as most titles are, has nothing to take out.
+        guard html.utf8.contains(where: { $0 == UInt8(ascii: "<") || $0 == UInt8(ascii: "&") }) else { return html }
         let decodedMarkup = unwrapCDATA(in: decodeHTMLEntities(in: html))
         let range = NSRange(decodedMarkup.startIndex..., in: decodedMarkup)
         let stripped = htmlTagRegex.stringByReplacingMatches(in: decodedMarkup, range: range, withTemplate: " ")
