@@ -12,6 +12,11 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotEqual(tested, code_key(TREE.format("2"), INFO.format(70, "b")))
         self.assertNotEqual(tested, code_key(TREE.format("1").replace("aaa", "bbb"), INFO.format(70, "a")))
 
+    def test_the_web_site_is_not_the_apps_code(self):
+        site = "\n100644 blob {}\twebsite/build.py"
+        tested = code_key(TREE.format("1") + site.format("a"), INFO.format(70, "a"))
+        self.assertEqual(tested, code_key(TREE.format("1") + site.format("b"), INFO.format(70, "a")))
+
     def test_a_suite_passes_only_when_it_ran_and_nothing_failed(self):
         whole = "Executed 3 tests, with 0 failures\nExecuted 720 tests, with 2 tests skipped and 0 failures (0 unexpected)"
         self.assertIsNone(problem("app", reading(whole, 0)))

@@ -25,8 +25,9 @@ def git(*arguments):
 
 
 def code_key(tree, info):
-    """What names the code: every tracked file, but for the build number."""
-    files = "\n".join(line for line in tree.splitlines() if not line.endswith("\t" + INFO))
+    """What names the code: every tracked file, but for the build number and the web site, which no test opens."""
+    files = "\n".join(
+        line for line in tree.splitlines() if not line.endswith("\t" + INFO) and "\twebsite/" not in line)
     info = re.sub(r"(<key>CFBundleVersion</key>\s*<string>)[^<]*", r"\1", info)
     return hashlib.sha256((files + "\n" + info).encode()).hexdigest()[:16]
 

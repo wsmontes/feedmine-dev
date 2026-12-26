@@ -40,7 +40,7 @@ T = {
         ],
         find="Is your work in Feedmine?",
         find_lead="Look for your site, podcast or channel by name or address.",
-        label="Name or address", button="Search", loading="Loading the list of sources",
+        label="Name or address", button="Search", all="Browse the whole catalogue", loading="Loading the list of sources",
         none="Nothing found for “{q}”. Send us the address and we will take a look.", failed="The list did not load. Check your connection and search again.",
         one="1 found", found="{n} found", more="Showing the first {n}. Add another word to narrow it down.", short="Type at least 2 letters.",
         in_="Your work stays yours", in_text="Every card shows who made it and leads to your own page. Podcasts play from your own "
@@ -67,7 +67,7 @@ T = {
         ],
         find="Seu trabalho está no Feedmine?",
         find_lead="Procure seu site, podcast ou canal pelo nome ou endereço.",
-        label="Nome ou endereço", button="Procurar", loading="Carregando a lista de fontes",
+        label="Nome ou endereço", button="Procurar", all="Explorar o catálogo inteiro", loading="Carregando a lista de fontes",
         none="Nada encontrado para “{q}”. Mande o endereço e nós olhamos.", failed="A lista não carregou. Confira a conexão e procure de novo.",
         one="1 encontrada", found="{n} encontradas", more="Mostrando as primeiras {n}. Acrescente outra palavra para chegar mais perto.", short="Digite ao menos 2 letras.",
         in_="Seu trabalho continua seu", in_text="Todo card mostra quem fez e leva à sua página. Os podcasts tocam do seu próprio "
@@ -184,6 +184,7 @@ def page(lang, total):
 <div><input id="q" name="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false"><button>{e(t['button'])}</button></div></form>
 <p id="said" role="status"></p>
 <ul id="hits"></ul>
+<p class="mails"><a href="https://wawasoft.net/catalog/">{e(t['all'])}</a></p>
 </div>
 <div class="yours">
 <h2>{e(t['in_'])}</h2>

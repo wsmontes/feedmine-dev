@@ -49,6 +49,7 @@ input{flex:1;font:400 17px/1.3 Poppins,sans-serif;color:var(--ink);background:#f
 #hits span{color:#c3cad9}
 .yours p+p{margin-top:16px}
 .mails{display:flex;flex-wrap:wrap;gap:4px 24px}
+#hits+.mails{margin-top:12px}
 .mails a{padding:8px 0;color:var(--amber);font-weight:500}
 footer{flex-wrap:wrap;padding-block:28px}
 footer nav{display:flex;flex-wrap:wrap;gap:0 24px}
