@@ -192,7 +192,6 @@
   "Kept on this device": "נשמר במכשיר הזה",
   "Sent over the network": "נשלח ברשת",
   "Deleting your data": "מחיקת הנתונים שלך",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "ב-FeedMine אין חשבונות, אין פרסומות ואין ניתוח שימוש. המפתח לא מקבל שום מידע עליך או על מה שקראת.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "המקורות, המסננים, האוספים, הסימניות, היסטוריית הקריאה והכתבות והתמונות שהורדו נשארים במכשיר הזה ובגיבויים שלך.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "‏FeedMine מוריד ערוצים, תמונות, שמע ועמודים ישירות מהמפרסמים, כולל YouTube ומארחי פודקאסטים. כמו בכל דפדפן, הם רואים את כתובת ה-IP שלך. עמודים שייפתחו עשויים להגדיר קובצי Cookie לפי המדיניות שלהם.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "בהוספת קישור של Apple Podcasts, ‏FeedMine מבקש מ-Apple את כתובת הערוץ של הפודקאסט.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "יש לבחור מקורות, כתבות או את שניהם.",
   "Choose at least one reading language.": "יש לבחור לפחות שפת קריאה אחת.",
   "Search: %@": "חיפוש: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "‏Feedmine הוא קורא RSS עצמאי בקוד פתוח. בלי פרסומות ובלי חשבונות — רק סיפורים מכל העולם, בתנאים שלך."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "‏Feedmine הוא קורא RSS עצמאי בקוד פתוח. בלי פרסומות משלנו ובלי חשבונות — רק סיפורים מכל העולם, בתנאים שלך.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "ב-FeedMine אין חשבונות, אין פרסומות משלו ואין ניתוח שימוש. המפתח לא מקבל שום מידע עליך או על מה שקראת."
 }

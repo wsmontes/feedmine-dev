@@ -192,7 +192,6 @@
   "Kept on this device": "Зберігається на цьому пристрої",
   "Sent over the network": "Передається мережею",
   "Deleting your data": "Видалення ваших даних",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "У FeedMine немає облікових записів, реклами та аналітики. Розробник не отримує нічого про вас і про те, що ви читаєте.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Ваші джерела, фільтри, колекції, закладки, історія читання, завантажені статті та зображення залишаються на цьому пристрої й у ваших резервних копіях.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine завантажує стрічки, зображення, аудіо та сторінки безпосередньо від видавців, зокрема з YouTube і хостингів подкастів. Як і в будь-якому браузері, їм видно вашу IP-адресу. Відкриті сторінки можуть зберігати файли cookie за власними правилами.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Коли ви додаєте посилання Apple Podcasts, FeedMine запитує в Apple адресу стрічки цього подкасту.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Виберіть «Джерела», «Статті» або обидва варіанти.",
   "Choose at least one reading language.": "Виберіть принаймні одну мову читання.",
   "Search: %@": "Пошук: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine — незалежний RSS-читач із відкритим кодом. Без реклами та облікових записів — лише історії з усього світу на ваших умовах."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine — незалежний RSS-читач із відкритим кодом. Без нашої реклами та облікових записів — лише історії з усього світу на ваших умовах.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "У FeedMine немає облікових записів, власної реклами та аналітики. Розробник не отримує нічого про вас і про те, що ви читаєте."
 }

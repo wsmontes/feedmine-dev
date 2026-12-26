@@ -192,7 +192,6 @@
   "Kept on this device": "इसी डिवाइस पर रहता है",
   "Sent over the network": "नेटवर्क से भेजा जाता है",
   "Deleting your data": "आपका डेटा मिटाना",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine में न खाते हैं, न विज्ञापन, न ऐनालिटिक्स। डेवलपर को आपके या आपके पढ़ने के बारे में कुछ नहीं मिलता।",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "आपके स्रोत, फ़िल्टर, संग्रह, बुकमार्क, पढ़ने का इतिहास और डाउनलोड किए गए लेख व इमेज इसी डिवाइस पर और आपके अपने बैकअप में रहते हैं।",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine फ़ीड, इमेज, ऑडियो और पेज सीधे प्रकाशकों से डाउनलोड करता है, जिनमें YouTube और पॉडकास्ट होस्ट शामिल हैं। किसी भी ब्राउज़र की तरह, उन्हें आपका IP पता दिखता है। आपके खोले पेज अपनी नीतियों के अनुसार कुकी रख सकते हैं।",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "जब आप Apple Podcasts लिंक जोड़ते हैं, तो FeedMine उस पॉडकास्ट के फ़ीड का पता Apple से पूछता है।",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "स्रोत, लेख या दोनों चुनें।",
   "Choose at least one reading language.": "पढ़ने की कम से कम एक भाषा चुनें।",
   "Search: %@": "खोज: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine एक स्वतंत्र, ओपन सोर्स RSS रीडर है। न विज्ञापन, न खाते — बस दुनिया भर की कहानियाँ, आपकी शर्तों पर।"
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine एक स्वतंत्र, ओपन सोर्स RSS रीडर है। न हमारे विज्ञापन, न खाते — बस दुनिया भर की कहानियाँ, आपकी शर्तों पर।",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine में न खाते हैं, न अपने विज्ञापन, न ऐनालिटिक्स। डेवलपर को आपके या आपके पढ़ने के बारे में कुछ नहीं मिलता।"
 }

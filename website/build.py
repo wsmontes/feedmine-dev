@@ -35,7 +35,7 @@ T = {
              "history. Turn Higher Quality off and the whole catalogue comes in."),
             ("filters", "You decide what comes", "Choose languages, countries, topics, and whether you want to read, listen or watch. "
              "Add any site, podcast or channel of your own."),
-            ("saved", "It stays with you", "No account, no ads, and nobody sees what you read. Your history and saved stories "
+            ("saved", "It stays with you", "No account, no ads of ours, and we never see what you read. Your history and saved stories "
              "stay on your iPhone."),
         ],
         find="Is your work in Feedmine?",
@@ -62,7 +62,7 @@ T = {
              "história. Desligue Maior qualidade e entra o catálogo inteiro."),
             ("filters", "Você decide o que chega", "Escolha idiomas, países, assuntos e se quer ler, ouvir ou ver. Adicione "
              "qualquer site, podcast ou canal seu."),
-            ("saved", "Fica com você", "Sem conta, sem anúncios, e ninguém vê o que você lê. Seu histórico e o que você salvou "
+            ("saved", "Fica com você", "Sem conta, sem anúncios nossos, e nós nunca vemos o que você lê. Seu histórico e o que você salvou "
              "ficam no seu iPhone."),
         ],
         find="Seu trabalho está no Feedmine?",

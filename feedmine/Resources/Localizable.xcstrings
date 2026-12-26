@@ -50145,226 +50145,6 @@
         }
       }
     },
-    "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O FeedMine não tem conta, anúncios nem métricas de uso. O desenvolvedor não recebe nada sobre você ou o que você lê."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O FeedMine não tem conta, anúncios nem métricas de utilização. O programador não recebe nada sobre si ou sobre o que lê."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine no tiene cuentas, anuncios ni analíticas. El desarrollador no recibe nada sobre ti ni sobre lo que lees."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine no tiene cuentas, anuncios ni analíticas. El desarrollador no recibe nada sobre ti ni sobre lo que lees."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine n’a ni compte, ni publicité, ni mesure d’audience. Le développeur ne reçoit rien sur vous ni sur vos lectures."
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine n’a ni compte, ni publicité, ni mesure d’audience. Le développeur ne reçoit rien sur vous ni sur vos lectures."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine hat keine Konten, keine Werbung und keine Analysedienste. Der Entwickler erhält nichts über dich oder das, was du liest."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine non ha account, pubblicità né statistiche di utilizzo. Lo sviluppatore non riceve nulla su di te o su ciò che leggi."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMineにはアカウントも広告も解析もありません。開発者があなたや読んだ内容の情報を受け取ることはありません。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine 没有账户、没有广告、没有分析。开发者不会收到关于你或你阅读内容的任何信息。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine 沒有帳號、沒有廣告、沒有分析。開發者不會收到關於你或你閱讀內容的任何資訊。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine에는 계정도, 광고도, 분석도 없습니다. 개발자는 사용자나 읽은 내용에 관한 정보를 받지 않습니다."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "В FeedMine нет учётных записей, рекламы и аналитики. Разработчик не получает ничего о вас и о том, что вы читаете."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لا يحتوي FeedMine على حسابات أو إعلانات أو تحليلات. لا يتلقى المطوّر أي شيء عنك أو عما تقرؤه."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine tidak punya akun, iklan, atau analitik. Pengembang tidak menerima apa pun tentang Anda atau yang Anda baca."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine’da hesap, reklam ve analiz yoktur. Geliştirici, siz veya okuduklarınız hakkında hiçbir bilgi almaz."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine heeft geen account, geen advertenties en geen analyses. De ontwikkelaar ontvangt niets over jou of wat je leest."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine nie ma kont, reklam ani analityki. Twórca nie otrzymuje żadnych informacji o Tobie ani o tym, co czytasz."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "У FeedMine немає облікових записів, реклами та аналітики. Розробник не отримує нічого про вас і про те, що ви читаєте."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine har inget konto, inga annonser och ingen analys. Utvecklaren får inte veta något om dig eller vad du läser."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine har ingen konto, ingen reklamer og ingen analyse. Udvikleren modtager intet om dig eller det, du læser."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine har ingen konto, ingen annonser og ingen analyse. Utvikleren mottar ingenting om deg eller det du leser."
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine no té comptes, ni anuncis, ni analítiques. El desenvolupador no rep res sobre tu ni sobre el que llegeixes."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine nu are conturi, reclame sau analize. Dezvoltatorul nu primește nimic despre tine sau despre ce citești."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine tiada akaun, tiada iklan dan tiada analitik. Pembangun tidak menerima apa-apa tentang anda atau bahan bacaan anda."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine nemá účty, reklamy ani analytiku. Vývojář nedostává nic o vás ani o tom, co čtete."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine nemá účty, reklamy ani analytiku. Vývojár nedostáva nič o vás ani o tom, čo čítate."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine nema račune, oglase ni analitiku. Razvojni programer ne prima ništa o vama ni o onome što čitate."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMinessa ei ole tiliä, mainoksia eikä analytiikkaa. Kehittäjä ei saa mitään tietoa sinusta tai siitä, mitä luet."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A FeedMine-ban nincs fiók, reklám és elemzés. A fejlesztő semmit sem kap rólad vagy arról, amit olvasol."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine không có tài khoản, quảng cáo hay phân tích. Nhà phát triển không nhận bất cứ điều gì về bạn hoặc nội dung bạn đọc."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Το FeedMine δεν έχει λογαριασμούς, διαφημίσεις ή αναλυτικά στοιχεία. Ο δημιουργός δεν λαμβάνει τίποτα για εσάς ή για όσα διαβάζετε."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ב-FeedMine אין חשבונות, אין פרסומות ואין ניתוח שימוש. המפתח לא מקבל שום מידע עליך או על מה שקראת."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine में न खाते हैं, न विज्ञापन, न ऐनालिटिक्स। डेवलपर को आपके या आपके पढ़ने के बारे में कुछ नहीं मिलता।"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FeedMine ไม่มีบัญชี ไม่มีโฆษณา และไม่มีการวิเคราะห์ ผู้พัฒนาไม่ได้รับข้อมูลใดๆ เกี่ยวกับคุณหรือสิ่งที่คุณอ่าน"
-          }
-        }
-      }
-    },
     "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": {
       "localizations": {
         "en": {
@@ -126101,220 +125881,6 @@
         }
       }
     },
-    "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem anúncios nem contas: só histórias do mundo todo, do seu jeito."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem anúncios nem contas: só histórias de todo o mundo, à sua maneira."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine es un lector de RSS independiente y de código abierto. Sin anuncios ni cuentas: solo historias de todo el mundo, a tu manera."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine es un lector de RSS independiente y de código abierto. Sin anuncios ni cuentas: solo historias de todo el mundo, a tu manera."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine est un lecteur RSS indépendant et open source. Sans publicité, sans compte : des histoires du monde entier, à votre façon."
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine est un lecteur RSS indépendant et open source. Sans publicité, sans compte : des histoires du monde entier, à votre façon."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine ist ein unabhängiger Open-Source-RSS-Reader. Keine Werbung, keine Konten: nur Geschichten aus aller Welt, so wie du willst."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine è un lettore RSS indipendente e open source. Niente pubblicità o account: solo storie da tutto il mondo, a modo tuo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmineは独立したオープンソースのRSSリーダーです。広告もアカウントもなし。世界中の記事を、あなたの好きなように。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine 是一款独立的开源 RSS 阅读器。没有广告、没有账户，只有来自世界各地的故事，由你做主。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine 是一款獨立的開放原始碼 RSS 閱讀器。沒有廣告、沒有帳號，只有來自世界各地的故事，由你做主。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine은 독립적인 오픈 소스 RSS 리더입니다. 광고도, 계정도 없이 전 세계의 이야기를 당신의 방식대로 전합니다."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine — независимый RSS-ридер с открытым кодом. Без рекламы и учётных записей — только истории со всего мира на ваших условиях."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا إعلانات ولا حسابات، بل قصص من أنحاء العالم كما تريدها."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine adalah pembaca RSS independen dan bersumber terbuka. Tanpa iklan atau akun — hanya cerita dari seluruh dunia, sesuai keinginan Anda."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine bağımsız, açık kaynaklı bir RSS okuyucudur. Reklam ve hesap yok; yalnızca dünyanın dört bir yanından, sizin koşullarınızla hikâyeler."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine is een onafhankelijke, opensource RSS-lezer. Geen advertenties of accounts, alleen verhalen van over de hele wereld, op jouw voorwaarden."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine to niezależny czytnik RSS o otwartym kodzie. Bez reklam i kont — tylko historie z całego świata, na Twoich zasadach."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine — незалежний RSS-читач із відкритим кодом. Без реклами та облікових записів — лише історії з усього світу на ваших умовах."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine är en oberoende RSS-läsare med öppen källkod. Inga annonser eller konton — bara berättelser från hela världen på dina villkor."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine er en uafhængig RSS-læser med åben kildekode. Ingen reklamer eller konti — kun historier fra hele verden på dine betingelser."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine er en uavhengig RSS-leser med åpen kildekode. Ingen annonser eller kontoer — bare historier fra hele verden på dine premisser."
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine és un lector RSS independent i de codi obert. Sense anuncis ni comptes: només històries d’arreu del món, a la teva manera."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine este un cititor RSS independent, cu sursă deschisă. Fără reclame sau conturi — doar povești din toată lumea, în condițiile tale."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine ialah pembaca RSS bebas dengan sumber terbuka. Tiada iklan atau akaun — hanya cerita dari seluruh dunia, mengikut cara anda."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine je nezávislá čtečka RSS s otevřeným kódem. Žádné reklamy ani účty — jen příběhy z celého světa podle vašich pravidel."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine je nezávislá čítačka RSS s otvoreným kódom. Žiadne reklamy ani účty — len príbehy z celého sveta podľa vašich pravidiel."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine je nezavisan RSS čitač otvorenog koda. Bez oglasa i računa — samo priče iz cijelog svijeta, po vašoj mjeri."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine on riippumaton avoimen lähdekoodin RSS-lukija. Ei mainoksia eikä tilejä — vain juttuja kaikkialta maailmasta sinun ehdoillasi."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Feedmine független, nyílt forráskódú RSS-olvasó. Nincs reklám és fiók — csak történetek a világ minden tájáról, a te feltételeid szerint."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine là trình đọc RSS độc lập, mã nguồn mở. Không quảng cáo, không tài khoản — chỉ có những câu chuyện khắp thế giới, theo cách của bạn."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Το Feedmine είναι ένας ανεξάρτητος αναγνώστης RSS ανοιχτού κώδικα. Χωρίς διαφημίσεις ή λογαριασμούς — μόνο ιστορίες από όλο τον κόσμο, με τους δικούς σας όρους."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "‏Feedmine הוא קורא RSS עצמאי בקוד פתוח. בלי פרסומות ובלי חשבונות — רק סיפורים מכל העולם, בתנאים שלך."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine एक स्वतंत्र, ओपन सोर्स RSS रीडर है। न विज्ञापन, न खाते — बस दुनिया भर की कहानियाँ, आपकी शर्तों पर।"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine เป็นโปรแกรมอ่าน RSS อิสระแบบโอเพนซอร์ส ไม่มีโฆษณาหรือบัญชี — มีเพียงเรื่องราวจากทั่วโลกในแบบของคุณ"
-          }
-        }
-      }
-    },
     "When the list of sources changes, FeedMine downloads it from GitHub.": {
       "localizations": {
         "pt-BR": {
@@ -126953,6 +126519,654 @@
           "stringUnit": {
             "state": "translated",
             "value": "รายงานแหล่งข่าวนี้"
+          }
+        }
+      }
+    },
+    "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem anúncios nossos nem contas: só histórias do mundo todo, do seu jeito."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem anúncios nossos nem contas: só histórias de todo o mundo, à sua maneira."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine es un lector de RSS independiente y de código abierto. Sin anuncios nuestros ni cuentas: solo historias de todo el mundo, a tu manera."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine es un lector de RSS independiente y de código abierto. Sin anuncios nuestros ni cuentas: solo historias de todo el mundo, a tu manera."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine est un lecteur RSS indépendant et open source. Sans publicité de notre part, sans compte : des histoires du monde entier, à votre façon."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine est un lecteur RSS indépendant et open source. Sans publicité de notre part, sans compte : des histoires du monde entier, à votre façon."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine ist ein unabhängiger Open-Source-RSS-Reader. Keine eigene Werbung, keine Konten: nur Geschichten aus aller Welt, so wie du willst."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine è un lettore RSS indipendente e open source. Niente pubblicità nostra né account: solo storie da tutto il mondo, a modo tuo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmineは独立したオープンソースのRSSリーダーです。独自の広告もアカウントもなし。世界中の記事を、あなたの好きなように。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine 是一款独立的开源 RSS 阅读器。没有我们自己的广告、没有账户，只有来自世界各地的故事，由你做主。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine 是一款獨立的開放原始碼 RSS 閱讀器。沒有我們自己的廣告、沒有帳號，只有來自世界各地的故事，由你做主。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine은 독립적인 오픈 소스 RSS 리더입니다. 자체 광고도, 계정도 없이 전 세계의 이야기를 당신의 방식대로 전합니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine — независимый RSS-ридер с открытым кодом. Без нашей рекламы и учётных записей — только истории со всего мира на ваших условиях."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا إعلانات منّا ولا حسابات، بل قصص من أنحاء العالم كما تريدها."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine adalah pembaca RSS independen dan bersumber terbuka. Tanpa iklan dari kami atau akun — hanya cerita dari seluruh dunia, sesuai keinginan Anda."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine bağımsız, açık kaynaklı bir RSS okuyucudur. Bize ait reklam ve hesap yok; yalnızca dünyanın dört bir yanından, sizin koşullarınızla hikâyeler."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine is een onafhankelijke, opensource RSS-lezer. Geen advertenties van ons en geen accounts, alleen verhalen van over de hele wereld, op jouw voorwaarden."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine to niezależny czytnik RSS o otwartym kodzie. Bez naszych reklam i kont — tylko historie z całego świata, na Twoich zasadach."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine — незалежний RSS-читач із відкритим кодом. Без нашої реклами та облікових записів — лише історії з усього світу на ваших умовах."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine är en oberoende RSS-läsare med öppen källkod. Inga annonser från oss och inga konton — bara berättelser från hela världen på dina villkor."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine er en uafhængig RSS-læser med åben kildekode. Ingen reklamer fra os og ingen konti — kun historier fra hele verden på dine betingelser."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine er en uavhengig RSS-leser med åpen kildekode. Ingen annonser fra oss og ingen kontoer — bare historier fra hele verden på dine premisser."
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine és un lector RSS independent i de codi obert. Sense anuncis nostres ni comptes: només històries d’arreu del món, a la teva manera."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine este un cititor RSS independent, cu sursă deschisă. Fără reclame de la noi și fără conturi — doar povești din toată lumea, în condițiile tale."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine ialah pembaca RSS bebas dengan sumber terbuka. Tiada iklan daripada kami atau akaun — hanya cerita dari seluruh dunia, mengikut cara anda."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine je nezávislá čtečka RSS s otevřeným kódem. Žádné naše reklamy ani účty — jen příběhy z celého světa podle vašich pravidel."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine je nezávislá čítačka RSS s otvoreným kódom. Žiadne naše reklamy ani účty — len príbehy z celého sveta podľa vašich pravidiel."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine je nezavisan RSS čitač otvorenog koda. Bez naših oglasa i računa — samo priče iz cijelog svijeta, po vašoj mjeri."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine on riippumaton avoimen lähdekoodin RSS-lukija. Ei omia mainoksiamme eikä tilejä — vain juttuja kaikkialta maailmasta sinun ehdoillasi."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Feedmine független, nyílt forráskódú RSS-olvasó. Nincs saját reklám és fiók — csak történetek a világ minden tájáról, a te feltételeid szerint."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine là trình đọc RSS độc lập, mã nguồn mở. Không quảng cáo của chúng tôi, không tài khoản — chỉ có những câu chuyện khắp thế giới, theo cách của bạn."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το Feedmine είναι ένας ανεξάρτητος αναγνώστης RSS ανοιχτού κώδικα. Χωρίς δικές μας διαφημίσεις ή λογαριασμούς — μόνο ιστορίες από όλο τον κόσμο, με τους δικούς σας όρους."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏Feedmine הוא קורא RSS עצמאי בקוד פתוח. בלי פרסומות משלנו ובלי חשבונות — רק סיפורים מכל העולם, בתנאים שלך."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine एक स्वतंत्र, ओपन सोर्स RSS रीडर है। न हमारे विज्ञापन, न खाते — बस दुनिया भर की कहानियाँ, आपकी शर्तों पर।"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine เป็นโปรแกรมอ่าน RSS อิสระแบบโอเพนซอร์ส ไม่มีโฆษณาของเราหรือบัญชี — มีเพียงเรื่องราวจากทั่วโลกในแบบของคุณ"
+          }
+        }
+      }
+    },
+    "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O FeedMine não tem conta, anúncios próprios nem métricas de uso. O desenvolvedor não recebe nada sobre você ou o que você lê."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O FeedMine não tem conta, anúncios próprios nem métricas de utilização. O programador não recebe nada sobre si ou sobre o que lê."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine no tiene cuentas, anuncios propios ni analíticas. El desarrollador no recibe nada sobre ti ni sobre lo que lees."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine no tiene cuentas, anuncios propios ni analíticas. El desarrollador no recibe nada sobre ti ni sobre lo que lees."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine n’a ni compte, ni publicité propre, ni mesure d’audience. Le développeur ne reçoit rien sur vous ni sur vos lectures."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine n’a ni compte, ni publicité propre, ni mesure d’audience. Le développeur ne reçoit rien sur vous ni sur vos lectures."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine hat keine Konten, keine eigene Werbung und keine Analysedienste. Der Entwickler erhält nichts über dich oder das, was du liest."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine non ha account, pubblicità propria né statistiche di utilizzo. Lo sviluppatore non riceve nulla su di te o su ciò che leggi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMineにはアカウントも独自の広告も解析もありません。開発者があなたや読んだ内容の情報を受け取ることはありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine 没有账户、没有自己的广告、没有分析。开发者不会收到关于你或你阅读内容的任何信息。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine 沒有帳號、沒有自己的廣告、沒有分析。開發者不會收到關於你或你閱讀內容的任何資訊。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine에는 계정도, 자체 광고도, 분석도 없습니다. 개발자는 사용자나 읽은 내용에 관한 정보를 받지 않습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В FeedMine нет учётных записей, собственной рекламы и аналитики. Разработчик не получает ничего о вас и о том, что вы читаете."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يحتوي FeedMine على حسابات أو إعلانات خاصة به أو تحليلات. لا يتلقى المطوّر أي شيء عنك أو عما تقرؤه."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine tidak punya akun, iklan sendiri, atau analitik. Pengembang tidak menerima apa pun tentang Anda atau yang Anda baca."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine’da hesap, kendi reklamı ve analiz yoktur. Geliştirici, siz veya okuduklarınız hakkında hiçbir bilgi almaz."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine heeft geen account, geen eigen advertenties en geen analyses. De ontwikkelaar ontvangt niets over jou of wat je leest."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine nie ma kont, własnych reklam ani analityki. Twórca nie otrzymuje żadnych informacji o Tobie ani o tym, co czytasz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У FeedMine немає облікових записів, власної реклами та аналітики. Розробник не отримує нічого про вас і про те, що ви читаєте."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine har inget konto, inga egna annonser och ingen analys. Utvecklaren får inte veta något om dig eller vad du läser."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine har ingen konto, ingen egne reklamer og ingen analyse. Udvikleren modtager intet om dig eller det, du læser."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine har ingen konto, ingen egne annonser og ingen analyse. Utvikleren mottar ingenting om deg eller det du leser."
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine no té comptes, ni anuncis propis, ni analítiques. El desenvolupador no rep res sobre tu ni sobre el que llegeixes."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine nu are conturi, reclame proprii sau analize. Dezvoltatorul nu primește nimic despre tine sau despre ce citești."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine tiada akaun, tiada iklan sendiri dan tiada analitik. Pembangun tidak menerima apa-apa tentang anda atau bahan bacaan anda."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine nemá účty, vlastní reklamy ani analytiku. Vývojář nedostává nic o vás ani o tom, co čtete."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine nemá účty, vlastné reklamy ani analytiku. Vývojár nedostáva nič o vás ani o tom, čo čítate."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine nema račune, vlastite oglase ni analitiku. Razvojni programer ne prima ništa o vama ni o onome što čitate."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMinessa ei ole tiliä, omia mainoksia eikä analytiikkaa. Kehittäjä ei saa mitään tietoa sinusta tai siitä, mitä luet."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A FeedMine-ban nincs fiók, saját reklám és elemzés. A fejlesztő semmit sem kap rólad vagy arról, amit olvasol."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine không có tài khoản, quảng cáo riêng hay phân tích. Nhà phát triển không nhận bất cứ điều gì về bạn hoặc nội dung bạn đọc."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το FeedMine δεν έχει λογαριασμούς, δικές του διαφημίσεις ή αναλυτικά στοιχεία. Ο δημιουργός δεν λαμβάνει τίποτα για εσάς ή για όσα διαβάζετε."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ב-FeedMine אין חשבונות, אין פרסומות משלו ואין ניתוח שימוש. המפתח לא מקבל שום מידע עליך או על מה שקראת."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine में न खाते हैं, न अपने विज्ञापन, न ऐनालिटिक्स। डेवलपर को आपके या आपके पढ़ने के बारे में कुछ नहीं मिलता।"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FeedMine ไม่มีบัญชี ไม่มีโฆษณาของตัวเอง และไม่มีการวิเคราะห์ ผู้พัฒนาไม่ได้รับข้อมูลใดๆ เกี่ยวกับคุณหรือสิ่งที่คุณอ่าน"
+          }
+        }
+      }
+    },
+    "Publishers may show their own ads in their pages, episodes and videos.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As publicações podem mostrar os anúncios delas em suas páginas, episódios e vídeos."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As publicações podem mostrar os seus próprios anúncios nas suas páginas, episódios e vídeos."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los medios pueden mostrar sus propios anuncios en sus páginas, episodios y vídeos."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los medios pueden mostrar sus propios anuncios en sus páginas, episodios y videos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les éditeurs peuvent afficher leurs propres publicités dans leurs pages, épisodes et vidéos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anbieter können auf ihren Seiten, in Folgen und Videos eigene Werbung zeigen."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli editori possono mostrare la propria pubblicità nelle loro pagine, puntate e video."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信元のページ、エピソード、動画には、配信元の広告が表示されることがあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发布者可能会在其网页、节目和视频中展示自己的广告。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發布者可能會在其網頁、節目和影片中顯示自己的廣告。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "발행처는 자신의 페이지, 에피소드, 동영상에 자체 광고를 표시할 수 있습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Издатели могут показывать свою рекламу на своих страницах, в выпусках и видео."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قد يعرض الناشرون إعلاناتهم الخاصة في صفحاتهم وحلقاتهم ومقاطع الفيديو."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penerbit dapat menampilkan iklan mereka sendiri di halaman, episode, dan video mereka."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayıncılar kendi sayfalarında, bölümlerinde ve videolarında kendi reklamlarını gösterebilir."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uitgevers kunnen eigen advertenties tonen op hun pagina’s en in hun afleveringen en video’s."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wydawcy mogą pokazywać własne reklamy na swoich stronach, w odcinkach i filmach."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Видавці можуть показувати власну рекламу на своїх сторінках, у випусках і відео."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utgivare kan visa egna annonser på sina sidor och i sina avsnitt och videor."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Udgivere kan vise deres egne reklamer på deres sider og i deres afsnit og videoer."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utgivere kan vise egne annonser på sidene sine og i episodene og videoene sine."
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Els mitjans poden mostrar els seus propis anuncis a les seves pàgines, episodis i vídeos."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publicațiile pot afișa propriile reclame în paginile, episoadele și videoclipurile lor."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penerbit boleh memaparkan iklan mereka sendiri pada halaman, episod dan video mereka."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vydavatelé mohou na svých stránkách, v epizodách a videích zobrazovat vlastní reklamy."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vydavatelia môžu na svojich stránkach, v epizódach a videách zobrazovať vlastné reklamy."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izdavači mogu prikazivati vlastite oglase na svojim stranicama, u epizodama i videozapisima."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaisijat voivat näyttää omia mainoksiaan sivuillaan, jaksoissaan ja videoissaan."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kiadók saját reklámokat jeleníthetnek meg oldalaikon, epizódjaikban és videóikban."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhà xuất bản có thể hiển thị quảng cáo của riêng họ trong trang, tập và video của họ."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Οι εκδότες μπορεί να προβάλλουν δικές τους διαφημίσεις στις σελίδες, τα επεισόδια και τα βίντεό τους."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מפרסמי התוכן עשויים להציג פרסומות משלהם בדפים, בפרקים ובסרטונים שלהם."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "प्रकाशक अपने पेज, एपिसोड और वीडियो में अपने विज्ञापन दिखा सकते हैं।"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ผู้เผยแพร่อาจแสดงโฆษณาของตนเองในหน้าเว็บ ตอน และวิดีโอของตน"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les éditeurs peuvent afficher leurs propres publicités dans leurs pages, épisodes et vidéos."
           }
         }
       }

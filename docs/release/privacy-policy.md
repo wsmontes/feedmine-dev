@@ -2,7 +2,7 @@
 
 Effective date: set on publication
 
-FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.
+FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.
 
 ## Kept on your device
 
@@ -13,6 +13,8 @@ device and in your own device backups.
 
 FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast
 hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.
+
+Publishers may show their own ads in their pages, episodes and videos.
 
 When you add an Apple Podcasts link, FeedMine asks Apple for that podcast's feed address.
 

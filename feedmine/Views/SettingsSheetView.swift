@@ -301,7 +301,7 @@ struct SettingsSheetView: View {
                         Label("FeedKit on GitHub", systemImage: "link")
                     }
                 } header: { Text("Feedback").foregroundStyle(.quiet) } footer: {
-                    Text("Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.")
+                    Text("Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.")
                         .foregroundStyle(.quiet)
                 }
             }
@@ -476,13 +476,14 @@ struct PrivacyPolicyView: View {
     var body: some View {
         List {
             Section {
-                Text("FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.")
+                Text("FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.")
             }
             Section(quiet: "Kept on this device") {
                 Text("Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.")
             }
             Section(quiet: "Sent over the network") {
                 Text("FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.")
+                Text("Publishers may show their own ads in their pages, episodes and videos.")
                 Text("When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.")
                 Text("When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by the podcast’s name.")
                 Text("When you ask Claude or ChatGPT through a shortcut, your question and the stories about it go to that assistant.")

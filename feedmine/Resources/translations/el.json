@@ -192,7 +192,6 @@
   "Kept on this device": "Διατηρούνται σε αυτή τη συσκευή",
   "Sent over the network": "Αποστέλλονται μέσω δικτύου",
   "Deleting your data": "Διαγραφή των δεδομένων σας",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "Το FeedMine δεν έχει λογαριασμούς, διαφημίσεις ή αναλυτικά στοιχεία. Ο δημιουργός δεν λαμβάνει τίποτα για εσάς ή για όσα διαβάζετε.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Οι πηγές, τα φίλτρα, οι συλλογές, οι σελιδοδείκτες, το ιστορικό ανάγνωσης και τα ληφθέντα άρθρα και εικόνες μένουν σε αυτή τη συσκευή και στα δικά σας αντίγραφα ασφαλείας.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "Το FeedMine λαμβάνει ροές, εικόνες, ήχο και σελίδες απευθείας από τους εκδότες, μεταξύ των οποίων το YouTube και οι πάροχοι podcast. Όπως με κάθε πρόγραμμα περιήγησης, βλέπουν τη διεύθυνση IP σας. Οι σελίδες που ανοίγετε μπορεί να ορίζουν cookies σύμφωνα με τις δικές τους πολιτικές.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Όταν προσθέτετε σύνδεσμο Apple Podcasts, το FeedMine ζητά από την Apple τη διεύθυνση ροής του podcast.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Επιλέξτε Πηγές, Άρθρα ή και τα δύο.",
   "Choose at least one reading language.": "Επιλέξτε τουλάχιστον μία γλώσσα ανάγνωσης.",
   "Search: %@": "Αναζήτηση: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Το Feedmine είναι ένας ανεξάρτητος αναγνώστης RSS ανοιχτού κώδικα. Χωρίς διαφημίσεις ή λογαριασμούς — μόνο ιστορίες από όλο τον κόσμο, με τους δικούς σας όρους."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Το Feedmine είναι ένας ανεξάρτητος αναγνώστης RSS ανοιχτού κώδικα. Χωρίς δικές μας διαφημίσεις ή λογαριασμούς — μόνο ιστορίες από όλο τον κόσμο, με τους δικούς σας όρους.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "Το FeedMine δεν έχει λογαριασμούς, δικές του διαφημίσεις ή αναλυτικά στοιχεία. Ο δημιουργός δεν λαμβάνει τίποτα για εσάς ή για όσα διαβάζετε."
 }

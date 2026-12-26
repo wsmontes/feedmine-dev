@@ -50,7 +50,7 @@ EXTERNAL SERVICES
 - YouTube: public channel feeds and thumbnails. Videos open on YouTube's own page. YouTube sometimes refuses channel feeds (HTTP 503) from a network; the app then shows fewer videos.
 - Apple's iTunes Search and Lookup APIs, for podcast addresses.
 - GitHub, for the list of sources.
-There are no accounts, purchases, advertising, analytics or tracking. We run no server that receives user data. Reading history and preferences stay on the device.
+The app has no accounts, purchases, analytics or tracking, and no advertising of its own. Publishers may show their own ads in their pages, episodes and videos. We run no server that receives user data. Reading history and preferences stay on the device.
 
 Background audio plays podcasts. Background fetch refreshes feeds.
 

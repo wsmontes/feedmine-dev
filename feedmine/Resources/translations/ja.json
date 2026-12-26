@@ -192,7 +192,6 @@
   "Kept on this device": "このデバイスに保存されるもの",
   "Sent over the network": "ネットワークに送信されるもの",
   "Deleting your data": "データの削除",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMineにはアカウントも広告も解析もありません。開発者があなたや読んだ内容の情報を受け取ることはありません。",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "ソース、フィルター、コレクション、ブックマーク、既読履歴、ダウンロードした記事と画像は、このデバイスとご自身のバックアップにのみ残ります。",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMineは、フィード、画像、音声、ページを、YouTubeやポッドキャストの配信元を含む発行元から直接ダウンロードします。ブラウザと同じく、IPアドレスは相手に伝わります。開いたページは、それぞれのポリシーに基づきCookieを設定することがあります。",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Apple Podcastsのリンクを追加すると、FeedMineはそのポッドキャストのフィードアドレスをAppleに問い合わせます。",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "ソース、記事、またはその両方を選んでください。",
   "Choose at least one reading language.": "読む言語を1つ以上選んでください。",
   "Search: %@": "検索: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmineは独立したオープンソースのRSSリーダーです。広告もアカウントもなし。世界中の記事を、あなたの好きなように。"
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmineは独立したオープンソースのRSSリーダーです。独自の広告もアカウントもなし。世界中の記事を、あなたの好きなように。",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMineにはアカウントも独自の広告も解析もありません。開発者があなたや読んだ内容の情報を受け取ることはありません。"
 }

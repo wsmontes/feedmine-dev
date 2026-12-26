@@ -192,7 +192,6 @@
   "Kept on this device": "Es guarda en aquest dispositiu",
   "Sent over the network": "S’envia per la xarxa",
   "Deleting your data": "Esborrar les teves dades",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine no té comptes, ni anuncis, ni analítiques. El desenvolupador no rep res sobre tu ni sobre el que llegeixes.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Les fonts, els filtres, les col·leccions, els marcadors, l’historial de lectura i els articles i imatges baixats es queden en aquest dispositiu i a les teves còpies de seguretat.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine baixa canals, imatges, àudio i pàgines directament dels editors, inclosos YouTube i els allotjaments de pòdcasts. Com amb qualsevol navegador, veuen la teva adreça IP. Les pàgines que obres poden desar galetes segons les seves polítiques.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Quan afegeixes un enllaç d’Apple Podcasts, FeedMine demana a Apple l’adreça del canal d’aquell pòdcast.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Selecciona Fonts, Articles o tots dos.",
   "Choose at least one reading language.": "Tria almenys una llengua de lectura.",
   "Search: %@": "Cerca: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine és un lector RSS independent i de codi obert. Sense anuncis ni comptes: només històries d’arreu del món, a la teva manera."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine és un lector RSS independent i de codi obert. Sense anuncis nostres ni comptes: només històries d’arreu del món, a la teva manera.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine no té comptes, ni anuncis propis, ni analítiques. El desenvolupador no rep res sobre tu ni sobre el que llegeixes."
 }

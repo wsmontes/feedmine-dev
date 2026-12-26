@@ -192,7 +192,6 @@
   "Kept on this device": "이 기기에 보관되는 것",
   "Sent over the network": "네트워크로 전송되는 것",
   "Deleting your data": "데이터 삭제",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine에는 계정도, 광고도, 분석도 없습니다. 개발자는 사용자나 읽은 내용에 관한 정보를 받지 않습니다.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "소스, 필터, 모음, 북마크, 읽은 기록, 다운로드한 기사와 이미지는 이 기기와 사용자의 기기 백업에만 보관됩니다.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine은 YouTube와 팟캐스트 호스트를 포함한 발행처에서 피드, 이미지, 오디오, 페이지를 직접 다운로드합니다. 다른 브라우저처럼 상대방에게 IP 주소가 보입니다. 여는 페이지는 자체 정책에 따라 쿠키를 설정할 수 있습니다.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Apple Podcasts 링크를 추가하면 FeedMine이 해당 팟캐스트의 피드 주소를 Apple에 요청합니다.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "소스, 기사 또는 둘 다 선택하세요.",
   "Choose at least one reading language.": "읽을 언어를 하나 이상 선택하세요.",
   "Search: %@": "검색: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine은 독립적인 오픈 소스 RSS 리더입니다. 광고도, 계정도 없이 전 세계의 이야기를 당신의 방식대로 전합니다."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine은 독립적인 오픈 소스 RSS 리더입니다. 자체 광고도, 계정도 없이 전 세계의 이야기를 당신의 방식대로 전합니다.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine에는 계정도, 자체 광고도, 분석도 없습니다. 개발자는 사용자나 읽은 내용에 관한 정보를 받지 않습니다."
 }

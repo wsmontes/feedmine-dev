@@ -192,7 +192,6 @@
   "Kept on this device": "Bu cihazda tutulanlar",
   "Sent over the network": "Ağ üzerinden gönderilenler",
   "Deleting your data": "Verilerinizi silme",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine’da hesap, reklam ve analiz yoktur. Geliştirici, siz veya okuduklarınız hakkında hiçbir bilgi almaz.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Kaynaklarınız, filtreleriniz, koleksiyonlarınız, yer imleriniz, okuma geçmişiniz ve indirilen makale ve görüntüler bu cihazda ve kendi cihaz yedeklerinizde kalır.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine akışları, görüntüleri, sesleri ve sayfaları YouTube ve podcast sağlayıcıları dahil doğrudan yayıncılarından indirir. Her tarayıcıda olduğu gibi IP adresinizi görürler. Açtığınız sayfalar kendi politikalarına göre çerez yerleştirebilir.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Apple Podcasts bağlantısı eklediğinizde FeedMine, o podcast’in akış adresini Apple’dan ister.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Kaynaklar, Makaleler veya ikisini birden seçin.",
   "Choose at least one reading language.": "En az bir okuma dili seçin.",
   "Search: %@": "Arama: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine bağımsız, açık kaynaklı bir RSS okuyucudur. Reklam ve hesap yok; yalnızca dünyanın dört bir yanından, sizin koşullarınızla hikâyeler."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine bağımsız, açık kaynaklı bir RSS okuyucudur. Bize ait reklam ve hesap yok; yalnızca dünyanın dört bir yanından, sizin koşullarınızla hikâyeler.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine’da hesap, kendi reklamı ve analiz yoktur. Geliştirici, siz veya okuduklarınız hakkında hiçbir bilgi almaz."
 }

@@ -192,7 +192,6 @@
   "Kept on this device": "เก็บไว้บนอุปกรณ์นี้",
   "Sent over the network": "ส่งผ่านเครือข่าย",
   "Deleting your data": "การลบข้อมูลของคุณ",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine ไม่มีบัญชี ไม่มีโฆษณา และไม่มีการวิเคราะห์ ผู้พัฒนาไม่ได้รับข้อมูลใดๆ เกี่ยวกับคุณหรือสิ่งที่คุณอ่าน",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "แหล่งที่มา ตัวกรอง คอลเลกชั่น ที่คั่นหน้า ประวัติการอ่าน รวมถึงบทความและรูปภาพที่ดาวน์โหลดจะอยู่บนอุปกรณ์นี้และในข้อมูลสำรองของคุณเอง",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine ดาวน์โหลดฟีด รูปภาพ เสียง และหน้าเว็บจากผู้เผยแพร่โดยตรง รวมถึง YouTube และผู้ให้บริการพ็อดคาสท์ เช่นเดียวกับเบราว์เซอร์ทั่วไป พวกเขาจะเห็นที่อยู่ IP ของคุณ หน้าที่คุณเปิดอาจตั้งค่าคุกกี้ตามนโยบายของตนเอง",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "เมื่อคุณเพิ่มลิงก์ Apple Podcasts FeedMine จะขอที่อยู่ฟีดของพ็อดคาสท์นั้นจาก Apple",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "เลือกแหล่งที่มา บทความ หรือทั้งสองอย่าง",
   "Choose at least one reading language.": "เลือกภาษาสำหรับอ่านอย่างน้อยหนึ่งภาษา",
   "Search: %@": "ค้นหา: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine เป็นโปรแกรมอ่าน RSS อิสระแบบโอเพนซอร์ส ไม่มีโฆษณาหรือบัญชี — มีเพียงเรื่องราวจากทั่วโลกในแบบของคุณ"
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine เป็นโปรแกรมอ่าน RSS อิสระแบบโอเพนซอร์ส ไม่มีโฆษณาของเราหรือบัญชี — มีเพียงเรื่องราวจากทั่วโลกในแบบของคุณ",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine ไม่มีบัญชี ไม่มีโฆษณาของตัวเอง และไม่มีการวิเคราะห์ ผู้พัฒนาไม่ได้รับข้อมูลใดๆ เกี่ยวกับคุณหรือสิ่งที่คุณอ่าน"
 }

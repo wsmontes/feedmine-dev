@@ -192,7 +192,6 @@
   "Kept on this device": "Păstrate pe acest dispozitiv",
   "Sent over the network": "Trimise prin rețea",
   "Deleting your data": "Ștergerea datelor tale",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine nu are conturi, reclame sau analize. Dezvoltatorul nu primește nimic despre tine sau despre ce citești.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Sursele, filtrele, colecțiile, marcajele, istoricul de citire și articolele și imaginile descărcate rămân pe acest dispozitiv și în propriile copii de rezervă.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine descarcă fluxuri, imagini, sunet și pagini direct de la editori, inclusiv YouTube și gazdele de podcasturi. Ca în orice browser, aceștia îți văd adresa IP. Paginile pe care le deschizi pot seta cookie-uri după propriile politici.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Când adaugi un link Apple Podcasts, FeedMine îi cere lui Apple adresa fluxului acelui podcast.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Selectează Surse, Articole sau ambele.",
   "Choose at least one reading language.": "Alege cel puțin o limbă de lectură.",
   "Search: %@": "Căutare: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine este un cititor RSS independent, cu sursă deschisă. Fără reclame sau conturi — doar povești din toată lumea, în condițiile tale."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine este un cititor RSS independent, cu sursă deschisă. Fără reclame de la noi și fără conturi — doar povești din toată lumea, în condițiile tale.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine nu are conturi, reclame proprii sau analize. Dezvoltatorul nu primește nimic despre tine sau despre ce citești."
 }

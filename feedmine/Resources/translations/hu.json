@@ -192,7 +192,6 @@
   "Kept on this device": "Ezen az eszközön marad",
   "Sent over the network": "A hálózaton át küldve",
   "Deleting your data": "Az adataid törlése",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "A FeedMine-ban nincs fiók, reklám és elemzés. A fejlesztő semmit sem kap rólad vagy arról, amit olvasol.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "A forrásaid, szűrőid, gyűjteményeid, könyvjelzőid, olvasási előzményeid, valamint a letöltött cikkek és képek ezen az eszközön és a saját biztonsági mentéseidben maradnak.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "A FeedMine közvetlenül a kiadóktól tölti le a hírcsatornákat, képeket, hangot és oldalakat, a YouTube-ot és a podcastszolgáltatókat is beleértve. Mint bármely böngészőnél, ők látják az IP-címedet. A megnyitott oldalak saját szabályzatuk szerint sütiket helyezhetnek el.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Apple Podcasts-link hozzáadásakor a FeedMine az Apple-től kéri le a podcast hírcsatornájának címét.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Válaszd a Források, a Cikkek vagy mindkettő lehetőséget.",
   "Choose at least one reading language.": "Válassz legalább egy olvasási nyelvet.",
   "Search: %@": "Keresés: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "A Feedmine független, nyílt forráskódú RSS-olvasó. Nincs reklám és fiók — csak történetek a világ minden tájáról, a te feltételeid szerint."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "A Feedmine független, nyílt forráskódú RSS-olvasó. Nincs saját reklám és fiók — csak történetek a világ minden tájáról, a te feltételeid szerint.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "A FeedMine-ban nincs fiók, saját reklám és elemzés. A fejlesztő semmit sem kap rólad vagy arról, amit olvasol."
 }

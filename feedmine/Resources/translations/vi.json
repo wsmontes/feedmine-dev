@@ -192,7 +192,6 @@
   "Kept on this device": "Lưu trên thiết bị này",
   "Sent over the network": "Gửi qua mạng",
   "Deleting your data": "Xóa dữ liệu của bạn",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine không có tài khoản, quảng cáo hay phân tích. Nhà phát triển không nhận bất cứ điều gì về bạn hoặc nội dung bạn đọc.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Nguồn, bộ lọc, bộ sưu tập, dấu trang, lịch sử đọc cùng các bài viết và hình ảnh đã tải đều ở lại trên thiết bị này và trong bản sao lưu của riêng bạn.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine tải nguồn cấp, hình ảnh, âm thanh và trang trực tiếp từ nhà xuất bản, gồm cả YouTube và dịch vụ lưu trữ podcast. Như mọi trình duyệt, họ thấy địa chỉ IP của bạn. Trang bạn mở có thể đặt cookie theo chính sách riêng của họ.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Khi bạn thêm liên kết Apple Podcasts, FeedMine hỏi Apple địa chỉ nguồn cấp của podcast đó.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Chọn Nguồn, Bài viết hoặc cả hai.",
   "Choose at least one reading language.": "Chọn ít nhất một ngôn ngữ đọc.",
   "Search: %@": "Tìm kiếm: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine là trình đọc RSS độc lập, mã nguồn mở. Không quảng cáo, không tài khoản — chỉ có những câu chuyện khắp thế giới, theo cách của bạn."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine là trình đọc RSS độc lập, mã nguồn mở. Không quảng cáo của chúng tôi, không tài khoản — chỉ có những câu chuyện khắp thế giới, theo cách của bạn.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine không có tài khoản, quảng cáo riêng hay phân tích. Nhà phát triển không nhận bất cứ điều gì về bạn hoặc nội dung bạn đọc."
 }

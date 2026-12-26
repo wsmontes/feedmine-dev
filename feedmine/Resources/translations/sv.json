@@ -192,7 +192,6 @@
   "Kept on this device": "Sparas på den här enheten",
   "Sent over the network": "Skickas över nätverket",
   "Deleting your data": "Radera dina data",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine har inget konto, inga annonser och ingen analys. Utvecklaren får inte veta något om dig eller vad du läser.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Dina källor, filter, samlingar, bokmärken, läshistorik samt hämtade artiklar och bilder stannar på enheten och i dina egna säkerhetskopior.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine hämtar flöden, bilder, ljud och sidor direkt från utgivarna, även YouTube och podcastvärdar. Som i alla webbläsare ser de din IP-adress. Sidor du öppnar kan lagra kakor enligt sina egna policyer.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "När du lägger till en Apple Podcasts-länk frågar FeedMine Apple efter podcastens flödesadress.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Välj Källor, Artiklar eller båda.",
   "Choose at least one reading language.": "Välj minst ett lässpråk.",
   "Search: %@": "Sökning: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine är en oberoende RSS-läsare med öppen källkod. Inga annonser eller konton — bara berättelser från hela världen på dina villkor."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine är en oberoende RSS-läsare med öppen källkod. Inga annonser från oss och inga konton — bara berättelser från hela världen på dina villkor.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine har inget konto, inga egna annonser och ingen analys. Utvecklaren får inte veta något om dig eller vad du läser."
 }

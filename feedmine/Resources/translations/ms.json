@@ -192,7 +192,6 @@
   "Kept on this device": "Disimpan pada peranti ini",
   "Sent over the network": "Dihantar melalui rangkaian",
   "Deleting your data": "Memadamkan data anda",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine tiada akaun, tiada iklan dan tiada analitik. Pembangun tidak menerima apa-apa tentang anda atau bahan bacaan anda.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Sumber, penapis, koleksi, penanda, sejarah bacaan serta artikel dan imej yang dimuat turun kekal pada peranti ini dan dalam sandaran peranti anda sendiri.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine memuat turun suapan, imej, audio dan halaman terus daripada penerbitnya, termasuk YouTube dan hos podcast. Seperti mana-mana pelayar, mereka dapat melihat alamat IP anda. Halaman yang anda buka boleh menetapkan kuki mengikut dasar masing-masing.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Apabila anda menambah pautan Apple Podcasts, FeedMine meminta alamat suapan podcast itu daripada Apple.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Pilih Sumber, Artikel atau kedua-duanya.",
   "Choose at least one reading language.": "Pilih sekurang-kurangnya satu bahasa bacaan.",
   "Search: %@": "Carian: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine ialah pembaca RSS bebas dengan sumber terbuka. Tiada iklan atau akaun — hanya cerita dari seluruh dunia, mengikut cara anda."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine ialah pembaca RSS bebas dengan sumber terbuka. Tiada iklan daripada kami atau akaun — hanya cerita dari seluruh dunia, mengikut cara anda.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine tiada akaun, tiada iklan sendiri dan tiada analitik. Pembangun tidak menerima apa-apa tentang anda atau bahan bacaan anda."
 }

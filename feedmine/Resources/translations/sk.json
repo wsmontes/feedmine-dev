@@ -192,7 +192,6 @@
   "Kept on this device": "Uchovávané v tomto zariadení",
   "Sent over the network": "Odosielané cez sieť",
   "Deleting your data": "Vymazanie vašich dát",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine nemá účty, reklamy ani analytiku. Vývojár nedostáva nič o vás ani o tom, čo čítate.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Vaše zdroje, filtre, zbierky, záložky, história čítania a stiahnuté články a obrázky zostávajú v tomto zariadení a vo vašich vlastných zálohách.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine sťahuje kanály, obrázky, zvuk a stránky priamo od vydavateľov vrátane YouTube a poskytovateľov podcastov. Ako pri každom prehliadači vidia vašu IP adresu. Otvorené stránky môžu ukladať cookies podľa vlastných zásad.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Keď pridáte odkaz Apple Podcasts, FeedMine požiada Apple o adresu kanála daného podcastu.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Vyberte Zdroje, Články alebo oboje.",
   "Choose at least one reading language.": "Vyberte aspoň jeden jazyk čítania.",
   "Search: %@": "Hľadanie: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine je nezávislá čítačka RSS s otvoreným kódom. Žiadne reklamy ani účty — len príbehy z celého sveta podľa vašich pravidiel."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine je nezávislá čítačka RSS s otvoreným kódom. Žiadne naše reklamy ani účty — len príbehy z celého sveta podľa vašich pravidiel.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine nemá účty, vlastné reklamy ani analytiku. Vývojár nedostáva nič o vás ani o tom, čo čítate."
 }

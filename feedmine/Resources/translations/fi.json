@@ -192,7 +192,6 @@
   "Kept on this device": "Säilytetään tällä laitteella",
   "Sent over the network": "Lähetetään verkon kautta",
   "Deleting your data": "Tietojesi poistaminen",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMinessa ei ole tiliä, mainoksia eikä analytiikkaa. Kehittäjä ei saa mitään tietoa sinusta tai siitä, mitä luet.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "Lähteesi, suodattimesi, kokoelmasi, kirjanmerkkisi, lukuhistoriasi sekä ladatut artikkelit ja kuvat pysyvät tällä laitteella ja omissa varmuuskopioissasi.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine lataa syötteet, kuvat, äänet ja sivut suoraan julkaisijoilta, myös YouTubesta ja podcast-palveluista. Kuten missä tahansa selaimessa, ne näkevät IP-osoitteesi. Avaamasi sivut voivat asettaa evästeitä omien käytäntöjensä mukaan.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "Kun lisäät Apple Podcasts -linkin, FeedMine kysyy Applelta podcastin syöteosoitteen.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "Valitse Lähteet, Artikkelit tai molemmat.",
   "Choose at least one reading language.": "Valitse vähintään yksi lukukieli.",
   "Search: %@": "Haku: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine on riippumaton avoimen lähdekoodin RSS-lukija. Ei mainoksia eikä tilejä — vain juttuja kaikkialta maailmasta sinun ehdoillasi."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine on riippumaton avoimen lähdekoodin RSS-lukija. Ei omia mainoksiamme eikä tilejä — vain juttuja kaikkialta maailmasta sinun ehdoillasi.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMinessa ei ole tiliä, omia mainoksia eikä analytiikkaa. Kehittäjä ei saa mitään tietoa sinusta tai siitä, mitä luet."
 }

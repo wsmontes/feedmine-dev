@@ -192,7 +192,6 @@
   "Kept on this device": "يُحفظ على هذا الجهاز",
   "Sent over the network": "يُرسل عبر الشبكة",
   "Deleting your data": "حذف بياناتك",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "لا يحتوي FeedMine على حسابات أو إعلانات أو تحليلات. لا يتلقى المطوّر أي شيء عنك أو عما تقرؤه.",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "تبقى مصادرك وعوامل التصفية والمجموعات والإشارات المرجعية وسجل القراءة والمقالات والصور المنزّلة على هذا الجهاز وفي نسخك الاحتياطية.",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "ينزّل FeedMine الخلاصات والصور والصوت والصفحات مباشرة من ناشريها، ومنهم YouTube ومستضيفو البودكاست. وكأي متصفح، يظهر لهم عنوان IP الخاص بك. وقد تضع الصفحات التي تفتحها ملفات تعريف ارتباط وفق سياساتها.",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "عند إضافة رابط Apple Podcasts، يطلب FeedMine من Apple عنوان خلاصة ذلك البودكاست.",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "اختر المصادر أو المقالات أو كليهما.",
   "Choose at least one reading language.": "اختر لغة قراءة واحدة على الأقل.",
   "Search: %@": "بحث: %@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا إعلانات ولا حسابات، بل قصص من أنحاء العالم كما تريدها."
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا إعلانات منّا ولا حسابات، بل قصص من أنحاء العالم كما تريدها.",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "لا يحتوي FeedMine على حسابات أو إعلانات خاصة به أو تحليلات. لا يتلقى المطوّر أي شيء عنك أو عما تقرؤه."
 }

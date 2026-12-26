@@ -192,7 +192,6 @@
   "Kept on this device": "儲存在此裝置上",
   "Sent over the network": "通過網路發送",
   "Deleting your data": "刪除你的資料",
-  "FeedMine has no account, no ads and no analytics. The developer receives nothing about you or what you read.": "FeedMine 沒有帳號、沒有廣告、沒有分析。開發者不會收到關於你或你閱讀內容的任何資訊。",
   "Your sources, filters, collections, bookmarks, reading history, and downloaded articles and images stay on this device and in your own device backups.": "你的來源、篩選、合集、書籤、閱讀記錄以及下載的文章和圖片，都只儲存在此裝置和你自己的裝置備份中。",
   "FeedMine downloads feeds, images, audio and pages directly from their publishers, including YouTube and podcast hosts. Like any browser, this shows them your IP address. Pages you open can set cookies, under their own policies.": "FeedMine 直接從發布者處下載訂閱來源、圖片、音訊和網頁，包括 YouTube 和 Podcast 託管商。與任何瀏覽器一樣，對方會看到你的 IP 位址。你打開的網頁可能按其自身政策設定 Cookie。",
   "When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.": "當你加入 Apple Podcasts 連結時，FeedMine 會向 Apple 查詢該 Podcast 的訂閱位址。",
@@ -503,5 +502,6 @@
   "Select Sources, Articles, or both.": "請選擇來源、文章或兩者。",
   "Choose at least one reading language.": "請至少選擇一種閱讀語言。",
   "Search: %@": "搜尋：%@",
-  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine 是一款獨立的開放原始碼 RSS 閱讀器。沒有廣告、沒有帳號，只有來自世界各地的故事，由你做主。"
+  "Feedmine is an independent, open-source RSS reader. No ads of ours, no accounts — just stories from around the world, on your terms.": "Feedmine 是一款獨立的開放原始碼 RSS 閱讀器。沒有我們自己的廣告、沒有帳號，只有來自世界各地的故事，由你做主。",
+  "FeedMine has no account, no ads of its own and no analytics. The developer receives nothing about you or what you read.": "FeedMine 沒有帳號、沒有自己的廣告、沒有分析。開發者不會收到關於你或你閱讀內容的任何資訊。"
 }
