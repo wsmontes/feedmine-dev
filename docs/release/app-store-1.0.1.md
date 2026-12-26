@@ -1,7 +1,7 @@
 # FeedMine 1.0.1: texts for App Store Connect
 
 **Plan of 2026-12-25 (the owner agreed):** 1.0.1 (74) replaces 1.0 (63) in review and is the first public version.
-Order: the owner tries 74 on an iPhone and records it; then 1.0 (63) leaves the queue, the version number becomes
+Order: the recording is of 73 (74 changes only the list of sources); 1.0 (63) leaves the queue, the version number becomes
 1.0.1, build 74, the texts, the pictures and the recording go in, and it is sent only on the owner's final yes.
 Release stays manual. A first version has no "What's New": those texts below are for an update, if 63 is approved first.
 
@@ -60,7 +60,7 @@ Promotional text, keywords and addresses stay as they are in App Store Connect.
 ## Review notes (first public version)
 
 ```text
-We removed 1.0 (63) from the queue and replaced it with 1.0.1 (74). The attached recording, made on a physical iPhone, shows this build.
+We removed 1.0 (63) from the queue and replaced it with 1.0.1 (74). The attached recording was made on a physical iPhone with 1.0.1 (73). Build 74 has the same features; only the list of sources changed. The recording has two cuts: an article page where the publisher showed its own gambling ad, and the Mail app's account setup, because that iPhone has no mail account.
 
 FeedMine is a free reader for public RSS feeds, podcasts and YouTube channels, for adults and older teenagers (16+). No login, credentials or sample files are needed. An internet connection is required. The app has no accounts, no purchases and no content posted by users.
 
