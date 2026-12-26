@@ -323,6 +323,18 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertEqual(try store.userRepo.loadImportedSources().map(\.url), ["https://mine.example/feed"])
     }
 
+    func testAReportSaysWhichSourceAndWhichStory() throws {
+        let item = FeedItem(
+            id: "a", sourceTitle: "Cats & Dogs + Co", sourceURL: "https://a.example/feed?x=1&y=2", category: "News",
+            title: "A story", excerpt: "", url: "https://a.example/story", imageURL: nil, publishedAt: .now
+        )
+        let report = try XCTUnwrap(URLComponents(url: try XCTUnwrap(item.reportOfSource), resolvingAgainstBaseURL: false))
+        XCTAssertEqual(report.path, "wawasoftbc@gmail.com")
+        XCTAssertEqual(report.queryItems?.first?.value, "FeedMine: report of Cats & Dogs + Co")
+        let body = try XCTUnwrap(report.queryItems?.last?.value)
+        for part in ["https://a.example/feed?x=1&y=2", "A story", "https://a.example/story"] { XCTAssertTrue(body.contains(part), body) }
+    }
+
     /// "1 imported", and it was in no list until the app was opened again.
     func testASourceAddedWhileTheCatalogueIsReadIsStillThereAfterwards() async {
         let registry = SourceRegistry()

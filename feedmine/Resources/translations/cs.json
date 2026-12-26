@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Automaticky vymazat filtry",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "Filtry kategorie a typu obsahu se po 4 hodinách nepřítomnosti resetují, aby se kanál nikdy neotevřel prázdný.",
   "Colors and typography shift subtly with the time of day. ": "Barvy a typografie se jemně mění s denní dobou. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine je nezávislá čtečka RSS s otevřeným kódem. Žádné algoritmy, reklamy ani účty — jen příběhy z celého světa podle vašich pravidel.",
   "Re-watch Intro": "Znovu přehrát úvod",
   "Reading Data": "Data o čtení",
   "Storage": "Úložiště",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "Název nesmí být prázdný.",
   "Select Sources, Articles, or both.": "Vyberte Zdroje, Články nebo obojí.",
   "Choose at least one reading language.": "Vyberte alespoň jeden jazyk čtení.",
-  "Search: %@": "Hledání: %@"
+  "Search: %@": "Hledání: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine je nezávislá čtečka RSS s otevřeným kódem. Žádné reklamy ani účty — jen příběhy z celého světa podle vašich pravidel."
 }

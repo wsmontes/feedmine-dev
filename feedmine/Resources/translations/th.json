@@ -404,7 +404,6 @@
   "Auto-clear Filters": "ล้างตัวกรองอัตโนมัติ",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "ตัวกรองหมวดหมู่และประเภทเนื้อหาจะรีเซ็ตหลังคุณไม่อยู่ 4 ชั่วโมง เพื่อไม่ให้ฟีดเปิดมาแล้วว่างเปล่า",
   "Colors and typography shift subtly with the time of day. ": "สีและตัวอักษรเปลี่ยนอย่างนุ่มนวลตามเวลาของวัน ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine เป็นโปรแกรมอ่าน RSS อิสระแบบโอเพนซอร์ส ไม่มีอัลกอริทึม โฆษณา หรือบัญชี — มีเพียงเรื่องราวจากทั่วโลกในแบบของคุณ",
   "Re-watch Intro": "ดูการแนะนำอีกครั้ง",
   "Reading Data": "ข้อมูลการอ่าน",
   "Storage": "พื้นที่จัดเก็บ",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "ชื่อต้องไม่เว้นว่าง",
   "Select Sources, Articles, or both.": "เลือกแหล่งที่มา บทความ หรือทั้งสองอย่าง",
   "Choose at least one reading language.": "เลือกภาษาสำหรับอ่านอย่างน้อยหนึ่งภาษา",
-  "Search: %@": "ค้นหา: %@"
+  "Search: %@": "ค้นหา: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine เป็นโปรแกรมอ่าน RSS อิสระแบบโอเพนซอร์ส ไม่มีโฆษณาหรือบัญชี — มีเพียงเรื่องราวจากทั่วโลกในแบบของคุณ"
 }

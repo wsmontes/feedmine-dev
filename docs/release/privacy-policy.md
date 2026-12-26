@@ -20,6 +20,8 @@ When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by t
 
 When you ask Claude or ChatGPT through a shortcut, your question and the stories about it go to that assistant.
 
+When the list of sources changes, FeedMine downloads it from GitHub.
+
 ## Deleting your data
 
 Clear your reading history or bookmarks in Settings. Deleting the app removes everything it stored on your device.

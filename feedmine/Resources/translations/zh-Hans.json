@@ -404,7 +404,6 @@
   "Auto-clear Filters": "自动清除筛选",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "离开 4 小时后，分类和内容类型筛选会重置，避免打开时信息流为空。",
   "Colors and typography shift subtly with the time of day. ": "颜色和字体会随一天中的时间微妙变化。 ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine 是一款独立的开源 RSS 阅读器。没有算法、没有广告、没有账户，只有来自世界各地的故事，由你做主。",
   "Re-watch Intro": "重看介绍",
   "Reading Data": "阅读数据",
   "Storage": "存储空间",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "名称不能为空。",
   "Select Sources, Articles, or both.": "请选择来源、文章或两者。",
   "Choose at least one reading language.": "请至少选择一种阅读语言。",
-  "Search: %@": "搜索：%@"
+  "Search: %@": "搜索：%@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine 是一款独立的开源 RSS 阅读器。没有广告、没有账户，只有来自世界各地的故事，由你做主。"
 }

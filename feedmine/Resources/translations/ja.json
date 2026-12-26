@@ -404,7 +404,6 @@
   "Auto-clear Filters": "フィルターの自動解除",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "カテゴリと種類のフィルターは、4時間離れるとリセットされます。空のフィードが開くことはありません。",
   "Colors and typography shift subtly with the time of day. ": "時間帯に合わせて、色と書体が少しずつ変わります。 ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmineは独立したオープンソースのRSSリーダーです。アルゴリズムも広告もアカウントもなし。世界中の記事を、あなたの好きなように。",
   "Re-watch Intro": "紹介をもう一度見る",
   "Reading Data": "読書データ",
   "Storage": "ストレージ",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "名前を入力してください。",
   "Select Sources, Articles, or both.": "ソース、記事、またはその両方を選んでください。",
   "Choose at least one reading language.": "読む言語を1つ以上選んでください。",
-  "Search: %@": "検索: %@"
+  "Search: %@": "検索: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmineは独立したオープンソースのRSSリーダーです。広告もアカウントもなし。世界中の記事を、あなたの好きなように。"
 }

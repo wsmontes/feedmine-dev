@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Tự động xóa bộ lọc",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "Bộ lọc danh mục và loại nội dung được đặt lại sau 4 giờ vắng mặt để bảng tin không bao giờ mở ra trống trơn.",
   "Colors and typography shift subtly with the time of day. ": "Màu sắc và kiểu chữ thay đổi nhẹ nhàng theo giờ trong ngày. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine là trình đọc RSS độc lập, mã nguồn mở. Không thuật toán, không quảng cáo, không tài khoản — chỉ có những câu chuyện khắp thế giới, theo cách của bạn.",
   "Re-watch Intro": "Xem lại phần giới thiệu",
   "Reading Data": "Dữ liệu đọc",
   "Storage": "Dung lượng",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "Tên không được để trống.",
   "Select Sources, Articles, or both.": "Chọn Nguồn, Bài viết hoặc cả hai.",
   "Choose at least one reading language.": "Chọn ít nhất một ngôn ngữ đọc.",
-  "Search: %@": "Tìm kiếm: %@"
+  "Search: %@": "Tìm kiếm: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine là trình đọc RSS độc lập, mã nguồn mở. Không quảng cáo, không tài khoản — chỉ có những câu chuyện khắp thế giới, theo cách của bạn."
 }

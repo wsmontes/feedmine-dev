@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Αυτόματη εκκαθάριση φίλτρων",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "Τα φίλτρα κατηγορίας και τύπου περιεχομένου επαναφέρονται μετά από 4 ώρες απουσίας, ώστε η ροή να μην ανοίγει ποτέ κενή.",
   "Colors and typography shift subtly with the time of day. ": "Τα χρώματα και η τυπογραφία αλλάζουν διακριτικά με την ώρα της ημέρας. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Το Feedmine είναι ένας ανεξάρτητος αναγνώστης RSS ανοιχτού κώδικα. Χωρίς αλγορίθμους, διαφημίσεις ή λογαριασμούς — μόνο ιστορίες από όλο τον κόσμο, με τους δικούς σας όρους.",
   "Re-watch Intro": "Επανάληψη εισαγωγής",
   "Reading Data": "Δεδομένα ανάγνωσης",
   "Storage": "Αποθηκευτικός χώρος",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "Το όνομα δεν μπορεί να είναι κενό.",
   "Select Sources, Articles, or both.": "Επιλέξτε Πηγές, Άρθρα ή και τα δύο.",
   "Choose at least one reading language.": "Επιλέξτε τουλάχιστον μία γλώσσα ανάγνωσης.",
-  "Search: %@": "Αναζήτηση: %@"
+  "Search: %@": "Αναζήτηση: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Το Feedmine είναι ένας ανεξάρτητος αναγνώστης RSS ανοιχτού κώδικα. Χωρίς διαφημίσεις ή λογαριασμούς — μόνο ιστορίες από όλο τον κόσμο, με τους δικούς σας όρους."
 }

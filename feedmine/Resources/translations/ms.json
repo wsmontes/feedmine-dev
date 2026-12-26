@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Kosongkan Penapis Secara Automatik",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "Penapis kategori dan jenis kandungan ditetapkan semula selepas 4 jam anda tiada supaya suapan tidak pernah dibuka kosong.",
   "Colors and typography shift subtly with the time of day. ": "Warna dan tipografi berubah secara halus mengikut waktu. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine ialah pembaca RSS bebas dengan sumber terbuka. Tiada algoritma, iklan atau akaun — hanya cerita dari seluruh dunia, mengikut cara anda.",
   "Re-watch Intro": "Tonton Semula Pengenalan",
   "Reading Data": "Data Bacaan",
   "Storage": "Storan",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "Nama tidak boleh kosong.",
   "Select Sources, Articles, or both.": "Pilih Sumber, Artikel atau kedua-duanya.",
   "Choose at least one reading language.": "Pilih sekurang-kurangnya satu bahasa bacaan.",
-  "Search: %@": "Carian: %@"
+  "Search: %@": "Carian: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine ialah pembaca RSS bebas dengan sumber terbuka. Tiada iklan atau akaun — hanya cerita dari seluruh dunia, mengikut cara anda."
 }

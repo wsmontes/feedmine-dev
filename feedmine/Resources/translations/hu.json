@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Szűrők automatikus törlése",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "A kategória- és tartalomszűrők 4 óra távollét után visszaállnak, hogy a hírfolyam sose nyíljon meg üresen.",
   "Colors and typography shift subtly with the time of day. ": "A színek és a tipográfia finoman változik a napszakkal. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "A Feedmine független, nyílt forráskódú RSS-olvasó. Nincs algoritmus, reklám és fiók — csak történetek a világ minden tájáról, a te feltételeid szerint.",
   "Re-watch Intro": "Bevezető újranézése",
   "Reading Data": "Olvasási adatok",
   "Storage": "Tárhely",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "A név nem lehet üres.",
   "Select Sources, Articles, or both.": "Válaszd a Források, a Cikkek vagy mindkettő lehetőséget.",
   "Choose at least one reading language.": "Válassz legalább egy olvasási nyelvet.",
-  "Search: %@": "Keresés: %@"
+  "Search: %@": "Keresés: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "A Feedmine független, nyílt forráskódú RSS-olvasó. Nincs reklám és fiók — csak történetek a világ minden tájáról, a te feltételeid szerint."
 }

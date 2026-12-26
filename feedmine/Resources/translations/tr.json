@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Filtreleri Otomatik Temizle",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "Kategori ve içerik türü filtreleri 4 saat uzak kalınca sıfırlanır; böylece akış boş açılmaz.",
   "Colors and typography shift subtly with the time of day. ": "Renkler ve tipografi günün saatine göre hafifçe değişir. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine bağımsız, açık kaynaklı bir RSS okuyucudur. Algoritma, reklam ve hesap yok; yalnızca dünyanın dört bir yanından, sizin koşullarınızla hikâyeler.",
   "Re-watch Intro": "Tanıtımı Yeniden İzle",
   "Reading Data": "Okuma Verileri",
   "Storage": "Saklama Alanı",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "Ad boş olamaz.",
   "Select Sources, Articles, or both.": "Kaynaklar, Makaleler veya ikisini birden seçin.",
   "Choose at least one reading language.": "En az bir okuma dili seçin.",
-  "Search: %@": "Arama: %@"
+  "Search: %@": "Arama: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine bağımsız, açık kaynaklı bir RSS okuyucudur. Reklam ve hesap yok; yalnızca dünyanın dört bir yanından, sizin koşullarınızla hikâyeler."
 }

@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Автоскидання фільтрів",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "Фільтри категорії та типу вмісту скидаються після 4 годин відсутності, щоб стрічка не відкривалася порожньою.",
   "Colors and typography shift subtly with the time of day. ": "Кольори та шрифт м’яко змінюються протягом дня. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine — незалежний RSS-читач із відкритим кодом. Без алгоритмів, реклами та облікових записів — лише історії з усього світу на ваших умовах.",
   "Re-watch Intro": "Переглянути вступ знову",
   "Reading Data": "Дані про читання",
   "Storage": "Сховище",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "Назва не може бути порожньою.",
   "Select Sources, Articles, or both.": "Виберіть «Джерела», «Статті» або обидва варіанти.",
   "Choose at least one reading language.": "Виберіть принаймні одну мову читання.",
-  "Search: %@": "Пошук: %@"
+  "Search: %@": "Пошук: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine — незалежний RSS-читач із відкритим кодом. Без реклами та облікових записів — лише історії з усього світу на ваших умовах."
 }

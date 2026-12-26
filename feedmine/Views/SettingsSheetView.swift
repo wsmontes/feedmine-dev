@@ -301,7 +301,7 @@ struct SettingsSheetView: View {
                         Label("FeedKit on GitHub", systemImage: "link")
                     }
                 } header: { Text("Feedback").foregroundStyle(.quiet) } footer: {
-                    Text("Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.")
+                    Text("Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.")
                         .foregroundStyle(.quiet)
                 }
             }
@@ -486,9 +486,16 @@ struct PrivacyPolicyView: View {
                 Text("When you add an Apple Podcasts link, FeedMine asks Apple for that podcast’s feed address.")
                 Text("When you open a podcast in Apple Podcasts, FeedMine asks Apple for its page by the podcast’s name.")
                 Text("When you ask Claude or ChatGPT through a shortcut, your question and the stories about it go to that assistant.")
+                Text("When the list of sources changes, FeedMine downloads it from GitHub.")
             }
             Section(quiet: "Deleting your data") {
                 Text("Clear your reading history or bookmarks in Settings. Deleting the app removes everything it stored on this device.")
+            }
+            Section {
+                Link(destination: URL(string: "https://wawasoft.net/privacy/")!) {
+                    Label("Read the policy on the web", systemImage: "safari")
+                }
+                .accessibilityIdentifier("privacy-web")
             }
         }
         .navigationTitle("Privacy")

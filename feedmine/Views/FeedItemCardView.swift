@@ -551,8 +551,13 @@ struct FeedItemCardView: View, Equatable {
             Label(String(localized: "Share as Image"), systemImage: "photo.artframe")
         }
         OutsideOffersMenu(item: item)
-        ShareLink(item: URL(string: item.url) ?? URL(string: "https://wawasoft.net/feedmine/")!) {
+        ShareLink(item: URL(string: item.url) ?? URL(string: "https://feedmine.app")!) {
             Label(String(localized: "Share"), systemImage: "square.and.arrow.up")
+        }
+        if let report = item.reportOfSource {
+            Link(destination: report) {
+                Label(String(localized: "Report This Source"), systemImage: "exclamationmark.bubble")
+            }
         }
     }
 
@@ -578,6 +583,22 @@ struct FeedItemCardView: View, Equatable {
 
     private func categoryColor(_ category: String) -> Color {
         ComponentToken.categoryColor(for: category)
+    }
+}
+
+extension FeedItem {
+    /// An e-mail that already says which source and which story, for the reader to finish and send.
+    var reportOfSource: URL? {
+        var mail = URLComponents()
+        mail.scheme = "mailto"
+        mail.path = "wawasoftbc@gmail.com"
+        mail.queryItems = [
+            URLQueryItem(name: "subject", value: "FeedMine: report of \(sourceTitle)"),
+            URLQueryItem(name: "body", value: "\n\n\(sourceTitle)\n\(sourceURL)\n\(title)\n\(url)"),
+        ]
+        // A plus or an ampersand in an address would be read as part of the mail's own.
+        mail.percentEncodedQuery = mail.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return mail.url
     }
 }
 

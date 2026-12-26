@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Esborra els filtres automàticament",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "Els filtres de categoria i tipus de contingut es restableixen després de 4 hores fora perquè mai no obris un canal buit.",
   "Colors and typography shift subtly with the time of day. ": "Els colors i la tipografia canvien subtilment amb l’hora del dia. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine és un lector RSS independent i de codi obert. Sense algoritmes, anuncis ni comptes: només històries d’arreu del món, a la teva manera.",
   "Re-watch Intro": "Torna a veure la introducció",
   "Reading Data": "Dades de lectura",
   "Storage": "Emmagatzematge",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "El nom no pot estar buit.",
   "Select Sources, Articles, or both.": "Selecciona Fonts, Articles o tots dos.",
   "Choose at least one reading language.": "Tria almenys una llengua de lectura.",
-  "Search: %@": "Cerca: %@"
+  "Search: %@": "Cerca: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine és un lector RSS independent i de codi obert. Sense anuncis ni comptes: només històries d’arreu del món, a la teva manera."
 }

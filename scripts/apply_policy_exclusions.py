@@ -21,6 +21,7 @@ SOURCE_ID = re.compile(r'feedmineSourceId="([^"]+)"')
 UNMISTAKABLE = re.compile(
     r"\bbokep|pornhub|xvideos|xhamster|xnxx\.|\bporn (?:videos?|clips?|scenes?)|porn,|,porn\b(?! industry)|"
     r"\badult videos?\b|\bcall girls?\b|escort services?|erotic stories|หนังโป๊|"
+    r"\biptv\b.{0,40}(?:links?|m3u|playlists?|codes)|\bmod apk\b|\btorrent (?:bluray|download)|crack(?:ed)? software|"
     r"online casino,|,online casino|casino bonus|casino reviews?,|\btogel\b|slot gacor|sbobet",
     re.IGNORECASE,
 )

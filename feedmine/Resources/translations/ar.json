@@ -404,7 +404,6 @@
   "Auto-clear Filters": "مسح التصفية تلقائيًا",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "تُعاد تصفية الفئة ونوع المحتوى إلى وضعها بعد غياب 4 ساعات، كي لا تفتح خلاصة فارغة.",
   "Colors and typography shift subtly with the time of day. ": "تتغير الألوان والخطوط بلطف مع ساعات اليوم. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا خوارزميات ولا إعلانات ولا حسابات، بل قصص من أنحاء العالم كما تريدها.",
   "Re-watch Intro": "إعادة مشاهدة المقدمة",
   "Reading Data": "بيانات القراءة",
   "Storage": "التخزين",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "لا يمكن أن يكون الاسم فارغًا.",
   "Select Sources, Articles, or both.": "اختر المصادر أو المقالات أو كليهما.",
   "Choose at least one reading language.": "اختر لغة قراءة واحدة على الأقل.",
-  "Search: %@": "بحث: %@"
+  "Search: %@": "بحث: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا إعلانات ولا حسابات، بل قصص من أنحاء العالم كما تريدها."
 }

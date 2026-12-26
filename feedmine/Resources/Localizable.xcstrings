@@ -94305,220 +94305,6 @@
         }
       }
     },
-    "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem algoritmos, anúncios ou contas: só histórias do mundo todo, do seu jeito."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem algoritmos, anúncios ou contas: só histórias de todo o mundo, à sua maneira."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine es un lector de RSS independiente y de código abierto. Sin algoritmos, anuncios ni cuentas: solo historias de todo el mundo, a tu manera."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine es un lector de RSS independiente y de código abierto. Sin algoritmos, anuncios ni cuentas: solo historias de todo el mundo, a tu manera."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine est un lecteur RSS indépendant et open source. Sans algorithme, sans publicité, sans compte : des histoires du monde entier, à votre façon."
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine est un lecteur RSS indépendant et open source. Sans algorithme, sans publicité, sans compte : des histoires du monde entier, à votre façon."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine ist ein unabhängiger Open-Source-RSS-Reader. Keine Algorithmen, keine Werbung, keine Konten: nur Geschichten aus aller Welt, so wie du willst."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine è un lettore RSS indipendente e open source. Niente algoritmi, pubblicità o account: solo storie da tutto il mondo, a modo tuo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmineは独立したオープンソースのRSSリーダーです。アルゴリズムも広告もアカウントもなし。世界中の記事を、あなたの好きなように。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine 是一款独立的开源 RSS 阅读器。没有算法、没有广告、没有账户，只有来自世界各地的故事，由你做主。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine 是一款獨立的開放原始碼 RSS 閱讀器。沒有演算法、沒有廣告、沒有帳號，只有來自世界各地的故事，由你做主。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine은 독립적인 오픈 소스 RSS 리더입니다. 알고리즘도, 광고도, 계정도 없이 전 세계의 이야기를 당신의 방식대로 전합니다."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine — независимый RSS-ридер с открытым кодом. Без алгоритмов, рекламы и учётных записей — только истории со всего мира на ваших условиях."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا خوارزميات ولا إعلانات ولا حسابات، بل قصص من أنحاء العالم كما تريدها."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine adalah pembaca RSS independen dan bersumber terbuka. Tanpa algoritme, iklan, atau akun — hanya cerita dari seluruh dunia, sesuai keinginan Anda."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine bağımsız, açık kaynaklı bir RSS okuyucudur. Algoritma, reklam ve hesap yok; yalnızca dünyanın dört bir yanından, sizin koşullarınızla hikâyeler."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine is een onafhankelijke, opensource RSS-lezer. Geen algoritmes, advertenties of accounts, alleen verhalen van over de hele wereld, op jouw voorwaarden."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine to niezależny czytnik RSS o otwartym kodzie. Bez algorytmów, reklam i kont — tylko historie z całego świata, na Twoich zasadach."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine — незалежний RSS-читач із відкритим кодом. Без алгоритмів, реклами та облікових записів — лише історії з усього світу на ваших умовах."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine är en oberoende RSS-läsare med öppen källkod. Inga algoritmer, annonser eller konton — bara berättelser från hela världen på dina villkor."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine er en uafhængig RSS-læser med åben kildekode. Ingen algoritmer, reklamer eller konti — kun historier fra hele verden på dine betingelser."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine er en uavhengig RSS-leser med åpen kildekode. Ingen algoritmer, annonser eller kontoer — bare historier fra hele verden på dine premisser."
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine és un lector RSS independent i de codi obert. Sense algoritmes, anuncis ni comptes: només històries d’arreu del món, a la teva manera."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine este un cititor RSS independent, cu sursă deschisă. Fără algoritmi, reclame sau conturi — doar povești din toată lumea, în condițiile tale."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine ialah pembaca RSS bebas dengan sumber terbuka. Tiada algoritma, iklan atau akaun — hanya cerita dari seluruh dunia, mengikut cara anda."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine je nezávislá čtečka RSS s otevřeným kódem. Žádné algoritmy, reklamy ani účty — jen příběhy z celého světa podle vašich pravidel."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine je nezávislá čítačka RSS s otvoreným kódom. Žiadne algoritmy, reklamy ani účty — len príbehy z celého sveta podľa vašich pravidiel."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine je nezavisan RSS čitač otvorenog koda. Bez algoritama, oglasa i računa — samo priče iz cijelog svijeta, po vašoj mjeri."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine on riippumaton avoimen lähdekoodin RSS-lukija. Ei algoritmeja, mainoksia eikä tilejä — vain juttuja kaikkialta maailmasta sinun ehdoillasi."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Feedmine független, nyílt forráskódú RSS-olvasó. Nincs algoritmus, reklám és fiók — csak történetek a világ minden tájáról, a te feltételeid szerint."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine là trình đọc RSS độc lập, mã nguồn mở. Không thuật toán, không quảng cáo, không tài khoản — chỉ có những câu chuyện khắp thế giới, theo cách của bạn."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Το Feedmine είναι ένας ανεξάρτητος αναγνώστης RSS ανοιχτού κώδικα. Χωρίς αλγορίθμους, διαφημίσεις ή λογαριασμούς — μόνο ιστορίες από όλο τον κόσμο, με τους δικούς σας όρους."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "‏Feedmine הוא קורא RSS עצמאי בקוד פתוח. בלי אלגוריתמים, בלי פרסומות ובלי חשבונות — רק סיפורים מכל העולם, בתנאים שלך."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine एक स्वतंत्र, ओपन सोर्स RSS रीडर है। न एल्गोरिद्म, न विज्ञापन, न खाते — बस दुनिया भर की कहानियाँ, आपकी शर्तों पर।"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Feedmine เป็นโปรแกรมอ่าน RSS อิสระแบบโอเพนซอร์ส ไม่มีอัลกอริทึม โฆษณา หรือบัญชี — มีเพียงเรื่องราวจากทั่วโลกในแบบของคุณ"
-          }
-        }
-      }
-    },
     "Re-watch Intro": {
       "localizations": {
         "pt-BR": {
@@ -126311,6 +126097,862 @@
           "stringUnit": {
             "state": "translated",
             "value": "當你在 Apple Podcasts 中打開 Podcast 時，FeedMine 會用 Podcast 名稱向 Apple 查詢其頁面。"
+          }
+        }
+      }
+    },
+    "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem anúncios nem contas: só histórias do mundo todo, do seu jeito."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Feedmine é um leitor de RSS independente e de código aberto. Sem anúncios nem contas: só histórias de todo o mundo, à sua maneira."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine es un lector de RSS independiente y de código abierto. Sin anuncios ni cuentas: solo historias de todo el mundo, a tu manera."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine es un lector de RSS independiente y de código abierto. Sin anuncios ni cuentas: solo historias de todo el mundo, a tu manera."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine est un lecteur RSS indépendant et open source. Sans publicité, sans compte : des histoires du monde entier, à votre façon."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine est un lecteur RSS indépendant et open source. Sans publicité, sans compte : des histoires du monde entier, à votre façon."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine ist ein unabhängiger Open-Source-RSS-Reader. Keine Werbung, keine Konten: nur Geschichten aus aller Welt, so wie du willst."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine è un lettore RSS indipendente e open source. Niente pubblicità o account: solo storie da tutto il mondo, a modo tuo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmineは独立したオープンソースのRSSリーダーです。広告もアカウントもなし。世界中の記事を、あなたの好きなように。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine 是一款独立的开源 RSS 阅读器。没有广告、没有账户，只有来自世界各地的故事，由你做主。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine 是一款獨立的開放原始碼 RSS 閱讀器。沒有廣告、沒有帳號，只有來自世界各地的故事，由你做主。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine은 독립적인 오픈 소스 RSS 리더입니다. 광고도, 계정도 없이 전 세계의 이야기를 당신의 방식대로 전합니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine — независимый RSS-ридер с открытым кодом. Без рекламы и учётных записей — только истории со всего мира на ваших условиях."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏Feedmine قارئ RSS مستقل ومفتوح المصدر. لا إعلانات ولا حسابات، بل قصص من أنحاء العالم كما تريدها."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine adalah pembaca RSS independen dan bersumber terbuka. Tanpa iklan atau akun — hanya cerita dari seluruh dunia, sesuai keinginan Anda."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine bağımsız, açık kaynaklı bir RSS okuyucudur. Reklam ve hesap yok; yalnızca dünyanın dört bir yanından, sizin koşullarınızla hikâyeler."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine is een onafhankelijke, opensource RSS-lezer. Geen advertenties of accounts, alleen verhalen van over de hele wereld, op jouw voorwaarden."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine to niezależny czytnik RSS o otwartym kodzie. Bez reklam i kont — tylko historie z całego świata, na Twoich zasadach."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine — незалежний RSS-читач із відкритим кодом. Без реклами та облікових записів — лише історії з усього світу на ваших умовах."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine är en oberoende RSS-läsare med öppen källkod. Inga annonser eller konton — bara berättelser från hela världen på dina villkor."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine er en uafhængig RSS-læser med åben kildekode. Ingen reklamer eller konti — kun historier fra hele verden på dine betingelser."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine er en uavhengig RSS-leser med åpen kildekode. Ingen annonser eller kontoer — bare historier fra hele verden på dine premisser."
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine és un lector RSS independent i de codi obert. Sense anuncis ni comptes: només històries d’arreu del món, a la teva manera."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine este un cititor RSS independent, cu sursă deschisă. Fără reclame sau conturi — doar povești din toată lumea, în condițiile tale."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine ialah pembaca RSS bebas dengan sumber terbuka. Tiada iklan atau akaun — hanya cerita dari seluruh dunia, mengikut cara anda."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine je nezávislá čtečka RSS s otevřeným kódem. Žádné reklamy ani účty — jen příběhy z celého světa podle vašich pravidel."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine je nezávislá čítačka RSS s otvoreným kódom. Žiadne reklamy ani účty — len príbehy z celého sveta podľa vašich pravidiel."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine je nezavisan RSS čitač otvorenog koda. Bez oglasa i računa — samo priče iz cijelog svijeta, po vašoj mjeri."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine on riippumaton avoimen lähdekoodin RSS-lukija. Ei mainoksia eikä tilejä — vain juttuja kaikkialta maailmasta sinun ehdoillasi."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Feedmine független, nyílt forráskódú RSS-olvasó. Nincs reklám és fiók — csak történetek a világ minden tájáról, a te feltételeid szerint."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine là trình đọc RSS độc lập, mã nguồn mở. Không quảng cáo, không tài khoản — chỉ có những câu chuyện khắp thế giới, theo cách của bạn."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το Feedmine είναι ένας ανεξάρτητος αναγνώστης RSS ανοιχτού κώδικα. Χωρίς διαφημίσεις ή λογαριασμούς — μόνο ιστορίες από όλο τον κόσμο, με τους δικούς σας όρους."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏Feedmine הוא קורא RSS עצמאי בקוד פתוח. בלי פרסומות ובלי חשבונות — רק סיפורים מכל העולם, בתנאים שלך."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine एक स्वतंत्र, ओपन सोर्स RSS रीडर है। न विज्ञापन, न खाते — बस दुनिया भर की कहानियाँ, आपकी शर्तों पर।"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedmine เป็นโปรแกรมอ่าน RSS อิสระแบบโอเพนซอร์ส ไม่มีโฆษณาหรือบัญชี — มีเพียงเรื่องราวจากทั่วโลกในแบบของคุณ"
+          }
+        }
+      }
+    },
+    "When the list of sources changes, FeedMine downloads it from GitHub.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando a lista de fontes muda, o FeedMine a baixa do GitHub."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando a lista de fontes muda, o FeedMine transfere-a do GitHub."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando cambia la lista de fuentes, FeedMine la descarga de GitHub."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando cambia la lista de fuentes, FeedMine la descarga de GitHub."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand la liste des sources change, FeedMine la télécharge depuis GitHub."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand la liste des sources change, FeedMine la télécharge depuis GitHub."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn sich die Quellenliste ändert, lädt FeedMine sie von GitHub."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando l’elenco delle fonti cambia, FeedMine lo scarica da GitHub."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソースの一覧が変わると、FeedMineはGitHubからダウンロードします。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来源列表有变化时，FeedMine 会从 GitHub 下载。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來源清單有變更時，FeedMine 會從 GitHub 下載。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "소스 목록이 바뀌면 FeedMine이 GitHub에서 내려받습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Когда список источников меняется, FeedMine загружает его с GitHub."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عندما تتغير قائمة المصادر، ينزّلها FeedMine من GitHub."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat daftar sumber berubah, FeedMine mengunduhnya dari GitHub."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaynak listesi değiştiğinde FeedMine onu GitHub’dan indirir."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als de lijst met bronnen verandert, downloadt FeedMine die van GitHub."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gdy lista źródeł się zmienia, FeedMine pobiera ją z GitHuba."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коли список джерел змінюється, FeedMine завантажує його з GitHub."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "När listan över källor ändras hämtar FeedMine den från GitHub."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Når listen over kilder ændres, henter FeedMine den fra GitHub."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Når listen over kilder endres, laster FeedMine den ned fra GitHub."
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quan la llista de fonts canvia, FeedMine la baixa de GitHub."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Când lista de surse se schimbă, FeedMine o descarcă de pe GitHub."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apabila senarai sumber berubah, FeedMine memuat turunnya daripada GitHub."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Když se seznam zdrojů změní, FeedMine ho stáhne z GitHubu."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keď sa zoznam zdrojov zmení, FeedMine ho stiahne z GitHubu."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kad se popis izvora promijeni, FeedMine ga preuzima s GitHuba."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kun lähdeluettelo muuttuu, FeedMine lataa sen GitHubista."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha a források listája változik, a FeedMine letölti a GitHubról."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi danh sách nguồn thay đổi, FeedMine tải danh sách đó từ GitHub."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Όταν αλλάζει η λίστα των πηγών, το FeedMine την κατεβάζει από το GitHub."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כשרשימת המקורות משתנה, FeedMine מוריד אותה מ-GitHub."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जब स्रोतों की सूची बदलती है, तो FeedMine उसे GitHub से डाउनलोड करता है।"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อรายการแหล่งข่าวเปลี่ยน FeedMine จะดาวน์โหลดจาก GitHub"
+          }
+        }
+      }
+    },
+    "Read the policy on the web": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler a política na web"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler a política na web"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer la política en la web"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer la política en la web"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire la politique sur le web"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire la politique sur le Web"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richtlinie im Web lesen"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leggi l’informativa sul web"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウェブでポリシーを読む"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在网页上阅读政策"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在網頁上閱讀政策"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "웹에서 정책 읽기"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Читать политику в интернете"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قراءة السياسة على الويب"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baca kebijakan di web"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Politikayı web’de oku"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lees het beleid op het web"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeczytaj zasady w sieci"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Читати політику в інтернеті"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läs policyn på webben"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Læs politikken på nettet"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les erklæringen på nettet"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llegeix la política al web"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Citește politica pe web"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baca dasar di web"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přečíst zásady na webu"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prečítať zásady na webe"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pročitaj pravila na webu"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lue käytäntö verkossa"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szabályzat megnyitása a weben"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đọc chính sách trên web"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Διαβάστε την πολιτική στον ιστό"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קריאת המדיניות באינטרנט"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वेब पर नीति पढ़ें"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อ่านนโยบายบนเว็บ"
+          }
+        }
+      }
+    },
+    "Report This Source": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denunciar esta fonte"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denunciar esta fonte"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denunciar esta fuente"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denunciar esta fuente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signaler cette source"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signaler cette source"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Quelle melden"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segnala questa fonte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このソースを報告"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "举报此来源"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢舉此來源"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 소스 신고"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пожаловаться на источник"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإبلاغ عن هذا المصدر"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporkan Sumber Ini"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Kaynağı Bildir"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze bron melden"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zgłoś to źródło"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поскаржитися на джерело"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapportera den här källan"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapportér denne kilde"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapporter denne kilden"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denuncia aquesta font"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raportează această sursă"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporkan Sumber Ini"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nahlásit tento zdroj"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nahlásiť tento zdroj"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijavi ovaj izvor"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ilmoita tästä lähteestä"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forrás jelentése"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo cáo nguồn này"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αναφορά αυτής της πηγής"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דיווח על המקור הזה"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस स्रोत की शिकायत करें"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รายงานแหล่งข่าวนี้"
           }
         }
       }

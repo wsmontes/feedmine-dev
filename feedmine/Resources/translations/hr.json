@@ -404,7 +404,6 @@
   "Auto-clear Filters": "Automatski obriši filtre",
   "Category and content type filters reset after 4 hours away so you never open to an empty feed.": "Filtri kategorije i vrste sadržaja poništavaju se nakon 4 sata odsutnosti kako se kanal nikad ne bi otvorio prazan.",
   "Colors and typography shift subtly with the time of day. ": "Boje i tipografija blago se mijenjaju s dobom dana. ",
-  "Feedmine is an independent, open-source RSS reader. No algorithms, no ads, no accounts — just stories from around the world, on your terms.": "Feedmine je nezavisan RSS čitač otvorenog koda. Bez algoritama, oglasa i računa — samo priče iz cijelog svijeta, po vašoj mjeri.",
   "Re-watch Intro": "Ponovno pogledaj uvod",
   "Reading Data": "Podaci o čitanju",
   "Storage": "Pohrana",
@@ -503,5 +502,6 @@
   "The name cannot be empty.": "Naziv ne može biti prazan.",
   "Select Sources, Articles, or both.": "Odaberite Izvore, Članke ili oboje.",
   "Choose at least one reading language.": "Odaberite barem jedan jezik čitanja.",
-  "Search: %@": "Traženje: %@"
+  "Search: %@": "Traženje: %@",
+  "Feedmine is an independent, open-source RSS reader. No ads, no accounts — just stories from around the world, on your terms.": "Feedmine je nezavisan RSS čitač otvorenog koda. Bez oglasa i računa — samo priče iz cijelog svijeta, po vašoj mjeri."
 }

@@ -308,6 +308,11 @@ final class FunctionalJourneyTests: XCTestCase {
         tap(entry, "Talk to your news")
         XCTAssertTrue(app.buttons["add-shortcut-ChatGPT"].waitForExistence(timeout: 10))
         tap(app.buttons["add-shortcut-Claude"], "Add shortcut")
+        XCTAssertTrue(
+            app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS 'go to the assistant'")).firstMatch
+                .waitForExistence(timeout: 10), "What leaves the phone is said before it is agreed to"
+        )
+        tap(app.alerts.buttons["Add shortcut"], "Add shortcut")
         XCTAssertTrue(shareSheet.waitForExistence(timeout: 20), "The shortcut must be on its way to Shortcuts")
     }
 

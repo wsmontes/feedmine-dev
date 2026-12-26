@@ -103,6 +103,11 @@ Production eligibility is explicit:
 - `policy-exclusions.csv`: manually reviewed exclusions.
 - `source-experience.md`: catalog UX and single-home policy.
 
+On 2026-12-25, 68 sources were excluded after their feeds were opened and read: unlicensed film, TV and live sport
+streams, IPTV accounts, whole albums and e-books on file hosts, cracked software and device-lock bypass tools. The
+catalog went from 77,201 to 77,133 sources. Blogs with sheet music, DJ mixes, firmware from the maker or public-domain
+books were kept.
+
 ## Rebuild
 
 The original Parquet is immutable. Run reconciliation into `build/`, then
