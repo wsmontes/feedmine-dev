@@ -1,8 +1,8 @@
 # FeedMine 1.0.1: texts for App Store Connect
 
-**Plan of 2026-12-25 (the owner agreed):** 1.0.1 (73) replaces 1.0 (63) in review and is the first public version.
-Order: the owner tries 73 on an iPhone and records it; then 1.0 (63) leaves the queue, the version number becomes
-1.0.1, build 73, the texts, the pictures and the recording go in, and it is sent only on the owner's final yes.
+**Plan of 2026-12-25 (the owner agreed):** 1.0.1 (74) replaces 1.0 (63) in review and is the first public version.
+Order: the owner tries 74 on an iPhone and records it; then 1.0 (63) leaves the queue, the version number becomes
+1.0.1, build 74, the texts, the pictures and the recording go in, and it is sent only on the owner's final yes.
 Release stays manual. A first version has no "What's New": those texts below are for an update, if 63 is approved first.
 
 Written 2026-12-25 from the code on `feat/1.0.1`. Drafts: nothing here has been sent to Apple.
@@ -60,7 +60,7 @@ Promotional text, keywords and addresses stay as they are in App Store Connect.
 ## Review notes (first public version)
 
 ```text
-We removed 1.0 (63) from the queue and replaced it with 1.0.1 (73). The attached recording, made on a physical iPhone, shows this build.
+We removed 1.0 (63) from the queue and replaced it with 1.0.1 (74). The attached recording, made on a physical iPhone, shows this build.
 
 FeedMine is a free reader for public RSS feeds, podcasts and YouTube channels, for adults and older teenagers (16+). No login, credentials or sample files are needed. An internet connection is required. The app has no accounts, no purchases and no content posted by users.
 
@@ -81,7 +81,7 @@ EXTERNAL SERVICES
 No analytics, tracking or advertising of our own. Publishers may show their own ads in their pages, episodes and videos. We run no server that receives user data. Reading history and preferences stay on the device.
 
 THIRD-PARTY MATERIAL
-The app shows what publishers offer in their public feeds: title, excerpt, image and name, with a link to the original. Podcasts stream from the publisher's address. The app does not sell this material, claim it or bypass paywalls. We have no individual licenses. We removed from the catalog sources offering unlicensed films, sport streams, music, books or cracked software. Publishers may ask to be removed: wawasoftbc@gmail.com.
+The app shows what publishers offer in their public feeds: title, excerpt, image and name, with a link to the original. Podcasts stream from the publisher's address. The app does not sell this material, claim it or bypass paywalls. We have no individual licenses. We removed from the catalog sources offering unlicensed films, sport streams, music, books or cracked software, or promoting gambling. Publishers may ask to be removed: wawasoftbc@gmail.com.
 
 Features are the same in all regions; the device's language and country decide which sources are on at first. Not offered in mainland China.
 
