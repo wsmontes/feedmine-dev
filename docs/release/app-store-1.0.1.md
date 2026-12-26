@@ -5,7 +5,8 @@ Order: the recording is of 73 (74 changes only the list of sources); 1.0 (63) le
 1.0.1, build 74, the texts, the pictures and the recording go in, and it is sent only on the owner's final yes.
 Release stays manual. A first version has no "What's New": those texts below are for an update, if 63 is approved first.
 
-Written 2026-12-25 from the code on `feat/1.0.1`. Drafts: nothing here has been sent to Apple.
+Written 2026-12-25 from the code on `feat/1.0.1`. **Sent to Apple on 2026-12-25 at 11:47 PM (Vancouver):** 1.0 (63) removed, 1.0.1 (74) submitted with this
+description, these notes, the four pictures and the recording. "What's New" was not used: this is a first version.
 
 ## What's New, en-US
 
