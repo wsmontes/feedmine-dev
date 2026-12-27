@@ -131,6 +131,16 @@ enum ShareSheet {
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
               var front = (scene.keyWindow ?? scene.windows.first)?.rootViewController else { return }
         while let next = front.presentedViewController, !next.isBeingDismissed { front = next }
-        front.present(UIActivityViewController(activityItems: items, applicationActivities: nil), animated: true)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        // On iPad the activity view is a popover and needs an anchor; a missing one is a
+        // known UIKit exception, not a layout glitch.
+        if UIDevice.current.userInterfaceIdiom == .pad, let popover = controller.popoverPresentationController {
+            popover.sourceView = front.view
+            popover.sourceRect = CGRect(
+                x: front.view.bounds.midX, y: front.view.bounds.midY, width: 0, height: 0
+            )
+            popover.permittedArrowDirections = []
+        }
+        front.present(controller, animated: true)
     }
 }
