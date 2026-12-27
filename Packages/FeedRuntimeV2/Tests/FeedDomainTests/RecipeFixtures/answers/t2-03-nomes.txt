@@ -1,0 +1,78 @@
+Here is a feed built around your three, with more in the same spirit.
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Curious and unhurried",
+  "languages": ["en"],
+  "lanes": [
+    {
+      "name": "My three",
+      "share": 35,
+      "from": {
+        "names": ["Quanta Magazine", "Aeon", "99% Invisible"]
+      }
+    },
+    {
+      "name": "Science",
+      "share": 25,
+      "from": {
+        "any": [
+          {
+            "topic": [
+              "technology-science/earth-life-sciences",
+              "technology-science/space-astronomy"
+            ]
+          },
+          {
+            "tags": ["mathematics", "math", "physics", "neuroscience"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Ideas and history",
+      "share": 22,
+      "from": {
+        "any": [
+          {
+            "topic": [
+              "education-knowledge/law-ideas",
+              "education-knowledge/history"
+            ]
+          },
+          {
+            "tags": ["philosophy", "essays", "history of ideas"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Design and cities",
+      "share": 12,
+      "from": {
+        "any": [
+          { "topic": ["arts-culture/architecture-design"] },
+          { "tags": ["urbanism", "urban design", "architecture", "design history"] }
+        ]
+      }
+    },
+    {
+      "name": "Side path",
+      "share": 6,
+      "from": {
+        "topic": ["arts-culture/mythology-folklore"]
+      }
+    }
+  ],
+  "prefer": {
+    "nature:evergreen": 1.5,
+    "editorial:specialist": 1,
+    "editorial:distinctive": 0.5
+  },
+  "discovery": 0.4
+}
+```
+
+About a third of the feed is your three. The rest is science, ideas, history and design, plus an occasional detour into mythology and folklore that you can delete if you'd rather not have it. "Like those" is an approximation: the feed can favour specialist, long-lasting publications, but it can't judge writing quality or depth. When you import it, the app will show whether all three names were found in its catalogue. It's set to English only, so tell me if you read other languages too.

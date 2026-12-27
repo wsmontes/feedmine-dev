@@ -1,0 +1,43 @@
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Meu + Ana",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Notícias",
+      "share": 42,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["news-current-affairs"]
+      },
+      "exclude": { "words": ["BBB"] }
+    },
+    {
+      "name": "Futebol",
+      "share": 18,
+      "from": { "topic": ["sports/football"] },
+      "exclude": { "words": ["BBB"] }
+    },
+    {
+      "name": "Art",
+      "share": 20,
+      "from": { "topic": ["arts-culture/visual-arts"] },
+      "languages": ["en", "fr"],
+      "exclude": { "words": ["auction"] },
+      "prefer": { "media:video": -2 }
+    },
+    {
+      "name": "Pets",
+      "share": 20,
+      "from": { "topic": ["nature-animals/pets"] },
+      "languages": ["en", "fr"],
+      "exclude": { "words": ["auction"] },
+      "prefer": { "media:video": -2 }
+    }
+  ]
+}
+```
+
+Juntei na proporção 60/40 (suas faixas ficaram com 42 e 18, as da Ana com 20 e 20). Os idiomas, as palavras bloqueadas e a preferência por menos vídeo de cada receita continuam valendo só nas faixas de quem os escolheu. As faixas da Ana trazem conteúdo em inglês e francês; se você quiser só um deles, ou também português nelas, é só me dizer.

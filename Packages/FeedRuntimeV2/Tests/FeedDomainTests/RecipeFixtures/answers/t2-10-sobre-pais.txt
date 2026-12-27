@@ -1,0 +1,40 @@
+日本以外のメディアが、英語とフランス語で日本をどう伝えているかを追うフィードです。
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "海外から見た日本",
+  "languages": ["en", "fr"],
+  "lanes": [
+    {
+      "name": "日本の報道",
+      "share": 100,
+      "from": {
+        "topic": ["news-current-affairs"],
+        "about": ["Japan", "Japanese", "Tokyo", "Japon", "japonais", "japonaise", "japonaises"],
+        "maxAgeHours": 168,
+        "not": {
+          "any": [
+            { "region": ["countries/japan"] },
+            {
+              "names": [
+                "The Japan Times",
+                "Japan Today",
+                "NHK World",
+                "Nikkei Asia",
+                "Kyodo News",
+                "The Asahi Shimbun",
+                "The Mainichi",
+                "The Japan News"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
+ニュース系の媒体で、見出しか要約に日本関連の語がある直近1週間の記事を表示します。日本の媒体は、国の分類が日本のものと主な英字メディア名で除いていますが、国別に分類されていない日本発の媒体が混じる可能性はあります。また、記事の論調（好意的か批判的かなど）での絞り込みや分析はできません。

@@ -1,0 +1,83 @@
+Aqui esta a receita do seu feed "Bogotá y Berlín". Ela mistura noticias de Colombia e de Berlim, receitas colombianas e quadrinhos, em espanhol e alemão, sem futebol. El Espectador tem a maior parte, como você pediu.
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Bogotá y Berlín",
+  "languages": ["es", "de"],
+  "lanes": [
+    {
+      "name": "El Espectador",
+      "share": 35,
+      "from": {
+        "names": ["El Espectador"]
+      }
+    },
+    {
+      "name": "Recetas colombianas",
+      "share": 15,
+      "from": {
+        "any": [
+          {
+            "region": ["countries/colombia"],
+            "topic": ["food-drink"]
+          },
+          {
+            "about": ["cocina colombiana", "kolumbianische Küche", "ajiaco", "bandeja paisa", "arepa", "arepas", "sancocho"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Cómics",
+      "share": 10,
+      "from": {
+        "any": [
+          {
+            "tags": ["comics", "comic"]
+          },
+          {
+            "about": ["cómic", "cómics", "historieta"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Berlín",
+      "share": 20,
+      "from": {
+        "any": [
+          {
+            "about": ["Berlin", "Berlín"]
+          },
+          {
+            "region": ["countries/germany"],
+            "topic": ["news-current-affairs/local-news"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Colombia",
+      "share": 20,
+      "from": {
+        "region": ["countries/colombia"],
+        "topic": ["news-current-affairs"]
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "topic": ["sports/football"]
+    },
+    "words": ["fútbol", "futbol", "Fußball", "Bundesliga"]
+  }
+}
+```
+
+Pontos para voce conferir fora do JSON:
+- El Espectador e a unica publicacao citada por nome; antes de salvar, o app mostra se ela foi encontrada no catalogo.
+- "Nada de futebol" foi traduzido como excluir a categoria futebol e as palavras correspondentes. Os outros esportes continuam permitidos. Se voce quiser zero esporte, me diga.
+- A lane de comics e aproximada: o catalogo nao tem uma categoria propria para quadrinhos, entao ela usa etiquetas e palavras. Pode ser a lane com menos fontes.
+- Berlim e aproximada: pega artigos que citam Berlim e, em paralelo, noticias locais alemas.

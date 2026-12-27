@@ -1,0 +1,52 @@
+Recipe (feedmine.recipe, version 1):
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Two-hour drive",
+  "languages": ["en"],
+  "lanes": [
+    {
+      "name": "Radiolab and Hidden Brain",
+      "share": 20,
+      "from": {
+        "names": ["Radiolab", "Hidden Brain"]
+      }
+    },
+    {
+      "name": "Comedy",
+      "share": 50,
+      "from": {
+        "topic": ["entertainment/comedy-performance"]
+      }
+    },
+    {
+      "name": "Science",
+      "share": 30,
+      "from": {
+        "topic": ["technology-science/earth-life-sciences", "technology-science/space-astronomy"]
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "any": [
+        { "media": ["text", "video", "forum"] },
+        { "topic": ["entertainment/true-crime-mystery"] },
+        { "tags": ["true crime"] }
+      ]
+    }
+  }
+}
+```
+
+What to tell the person (outside the JSON):
+
+- Podcasts only: the top-level `exclude` drops every article, video and forum, so every lane is audio. This is a hard rule, not a preference.
+- Half comedy, half science: comedy is 50 and science is 30. Radiolab and Hidden Brain take 20 out of the science half, as the schema asks for named publications. They are listed first so they are not swallowed by the science lane.
+- No true crime ever: removed everywhere by topic (true-crime-mystery) and by the tag "true crime", in the same `exclude`.
+- English: `languages` is ["en"]. About a third of sources state no language; the app judges those by country and story text, so a few non-English items may still appear.
+- Names: the app checks Radiolab and Hidden Brain against its catalogue before saving and will show you if either is not found.
+- Two hours: the recipe cannot express duration. The app's feed has no length control, so this is a note only.
+- Science lane size: the schema gives source counts per topic, not per format, so I cannot confirm there are enough audio sources in those two science subtopics. If the lane runs thin, the next step would be adding the tag "science" or "podcast" to that lane.

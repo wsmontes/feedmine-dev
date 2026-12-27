@@ -1,0 +1,76 @@
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "AI in medicine",
+  "languages": ["en"],
+  "lanes": [
+    {
+      "name": "AI in medicine",
+      "share": 100,
+      "from": {
+        "all": [
+          {
+            "about": [
+              "AI",
+              "artificial intelligence",
+              "machine learning",
+              "deep learning",
+              "large language model",
+              "large language models"
+            ]
+          },
+          {
+            "any": [
+              {
+                "about": [
+                  "medicine",
+                  "medical",
+                  "healthcare",
+                  "health care",
+                  "clinical",
+                  "clinician",
+                  "clinicians",
+                  "doctor",
+                  "doctors",
+                  "patient",
+                  "patients",
+                  "hospital",
+                  "hospitals",
+                  "diagnosis",
+                  "radiology",
+                  "drug discovery"
+                ]
+              },
+              {
+                "topic": ["health-wellness/medicine-public-health"]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "prefer": {
+    "editorial:specialist": 1,
+    "nature:current-sensitive": 0.5
+  },
+  "exclude": {
+    "matching": {
+      "topic": ["news-current-affairs/economy-markets"]
+    },
+    "words": [
+      "stock price",
+      "stock prices",
+      "share price",
+      "share prices",
+      "stock market",
+      "stocks",
+      "Nasdaq",
+      "price target"
+    ]
+  }
+}
+```
+
+This follows stories that bring together AI and medicine, in English only. To keep stock prices out, it drops markets publications and stories that use stock-market wording. That filter works on words, so a market story phrased differently may still slip through.

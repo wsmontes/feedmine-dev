@@ -129,14 +129,37 @@ public struct RecipeProblem: Error, Hashable, Sendable {
 }
 
 public struct RecipeProblems: Error, Sendable {
-    public let all: [RecipeProblem]
+    /// What went wrong as a whole, for the app to say it in the reader's language.
+    public enum Kind: String, CaseIterable, Sendable {
+        /// The text has no recipe in it.
+        case noRecipe
+        /// The recipe stops before its end.
+        case cutAnswer
+        /// Made for a version of the format this app does not know.
+        case newerVersion
+        /// More than 1 MB.
+        case tooLarge
+        /// There is a recipe, but it is not JSON: a comment, a comma too many.
+        case brokenJSON
+        /// The JSON is good and `all` says which of its fields are not.
+        case invalidFields
+    }
 
-    public init(all: [RecipeProblem]) {
+    public let kind: Kind
+    public let all: [RecipeProblem]
+    /// How many more there are than `all` lists.
+    public let notShown: Int
+
+    public init(all: [RecipeProblem], kind: Kind = .invalidFields, notShown: Int = 0) {
         self.all = all
+        self.kind = kind
+        self.notShown = notShown
     }
 
     /// One problem per line.
     public var text: String {
-        all.map { $0.path.isEmpty ? $0.message : "\($0.path): \($0.message)" }.joined(separator: "\n")
+        var lines = all.map { $0.path.isEmpty ? $0.message : "\($0.path): \($0.message)" }
+        if notShown > 0 { lines.append("and \(notShown) more problem\(notShown == 1 ? "" : "s"), not shown") }
+        return lines.joined(separator: "\n")
     }
 }

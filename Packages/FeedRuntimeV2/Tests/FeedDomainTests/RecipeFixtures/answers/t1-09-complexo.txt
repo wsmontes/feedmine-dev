@@ -1,0 +1,89 @@
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Lisboa, engenharia e ideias",
+  "languages": ["pt", "en"],
+  "lanes": [
+    {
+      "name": "Benfica",
+      "share": 10,
+      "from": {
+        "about": ["Benfica", "SL Benfica", "Sport Lisboa e Benfica"],
+        "topic": ["sports", "news-current-affairs"]
+      }
+    },
+    {
+      "name": "Portugal hoje",
+      "share": 25,
+      "languages": ["pt"],
+      "from": {
+        "region": ["countries/portugal"],
+        "topic": ["news-current-affairs"],
+        "maxAgeHours": 24,
+        "not": { "media": ["video"] }
+      },
+      "exclude": {
+        "words": ["religião", "religioso", "religiosa", "igreja", "Vaticano"]
+      }
+    },
+    {
+      "name": "Filosofia e história",
+      "share": 20,
+      "languages": ["en"],
+      "from": {
+        "any": [
+          { "topic": ["education-knowledge/history", "education-knowledge/law-ideas"] },
+          { "tags": ["philosophy", "history of philosophy", "history of ideas", "intellectual history"] }
+        ],
+        "media": ["text"],
+        "not": { "topic": ["religion-spirituality"] }
+      },
+      "prefer": {
+        "nature:evergreen": 2,
+        "editorial:specialist": 1.5
+      }
+    },
+    {
+      "name": "Tecnologia",
+      "share": 40,
+      "from": {
+        "topic": [
+          "technology-science/software-computing",
+          "technology-science/gadgets-engineering"
+        ],
+        "not": { "media": ["video"] }
+      },
+      "exclude": {
+        "words": ["telemóvel", "telemóveis", "smartphone", "smartphones", "iPhone", "best deals", "promo code", "cupão", "cupões"]
+      }
+    },
+    {
+      "name": "Fora do radar",
+      "share": 5,
+      "from": {
+        "topic": [
+          "nature-animals/wildlife-nature",
+          "arts-culture/architecture-design",
+          "travel-transport/aviation-maritime",
+          "games-hobbies/tabletop-puzzles",
+          "food-drink/drinks"
+        ],
+        "not": { "media": ["video"] }
+      }
+    }
+  ],
+  "exclude": {
+    "words": ["criptomoeda", "criptomoedas", "cripto", "bitcoin", "ethereum", "blockchain", "crypto", "cryptocurrency", "cryptocurrencies"]
+  }
+}
+```
+
+Ficou com 40% de tecnologia, 25% de notícias de Portugal das últimas 24 horas, 20% de filosofia e história em inglês, 10% de Benfica (o único sítio onde entra vídeo) e 5% de coisas que provavelmente não procuraria.
+
+Há aproximações que convém saber:
+- A receita não consegue escolher textos pelo comprimento nem garantir que são ensaios; dei prioridade a publicações especializadas e a conteúdo que não envelhece.
+- Os filtros funcionam por palavras no título ou no resumo, por isso pode escapar alguma coisa. Para a religião, excluí também algumas palavras nas notícias de Portugal.
+- "Notícias de Portugal" são as de publicações portuguesas, que também noticiam o resto do mundo.
+
+Interpretei "anúncios de telemóveis" como publicidade e também lançamentos, e por isso a tecnologia não traz nada que fale de telemóveis. Se era só a publicidade, diga-me e eu retiro essas palavras.

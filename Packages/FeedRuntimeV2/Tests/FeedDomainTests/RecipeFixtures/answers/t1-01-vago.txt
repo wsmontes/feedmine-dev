@@ -1,0 +1,67 @@
+Montei um café da manhã tranquilo: um pouco de notícia do dia e, no resto, leituras que não têm pressa. Só texto, já que você falou em ler.
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Café da manhã",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Notícias do dia",
+      "share": 30,
+      "from": {
+        "topic": ["news-current-affairs"],
+        "region": ["countries/brazil"],
+        "media": ["text"],
+        "maxAgeHours": 24
+      },
+      "exclude": {
+        "words": ["homicídio", "assassinato", "assassinado", "assassinada", "estupro", "chacina", "feminicídio"]
+      }
+    },
+    {
+      "name": "Ciência e natureza",
+      "share": 30,
+      "from": {
+        "topic": [
+          "technology-science/earth-life-sciences",
+          "technology-science/space-astronomy",
+          "nature-animals/wildlife-nature"
+        ],
+        "media": ["text"]
+      }
+    },
+    {
+      "name": "Cultura e história",
+      "share": 30,
+      "from": {
+        "topic": [
+          "arts-culture/books-literature",
+          "arts-culture/culture-heritage",
+          "arts-culture/visual-arts",
+          "education-knowledge/history"
+        ],
+        "media": ["text"]
+      }
+    },
+    {
+      "name": "Uma surpresa",
+      "share": 10,
+      "from": {
+        "topic": ["travel-transport/travel", "food-drink/cooking-recipes"],
+        "media": ["text"]
+      }
+    }
+  ],
+  "prefer": {
+    "nature:evergreen": 1,
+    "editorial:reference": 0.5
+  },
+  "exclude": {
+    "words": ["horóscopo", "cupom"]
+  }
+}
+```
+
+"Leve" aqui é só uma aproximação: o app não sabe o tom de uma matéria, então filtrei algumas palavras de crime nas notícias, e alguma coisa pesada ainda pode passar. Presumi que você lê em português e quer notícias do Brasil; se preferir começar o dia sem notícia nenhuma, ou ler também em outro idioma, é só me dizer que eu ajusto.

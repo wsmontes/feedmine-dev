@@ -1,0 +1,77 @@
+Receita de feed, em JSON:
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Bogotá y Berlín",
+  "languages": ["es", "de"],
+  "lanes": [
+    {
+      "name": "El Espectador",
+      "share": 30,
+      "from": {
+        "names": ["El Espectador"]
+      }
+    },
+    {
+      "name": "Colombia",
+      "share": 20,
+      "from": {
+        "region": ["countries/colombia"],
+        "topic": ["news-current-affairs"],
+        "maxAgeHours": 48
+      }
+    },
+    {
+      "name": "Berlín",
+      "share": 20,
+      "from": {
+        "topic": ["news-current-affairs"],
+        "about": ["Berlin"],
+        "maxAgeHours": 48
+      }
+    },
+    {
+      "name": "Recetas colombianas",
+      "share": 15,
+      "from": {
+        "about": [
+          "receta colombiana",
+          "recetas colombianas",
+          "cocina colombiana",
+          "comida colombiana",
+          "ajiaco",
+          "bandeja paisa",
+          "kolumbianische Rezepte",
+          "kolumbianisch"
+        ]
+      }
+    },
+    {
+      "name": "Cómics",
+      "share": 15,
+      "from": {
+        "any": [
+          {
+            "tags": ["comics", "comic books", "graphic novels"]
+          },
+          {
+            "about": ["cómic", "cómics", "comic", "comics", "historieta", "historietas"]
+          }
+        ]
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "topic": ["sports/football"]
+    },
+    "words": ["fútbol", "Fußball"]
+  }
+}
+```
+
+Lo que monté: El Espectador primero (con cuota de 30, por el "bastante" que pediste), después Colombia y Berlín en noticias de las últimas 48 horas, recetas colombianas y cómics. El feed está en español y alemán, y el fútbol sale tanto por tema como por palabras.
+
+Aproximaciones que conviene saber: "cómics" no tiene tema propio en el catálogo, así que el carril se basa en etiquetas y palabras del texto; puede que salgan pocas cosas. Lo mismo vale para las recetas. Si El Espectador no aparece en el catálogo, la app te lo avisará antes de guardar.

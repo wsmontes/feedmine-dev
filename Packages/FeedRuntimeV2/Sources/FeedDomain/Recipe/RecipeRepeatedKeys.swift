@@ -14,13 +14,13 @@ enum RecipeRepeatedKeys {
         var counts: [[UInt8]: Int] = [:]
     }
 
-    /// The path of each repeated key, once.
-    static func paths(in json: Data, most: Int) -> [String] {
+    /// The path of each repeated key, once, up to `most` of them, and how many there are in all.
+    static func paths(in json: Data, most: Int) -> (first: [String], count: Int) {
         let bytes = [UInt8](json)
         var levels: [Level] = []
-        var found: [String] = []
+        var found: [String] = [], repeated = 0
         var position = 0
-        while position < bytes.count, found.count < most {
+        while position < bytes.count {
             switch bytes[position] {
             case UInt8(ascii: "{"):
                 levels.append(Level(isObject: true, isKeyNext: true))
@@ -43,13 +43,16 @@ enum RecipeRepeatedKeys {
                 levels[last].key = key
                 let count = levels[last].counts[Array(key.utf8), default: 0] + 1
                 levels[last].counts[Array(key.utf8)] = count
-                if count == 2 { found.append(path(levels)) }
+                if count == 2 {
+                    repeated += 1
+                    if found.count < most { found.append(path(levels)) }
+                }
             default:
                 break
             }
             position += 1
         }
-        return found
+        return (found, repeated)
     }
 
     /// `quoted` with its quotation marks.

@@ -1,0 +1,58 @@
+Here is a feed recipe for your drive. It only shows podcasts, in English, half comedy and half science, with Radiolab and Hidden Brain always in the mix, and no true crime.
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Drive: comedy and science",
+  "languages": ["en"],
+  "lanes": [
+    {
+      "name": "Radiolab and Hidden Brain",
+      "share": 10,
+      "from": {
+        "names": ["Radiolab", "Hidden Brain"],
+        "media": ["audio"]
+      }
+    },
+    {
+      "name": "Comedy",
+      "share": 45,
+      "from": {
+        "any": [
+          {"topic": ["entertainment/comedy-performance"]},
+          {"tags": ["comedy", "humor"]}
+        ],
+        "media": ["audio"]
+      }
+    },
+    {
+      "name": "Science",
+      "share": 45,
+      "from": {
+        "any": [
+          {"topic": ["technology-science/earth-life-sciences", "technology-science/space-astronomy"]},
+          {"tags": ["science"]}
+        ],
+        "media": ["audio"]
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "any": [
+        {"topic": ["entertainment/true-crime-mystery"]},
+        {"tags": ["true crime"]}
+      ]
+    }
+  }
+}
+```
+
+Notes for you, outside the recipe:
+
+- Radiolab and Hidden Brain have their own lane, listed first so they are not taken by the science lane. They get about one card in ten, so they keep appearing. The app will tell you whether each name was found in the catalogue.
+- Comedy and science are 45 each, so the split is even. Radiolab and Hidden Brain are science-leaning, so with them the science side is a little more than half. If you want an exact 50/50, I would move their 10 into the science lane.
+- Podcasts only is enforced by the audio condition in each lane. The true crime exclusion covers both the topic and the tag, and it applies to the whole feed.
+- The recipe cannot express drive length. Shares give the mix, not the duration, so a 2-hour drive will simply be a long run of cards from this mix.
+- Some podcasts do not state their language. The app keeps those whose country or stories fit English, so a few non-English-looking sources may still show up. The recipe has no field to block them more strictly.

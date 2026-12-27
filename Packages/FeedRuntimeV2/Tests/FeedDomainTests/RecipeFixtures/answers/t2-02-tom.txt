@@ -1,0 +1,76 @@
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Brasil em boas notícias",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Boas notícias",
+      "share": 40,
+      "from": {
+        "names": ["Só Notícia Boa", "Razões para Acreditar"]
+      }
+    },
+    {
+      "name": "Ciência e natureza",
+      "share": 25,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": [
+          "technology-science/earth-life-sciences",
+          "technology-science/space-astronomy",
+          "nature-animals/wildlife-nature"
+        ]
+      }
+    },
+    {
+      "name": "Cultura",
+      "share": 20,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["arts-culture"]
+      }
+    },
+    {
+      "name": "Saúde e educação",
+      "share": 15,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": [
+          "health-wellness/medicine-public-health",
+          "health-wellness/mental-health",
+          "education-knowledge/education"
+        ]
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "topic": [
+        "news-current-affairs/politics-government",
+        "entertainment/true-crime-mystery"
+      ]
+    },
+    "words": [
+      "crime",
+      "assassinato",
+      "homicídio",
+      "polícia",
+      "preso",
+      "tiroteio",
+      "roubo",
+      "tráfico",
+      "estupro",
+      "eleições",
+      "Lula",
+      "Bolsonaro",
+      "STF",
+      "senador",
+      "deputado"
+    ]
+  }
+}
+```
+
+Um aviso: a receita não consegue filtrar pelo tom, então "só positivas" é uma aproximação. Juntei dois sites dedicados a boas notícias (o app mostra se os encontrou no catálogo) com temas brasileiros que costumam ser mais leves, deixando o noticiário geral de fora. Ainda pode passar alguma notícia ruim, como desmatamento ou surto de doença, e algumas palavras bloqueadas podem derrubar matérias boas (por exemplo, sobre combate ao tráfico de animais).

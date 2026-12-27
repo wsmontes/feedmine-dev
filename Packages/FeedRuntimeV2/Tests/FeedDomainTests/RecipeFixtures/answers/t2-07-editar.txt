@@ -1,0 +1,5 @@
+```json
+{"format":"feedmine.recipe","version":1,"name":"Meu canto","languages":["pt","en"],"lanes":[{"name":"Livros","share":55,"from":{"topic":["arts-culture/books-literature"],"minQuality":70},"exclude":{"words":["coach"]}},{"name":"Espaço","share":45,"from":{"topic":["technology-science/space-astronomy"]}},{"name":"Cozinha japonesa","share":10,"from":{"topic":["food-drink/cooking-recipes"],"about":["japanese","japan","japonesa","japonês","japão","sushi","ramen","lámen","miso","missô","washoku"]}}],"prefer":{"nature:evergreen":1.5,"media:video":-1.5},"discovery":0.3}
+```
+
+Acrescentei a cozinha japonesa como uma faixa pequena (cerca de 1 em cada 11 cartões), e Livros e Espaço continuam na mesma proporção entre si. O "menos vídeo" faz os vídeos esperarem atrás do resto em cada faixa, sem remover nenhum nem garantir uma quantidade exata; se preferir nenhum vídeo, ou um número certo, é só pedir.

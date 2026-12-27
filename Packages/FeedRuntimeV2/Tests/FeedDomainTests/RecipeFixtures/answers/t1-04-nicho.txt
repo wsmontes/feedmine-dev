@@ -1,0 +1,131 @@
+Aqui está um feed só de xadrez, em português e inglês:
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Só xadrez",
+  "languages": [
+    "pt",
+    "en"
+  ],
+  "lanes": [
+    {
+      "name": "Magnus Carlsen",
+      "share": 20,
+      "from": {
+        "any": [
+          {
+            "about": [
+              "Magnus Carlsen"
+            ]
+          },
+          {
+            "all": [
+              {
+                "about": [
+                  "Carlsen"
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "tags": [
+                      "chess"
+                    ]
+                  },
+                  {
+                    "about": [
+                      "chess",
+                      "xadrez",
+                      "FIDE"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Torneios e partidas",
+      "share": 50,
+      "from": {
+        "all": [
+          {
+            "any": [
+              {
+                "tags": [
+                  "chess"
+                ]
+              },
+              {
+                "about": [
+                  "chess",
+                  "xadrez",
+                  "FIDE"
+                ]
+              }
+            ]
+          },
+          {
+            "about": [
+              "tournament",
+              "tournaments",
+              "torneio",
+              "torneios",
+              "championship",
+              "campeonato",
+              "Olympiad",
+              "Olimpíada",
+              "Candidates",
+              "Candidatos",
+              "game",
+              "games",
+              "partida",
+              "partidas",
+              "annotated",
+              "comentada",
+              "comentadas"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Mais xadrez",
+      "share": 30,
+      "from": {
+        "any": [
+          {
+            "tags": [
+              "chess"
+            ]
+          },
+          {
+            "about": [
+              "chess",
+              "xadrez",
+              "FIDE"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "prefer": {
+    "editorial:specialist": 1.5
+  },
+  "exclude": {
+    "words": [
+      "camisa xadrez",
+      "saia xadrez",
+      "estampa xadrez",
+      "tecido xadrez"
+    ]
+  }
+}
+```
+
+Dei metade do espaço a torneios e partidas, 20% ao Carlsen e o resto ao xadrez em geral. A busca é por palavras no título e no resumo, então a separação de torneios e partidas comentadas é aproximada, e pode aparecer algum uso figurado ("xadrez político"). Se você já acompanha canais ou sites de xadrez específicos, me passe os endereços que eu incluo.

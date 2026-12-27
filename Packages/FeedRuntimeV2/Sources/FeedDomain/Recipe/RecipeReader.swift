@@ -21,11 +21,11 @@ public enum RecipeReader {
     public static func read(_ data: Data, vocabulary: RecipeVocabulary, isStored: Bool = false) throws -> FeedRecipe {
         // What the app wrote itself may have grown past the limit by its line breaks, and must still open.
         guard isStored || data.count <= maximumBytes else {
-            throw RecipeProblems(all: [RecipeProblem(path: "", message: "the file is larger than 1 MB")])
+            throw RecipeProblems(all: [RecipeProblem(path: "", message: "the file is larger than 1 MB")], kind: .tooLarge)
         }
         // The parser would also take UTF-16, where looking for repeated keys byte by byte finds nothing.
         guard !data.contains(0), String(data: data, encoding: .utf8) != nil else {
-            throw RecipeProblems(all: [RecipeProblem(path: "", message: "the file is not UTF-8 text")])
+            throw RecipeProblems(all: [RecipeProblem(path: "", message: "the file is not UTF-8 text")], kind: .brokenJSON)
         }
         let parsed: Any
         do {
@@ -33,21 +33,23 @@ public enum RecipeReader {
         } catch {
             let detail = (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String
             let message = "this is not valid JSON" + (detail.map { ". \($0)" } ?? "")
-            throw RecipeProblems(all: [RecipeProblem(path: "", message: message)])
+            throw RecipeProblems(all: [RecipeProblem(path: "", message: message)], kind: .brokenJSON)
         }
         guard let object = parsed as? NSDictionary else {
-            throw RecipeProblems(all: [RecipeProblem(path: "", message: "a recipe is one JSON object, { }")])
+            throw RecipeProblems(all: [RecipeProblem(path: "", message: "a recipe is one JSON object, { }")], kind: .brokenJSON)
         }
         // A newer format may hold anything, so nothing else in it is judged.
         if let version = number(object["version"]), version >= Double(FeedRecipe.version + 1) {
             throw RecipeProblems(all: [
                 RecipeProblem(path: "version", message: "this recipe is from a newer version of FeedMine"),
-            ])
+            ], kind: .newerVersion)
         }
         var walk = Walk(vocabulary: vocabulary, isStored: isStored)
-        for path in RecipeRepeatedKeys.paths(in: data, most: maximumProblems) { walk.say(path, "written twice") }
+        let repeated = RecipeRepeatedKeys.paths(in: data, most: maximumProblems)
+        for path in repeated.first { walk.say(path, "written twice") }
+        walk.notShown += repeated.count - repeated.first.count
         let recipe = walk.recipe(object)
-        guard walk.problems.isEmpty else { throw RecipeProblems(all: walk.problems) }
+        guard walk.problems.isEmpty else { throw RecipeProblems(all: walk.problems, notShown: walk.notShown) }
         return recipe
     }
 
@@ -70,6 +72,8 @@ private struct Walk {
     let vocabulary: RecipeVocabulary
     let isStored: Bool
     private(set) var problems: [RecipeProblem] = []
+    /// Found after `problems` was full.
+    var notShown = 0
     private var addresses = 0
     private var saidTooManyAddresses = false
     private var conditions = 0
@@ -214,9 +218,10 @@ private struct Walk {
                 say(place, "more than \(RecipeReader.maximumAddresses) addresses in the recipe")
             }
         }
-        return texts(owner, "sources", path, most: RecipeReader.maximumAddresses) { value in
-            RecipeVocabulary.matches(value, Self.address)
-                ? nil : "\(quoted(value)) is not a complete http:// or https:// address"
+        return texts(owner, "sources", path, most: RecipeReader.maximumAddresses) {
+            RecipeVocabulary.matches($0, Self.address)
+        } advice: {
+            "\(quoted($0)) is not a complete http:// or https:// address"
         }
     }
 
@@ -263,9 +268,10 @@ private struct Walk {
     private mutating func texts(
         _ owner: NSDictionary, _ key: String, _ path: String, most: Int, longest: Int
     ) -> [String] {
-        texts(owner, key, path, most: most) { value in
-            (2...longest).contains(value.unicodeScalars.count)
-                ? nil : "\(quoted(value)) must have 2 to \(longest) characters"
+        texts(owner, key, path, most: most) {
+            (2...longest).contains($0.unicodeScalars.count)
+        } advice: {
+            "\(quoted($0)) must have 2 to \(longest) characters"
         }
     }
 
@@ -275,26 +281,28 @@ private struct Walk {
     ) -> [String] {
         // Only these two follow the catalogue; the others are part of the format.
         let mayBeGone = isStored && (field == .topic || field == .region)
-        return texts(owner, key, path, most: most) { [vocabulary] value in
-            mayBeGone || vocabulary.accepts(value, for: field) ? nil : Self.advice(value, field, vocabulary)
+        return texts(owner, key, path, most: most) { [vocabulary] in
+            mayBeGone || vocabulary.accepts($0, for: field)
+        } advice: { [vocabulary] in
+            Self.advice($0, field, vocabulary)
         }
     }
 
-    /// - Parameter problem: what is wrong with one value, nil when nothing is.
+    /// - Parameter advice: what to say of a value that is not accepted. Costly, so only asked for what is shown.
     private mutating func texts(
-        _ owner: NSDictionary, _ key: String, _ path: String, most: Int, problem: (String) -> String?
+        _ owner: NSDictionary, _ key: String, _ path: String, most: Int, accepts: (String) -> Bool,
+        advice: (String) -> String
     ) -> [String] {
         var values: [String] = []
         // Bytes, not `String`: Swift takes two encodings of an accent for one text, the schema does not.
         var seen: Set<[UInt8]> = []
         var saidRepeated = false
         for item in items(owner, key, path, most: most) {
-            guard !isFull else { break }
             guard let value = item.value as? String else {
                 say(item.path, "must be text")
                 continue
             }
-            if let problem = problem(value) { say(item.path, problem) }
+            if !accepts(value) { say(item.path, advice(value)) }
             if !seen.insert(Array(value.utf8)).inserted, !saidRepeated {
                 saidRepeated = true
                 say(join(path, key), "\(quoted(value)) is repeated")
@@ -329,12 +337,16 @@ private struct Walk {
 
     private mutating func checkFields(_ object: NSDictionary, _ path: String, _ known: [String]) {
         for key in keys(object) where !known.contains(key) {
-            // "topics" or "Topic" for "topic"; anything further away gets the whole list.
-            let folded = key.lowercased()
-            let close = known.first { folded == $0.lowercased() || folded == $0.lowercased() + "s" || folded + "s" == $0 }
-            say(join(path, key), "unknown field. " + (close.map { "Did you mean \"\($0)\"?" }
-                ?? "The fields here are \(known.joined(separator: ", "))"))
+            say(join(path, key), Self.fieldAdvice(key, known))
         }
+    }
+
+    /// "topics" or "Topic" for "topic"; anything further away gets the whole list.
+    private static func fieldAdvice(_ key: String, _ known: [String]) -> String {
+        let folded = key.lowercased()
+        let close = known.first { folded == $0.lowercased() || folded == $0.lowercased() + "s" || folded + "s" == $0 }
+        return "unknown field. " + (close.map { "Did you mean \"\($0)\"?" }
+            ?? "The fields here are \(known.joined(separator: ", "))")
     }
 
     // MARK: - Words
@@ -342,7 +354,12 @@ private struct Walk {
     private var isFull: Bool { problems.count >= RecipeReader.maximumProblems }
 
     mutating func say(_ path: String, _ message: @autoclosure () -> String) {
-        guard !isFull else { return }
+        guard !isFull else {
+            notShown += 1
+            return
+        }
+        // Only nesting that no recipe has makes a path this long.
+        let path = path.unicodeScalars.count > 300 ? String(path.unicodeScalars.prefix(300)) + "…" : path
         problems.append(RecipeProblem(path: path, message: message()))
     }
 
@@ -390,6 +407,24 @@ private func join(_ path: String, _ key: String) -> String { RecipeReader.join(p
 
 private func quoted(_ value: String) -> String { "\"\(shortened(value))\"" }
 
+/// Fit to be shown: short, and with signs that would break the line or not be seen written as JSON writes them.
 private func shortened(_ value: String) -> String {
-    value.unicodeScalars.count > 60 ? String(String.UnicodeScalarView(value.unicodeScalars.prefix(60))) + "…" : value
+    var shown = ""
+    for scalar in value.unicodeScalars.prefix(60) {
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator:
+            switch scalar {
+            case "\n": shown += "\\n"
+            case "\r": shown += "\\r"
+            case "\t": shown += "\\t"
+            default:
+                for unit in String(scalar).utf16 {
+                    let hex = String(unit, radix: 16)
+                    shown += "\\u" + String(repeating: "0", count: 4 - hex.count) + hex
+                }
+            }
+        default: shown.unicodeScalars.append(scalar)
+        }
+    }
+    return value.unicodeScalars.dropFirst(60).isEmpty ? shown : shown + "…"
 }

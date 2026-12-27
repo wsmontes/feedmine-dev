@@ -1,0 +1,53 @@
+Montei uma receita com três faixas: decisões do STF, legislação brasileira de direito e um pouco de atualidades do Brasil das últimas 48 horas. Os comentários e opiniões são retirados do feed, e as faixas de esporte e fofoca também ficam de fora.
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Concurso de direito",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Decisões do STF",
+      "share": 40,
+      "from": {
+        "about": ["STF", "Supremo Tribunal Federal"]
+      }
+    },
+    {
+      "name": "Legislação",
+      "share": 45,
+      "from": {
+        "topic": ["education-knowledge/law-ideas"],
+        "region": ["countries/brazil"]
+      }
+    },
+    {
+      "name": "Atualidades",
+      "share": 15,
+      "from": {
+        "topic": ["news-current-affairs"],
+        "region": ["countries/brazil"],
+        "maxAgeHours": 48
+      }
+    }
+  ],
+  "prefer": {
+    "editorial:specialist": 1
+  },
+  "exclude": {
+    "matching": {
+      "any": [
+        { "topic": ["sports", "entertainment/celebrity-gossip"] },
+        { "tags": ["commentary", "opinion"] }
+      ]
+    }
+  }
+}
+```
+
+Fora do JSON, para você saber o que é aproximação:
+
+- O feed não tem campo para tom ou orientação política. Por isso, "sem opinião política" foi aproximado com a exclusão de textos marcados como comentário ou opinião e com a preferência por publicações de especialidade. Ainda pode entrar notícia com viés, então vale conferir.
+- A faixa de STF só pega histórias que citam "STF" ou "Supremo Tribunal Federal" no título ou no resumo. Se você souber de publicações específicas de direito ou de jurisprudência, me diga os nomes e eu as coloco em uma faixa própria, no início, porque o app as encontra pelo nome no catálogo.
+- As proporções 40, 45 e 15 seguem "legislação" como principal, "decisões do STF" logo atrás e "atualidades" como um pouco.

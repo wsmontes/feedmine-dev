@@ -1,0 +1,59 @@
+Here is a feed built around the kind of thing those three do: design and the built world, ideas essays, and science.
+
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Curious and unhurried",
+  "languages": ["en"],
+  "lanes": [
+    {
+      "name": "Design & cities",
+      "share": 25,
+      "from": {
+        "any": [
+          { "topic": ["arts-culture/architecture-design"] },
+          { "tags": ["design", "architecture", "urbanism", "urban design", "urban planning"] }
+        ]
+      }
+    },
+    {
+      "name": "Ideas",
+      "share": 30,
+      "from": {
+        "any": [
+          { "topic": ["education-knowledge/law-ideas"] },
+          { "tags": ["philosophy", "ideas", "essays", "history of ideas"] }
+        ],
+        "not": { "nature": ["current-sensitive"] }
+      }
+    },
+    {
+      "name": "Science",
+      "share": 35,
+      "from": {
+        "any": [
+          { "topic": ["technology-science/earth-life-sciences", "technology-science/space-astronomy"] },
+          { "tags": ["mathematics", "math", "physics", "biology", "neuroscience", "cosmology"] }
+        ],
+        "not": { "nature": ["current-sensitive"] }
+      }
+    },
+    {
+      "name": "History",
+      "share": 10,
+      "from": { "topic": ["education-knowledge/history"] }
+    }
+  ],
+  "prefer": {
+    "nature:evergreen": 1.5,
+    "editorial:specialist": 1,
+    "editorial:distinctive": 0.5
+  },
+  "discovery": 0.4
+}
+```
+
+Quanta Magazine, Aeon and 99% Invisible are not pinned in this file, so I can't promise they will show up. That takes their exact feed addresses, and I haven't verified any, so I didn't want to guess. Please add the three in the app, or paste me their feed addresses and I'll build them into the recipe.
+
+"In depth and thoughtful, like those three" is only approximated here, by favouring evergreen and specialist sources, since a recipe can't judge writing quality. I set it to English only; tell me if you also read other languages.

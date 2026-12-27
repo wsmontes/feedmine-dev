@@ -1,0 +1,33 @@
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "História em espanhol",
+  "languages": ["es"],
+  "lanes": [
+    {
+      "name": "Mitologia",
+      "share": 20,
+      "from": {
+        "media": ["audio"],
+        "any": [
+          { "topic": ["arts-culture/mythology-folklore"] },
+          { "about": ["mitología", "mitologías", "mitos y leyendas", "mitológico", "mitológica"] }
+        ]
+      }
+    },
+    {
+      "name": "História",
+      "share": 80,
+      "from": {
+        "topic": ["education-knowledge/history"],
+        "media": ["audio"]
+      }
+    }
+  ]
+}
+```
+
+Atenção: o limite de 20 minutos não entrou, porque a receita não consegue filtrar por duração. Vão aparecer também episódios mais longos, então vale conferir o tempo antes de dar o play.
+
+Montei o feed só com podcasts em espanhol, a maior parte de história (cerca de 8 em cada 10) e um pouco de mitologia (2 em cada 10).

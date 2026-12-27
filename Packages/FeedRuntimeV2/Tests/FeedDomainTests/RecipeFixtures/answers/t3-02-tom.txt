@@ -1,0 +1,55 @@
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Brasil em boas notícias",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Boas notícias",
+      "share": 25,
+      "from": {
+        "region": ["countries/brazil"],
+        "about": ["boa notícia", "boas notícias", "solidariedade", "superação", "voluntários", "conquista", "conquistas", "premiado", "premiada"]
+      }
+    },
+    {
+      "name": "Ciência e natureza",
+      "share": 30,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["technology-science/earth-life-sciences", "technology-science/space-astronomy", "nature-animals/wildlife-nature"]
+      }
+    },
+    {
+      "name": "Cultura",
+      "share": 20,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["arts-culture"]
+      }
+    },
+    {
+      "name": "Notícias do dia",
+      "share": 25,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["news-current-affairs"],
+        "maxAgeHours": 72
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "topic": ["news-current-affairs/politics-government", "entertainment/true-crime-mystery"]
+    },
+    "words": [
+      "crime", "crimes", "polícia", "preso", "assassinato", "homicídio", "tiroteio", "tráfico",
+      "morto", "morre", "mortes",
+      "Lula", "Bolsonaro", "STF", "eleições", "governo", "deputado", "senador"
+    ]
+  }
+}
+```
+
+Um aviso: o formato não consegue filtrar por tom, então "só notícias positivas" é uma aproximação (mais ciência, natureza, cultura e histórias de superação, menos notícia geral), e alguma notícia ruim ainda pode passar. As palavras bloqueadas também podem esconder matérias boas que citem, por exemplo, "governo" ou "polícia"; se preferir um feed ainda mais leve, dá para tirar a faixa "Notícias do dia".

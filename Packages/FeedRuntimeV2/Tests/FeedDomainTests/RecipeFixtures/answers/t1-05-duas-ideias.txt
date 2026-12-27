@@ -1,0 +1,75 @@
+```json
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "AI in medicine",
+  "languages": ["en"],
+  "lanes": [
+    {
+      "name": "AI in medicine",
+      "share": 100,
+      "from": {
+        "all": [
+          {
+            "about": [
+              "artificial intelligence",
+              "AI",
+              "machine learning",
+              "deep learning",
+              "large language model",
+              "large language models"
+            ]
+          },
+          {
+            "any": [
+              {
+                "topic": [
+                  "health-wellness/medicine-public-health"
+                ]
+              },
+              {
+                "about": [
+                  "medicine",
+                  "medical",
+                  "healthcare",
+                  "health care",
+                  "clinical",
+                  "hospital",
+                  "hospitals",
+                  "doctor",
+                  "doctors",
+                  "patient",
+                  "patients",
+                  "diagnosis",
+                  "radiology",
+                  "drug discovery"
+                ]
+              }
+            ]
+          }
+        ],
+        "not": {
+          "topic": ["news-current-affairs/economy-markets"]
+        }
+      }
+    }
+  ],
+  "exclude": {
+    "words": [
+      "stock price",
+      "stock prices",
+      "share price",
+      "share prices",
+      "stocks",
+      "stock market",
+      "price target",
+      "Nasdaq",
+      "NYSE"
+    ]
+  }
+}
+```
+
+This follows stories that bring together AI and medicine, in English only.
+
+"Nothing about stock prices" is approximate: the app leaves out markets publications and stories whose title or summary uses those stock terms, so a financial story worded differently could still get through.
