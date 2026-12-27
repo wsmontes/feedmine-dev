@@ -41,6 +41,8 @@ public struct SelectionEngine: Sendable {
     ///   - admits: the reader's own rule for this plan (`FeedEligibilitySource`). Hard eligibility like the
     ///     others: a candidate it refuses never enters the pool and is never relaxed back in.
     ///   - sourceKeyContains: reads only the posts of the sources whose key contains this.
+    ///   - lanes: what each lane of a recipe wants of the pool. The pool is then only of stories that have a
+    ///     lane, and as large as they all need.
     public func draft(
         plan: ResolvedFeedPlan,
         projections: PlanProjections,
@@ -48,6 +50,7 @@ public struct SelectionEngine: Sendable {
         from cursor: Int64? = nil,
         newestFirst: Bool = false,
         sourceKeyContains: String? = nil,
+        lanes: LaneDemand? = nil,
         admitting admits: FeedEligibilitySource.Rule? = nil,
         in database: RuntimeDatabase
     ) throws -> SelectionDraft {
@@ -65,6 +68,7 @@ public struct SelectionEngine: Sendable {
             from: cursor,
             newestFirst: newestFirst,
             sourceKeyContains: sourceKeyContains,
+            lanes: lanes,
             admitting: admits,
             in: database
         )
@@ -72,6 +76,7 @@ public struct SelectionEngine: Sendable {
             plan: plan,
             seed: seed,
             walk: walk,
+            lanes: lanes,
             supplyGeneration: try repository.supplyGeneration(in: database)
         )
     }
@@ -84,6 +89,7 @@ public struct SelectionEngine: Sendable {
         let orderKey: SelectionOrderKey
         /// The soft rules this candidate did not satisfy, sorted and ready for the choice.
         let relaxations: [RelaxationReason]
+        var lane: Int?
     }
 
     enum Verdict {
@@ -91,6 +97,11 @@ public struct SelectionEngine: Sendable {
         case strict(Kept)
         /// Admissible only under relaxation: it failed a preference marked `soft`.
         case soft(Kept)
+
+        var isAdmissible: Bool {
+            if case .rejected = self { return false }
+            return true
+        }
     }
 
     struct Walk {
@@ -107,6 +118,19 @@ public struct SelectionEngine: Sendable {
         var queryPlan: [String] = []
         /// The last supply row the walk examined, so the next one can continue from it.
         var resumeCursor: Int64?
+        /// How many stories each lane has.
+        var laneCounts: [Int] = []
+        /// What is already in, when a story may be read twice.
+        var records: Set<OriginRecordID> = []
+
+        var material: Int { strict.count + soft.count }
+
+        func isShort(_ lane: Int, of lanes: LaneDemand) -> Bool { laneCounts[lane] < lanes.wanted[lane] }
+    }
+
+    /// What the lanes want together may be more than the plan's limit; none of them pays for the others.
+    private static func poolLimit(_ plan: ResolvedFeedPlan, _ lanes: LaneDemand?) -> Int {
+        max(plan.budget.poolLimit, lanes?.wanted.reduce(0, +) ?? 0)
     }
 
     private func walk(
@@ -116,21 +140,24 @@ public struct SelectionEngine: Sendable {
         from start: Int64? = nil,
         newestFirst: Bool = false,
         sourceKeyContains: String? = nil,
+        lanes: LaneDemand? = nil,
         admitting admits: FeedEligibilitySource.Rule? = nil,
         in database: RuntimeDatabase
     ) throws -> Walk {
         let budget = plan.budget
+        let poolLimit = Self.poolLimit(plan, lanes)
         // A feed whose sources take turns needs a voice per card, not one source with a deep archive.
         let diversityTarget = newestFirst ? max(budget.diversityTarget, budget.cardLimit) : budget.diversityTarget
         var walk = Walk()
+        walk.laneCounts = Array(repeating: 0, count: lanes?.keys.count ?? 0)
+        var windowEnded = false
         var cursor: Int64? = start
         var resume: Int64? = start
         let excludedKeys = Set(
             plan.historyPolicy.applySeen ? projections.userState.exclusionKeys : []
         )
 
-        while walk.steps < budget.maxScanSteps {
-            let windowRows = budget.scanRowsPerStep * (1 << walk.steps)
+        func read(after cursor: Int64?, windowRows: Int, of sources: Set<String>? = nil) throws -> SupplyPage {
             let page = try repository.page(
                 SupplyPageRequest(
                     sourceSelection: plan.plan.sourceSelection,
@@ -138,13 +165,46 @@ public struct SelectionEngine: Sendable {
                     after: cursor,
                     newestFirst: newestFirst,
                     windowRows: windowRows,
-                    sourceKeyContains: sourceKeyContains
+                    sourceKeyContains: sourceKeyContains,
+                    sourceKeys: sources
                 ),
                 in: database
             )
-            walk.steps += 1
             walk.pages += 1
             walk.examinedRows += page.examinedRows
+            walk.clusterEdges.append(contentsOf: page.clusterEdges)
+            for candidate in page.candidates {
+                let verdict = Self.evaluate(candidate, plan: plan, excludedKeys: excludedKeys, seed: seed)
+                guard verdict.isAdmissible, admits?(candidate) ?? true else { continue }
+                var lane: Int?
+                if let lanes {
+                    // Last, for it may have to read the story.
+                    guard !walk.records.contains(candidate.originRecordID),
+                          let mine = lanes.lane(candidate), lanes.keys.indices.contains(mine)
+                    else { continue }
+                    walk.records.insert(candidate.originRecordID)
+                    walk.laneCounts[mine] += 1
+                    lane = mine
+                }
+                switch verdict {
+                case .rejected:
+                    continue
+                case var .strict(kept):
+                    kept.lane = lane
+                    walk.strict.append(kept)
+                    walk.quotaKeys.insert(kept.candidate.quotaKey)
+                case var .soft(kept):
+                    kept.lane = lane
+                    walk.soft.append(kept)
+                }
+            }
+            return page
+        }
+
+        while walk.steps < budget.maxScanSteps {
+            let windowRows = budget.scanRowsPerStep * (1 << walk.steps)
+            let page = try read(after: cursor, windowRows: windowRows)
+            walk.steps += 1
             walk.stepWindowRows.append(windowRows)
             if !page.queryPlan.isEmpty { walk.queryPlan = page.queryPlan }
             cursor = page.nextCursor
@@ -154,43 +214,70 @@ public struct SelectionEngine: Sendable {
             if let next = page.nextCursor { resume = next }
             // The probe window did not fill: the supply ends inside this window, so there is nothing
             // further to read and the walk stops now.
-            let windowEnded = page.exhausted
-            walk.clusterEdges.append(contentsOf: page.clusterEdges)
-
-            for candidate in page.candidates {
-                switch Self.evaluate(
-                    candidate,
-                    plan: plan,
-                    excludedKeys: excludedKeys,
-                    seed: seed
-                ) {
-                case .rejected:
-                    continue
-                case let .strict(kept):
-                    guard admits?(candidate) ?? true else { continue }
-                    walk.strict.append(kept)
-                    walk.quotaKeys.insert(kept.candidate.quotaKey)
-                case let .soft(kept):
-                    guard admits?(candidate) ?? true else { continue }
-                    walk.soft.append(kept)
-                }
+            windowEnded = page.exhausted
+            // With lanes, cutting here could take all that one of them has.
+            if lanes == nil, walk.soft.count > poolLimit {
+                walk.soft = Array(walk.soft.prefix(poolLimit))
             }
-            if walk.soft.count > budget.poolLimit {
-                walk.soft = Array(walk.soft.prefix(budget.poolLimit))
-            }
-            // The supply is exhausted only when the key range ended *and* the pool is still short: a range
-            // that ends with more candidates than the pool limit is a filled pool, not an exhausted feed.
-            walk.exhausted = windowEnded
-                && (walk.strict.count + walk.soft.count) < budget.poolLimit
 
             if windowEnded { break }
-            let material = walk.strict.count + walk.soft.count
-            if material >= budget.poolLimit && walk.quotaKeys.count >= diversityTarget { break }
-            if walk.strict.count >= budget.poolLimit && walk.quotaKeys.count >= diversityTarget { break }
+            guard walk.quotaKeys.count >= diversityTarget else { continue }
+            if let lanes {
+                // A short lane of few sources is read by them below: more windows would only maybe find it.
+                let isWorthWalking = lanes.keys.indices.contains {
+                    walk.isShort($0, of: lanes) && lanes.narrow[$0] == nil
+                }
+                if !isWorthWalking { break }
+            } else if walk.material >= poolLimit {
+                break
+            }
         }
+        // The supply is exhausted only when the key range ended *and* the pool is still short: a range
+        // that ends with more candidates than the pool limit is a filled pool, not an exhausted feed.
+        walk.exhausted = windowEnded && walk.material < poolLimit
         walk.scanBudgetReached = !walk.exhausted && walk.steps >= budget.maxScanSteps
         walk.resumeCursor = resume
+
+        // A walk from the beginning to the end has already met every story there is.
+        guard let lanes, !(windowEnded && start == nil) else { return walk }
+        // The lanes still short are read by their few sources, from where the walk stopped unless it did not start
+        // at the beginning. A round costs one window of the walk at most, shared among them, so fifty lanes
+        // examine no more rows than one.
+        var reads = SourceRead.all(for: lanes, from: start == nil ? resume : nil)
+        for round in 0..<budget.maxScanSteps {
+            reads.removeAll { read in read.hasEnded || !read.lanes.contains { walk.isShort($0, of: lanes) } }
+            if reads.isEmpty { break }
+            let windowRows = max(1, budget.scanRowsPerStep * (1 << round) / reads.count)
+            for index in reads.indices {
+                let page = try read(after: reads[index].cursor, windowRows: windowRows, of: reads[index].sources)
+                reads[index].cursor = page.nextCursor
+                reads[index].hasEnded = page.exhausted
+            }
+        }
+        walk.exhausted = walk.exhausted && walk.material < poolLimit
         return walk
+    }
+
+    /// The sources of one or more lanes, and how far they were read.
+    private struct SourceRead {
+        let sources: Set<String>
+        var lanes: [Int]
+        var cursor: Int64?
+        var hasEnded = false
+
+        static func all(for lanes: LaneDemand, from start: Int64?) -> [SourceRead] {
+            var reads: [SourceRead] = []
+            for lane in lanes.keys.indices {
+                guard let sources = lanes.narrow[lane], !sources.isEmpty else { continue }
+                // Lanes that share out the stories of the same sources are one read.
+                if let same = reads.firstIndex(where: { $0.sources == sources }) {
+                    reads[same].lanes.append(lane)
+                } else {
+                    reads.append(SourceRead(sources: sources, lanes: [lane], cursor: start))
+                }
+            }
+            return reads
+        }
     }
 
     // MARK: - Eligibility and scoring
@@ -306,55 +393,72 @@ public struct SelectionEngine: Sendable {
     /// `providerQuota` cards per provider/cluster key, and the second pass admits the overflow — still
     /// strictly eligible. Only when those cannot fill the pool do soft preferences relax, and every
     /// admitted relaxation is recorded on the choice.
+    ///
+    /// With lanes each one does all this by itself, up to what it wants, and what is left goes to the best of
+    /// the rest: a full pool never drops a lane either.
     static func assemble(
         plan: ResolvedFeedPlan,
         seed: Data,
         walk: Walk,
+        lanes: LaneDemand? = nil,
         supplyGeneration: UInt64
     ) -> SelectionDraft {
-        let poolLimit = plan.budget.poolLimit
+        let poolLimit = poolLimit(plan, lanes)
         // Every source's best before any source's second, so a full pool never drops a source because the
         // others had more, or newer, things to say.
-        var rounds: [EditorialSourceKey: Int] = [:]
+        struct Voice<Key: Hashable>: Hashable {
+            let lane: Int?
+            let key: Key
+        }
+        var rounds: [Voice<EditorialSourceKey>: Int] = [:]
         let ordered = walk.strict
             .sorted { $0.orderKey < $1.orderKey }
             .map { kept -> (round: Int, kept: Kept) in
-                defer { rounds[kept.candidate.sourceKey, default: 0] += 1 }
-                return (rounds[kept.candidate.sourceKey, default: 0], kept)
+                let voice = Voice(lane: kept.lane, key: kept.candidate.sourceKey)
+                defer { rounds[voice, default: 0] += 1 }
+                return (rounds[voice, default: 0], kept)
             }
             .sorted { ($0.round, $0.kept.orderKey) < ($1.round, $1.kept.orderKey) }
             .map(\.kept)
-        var quotaUsed: [QuotaKey: Int] = [:]
+        var quotaUsed: [Voice<QuotaKey>: Int] = [:]
+        var laneUsed: [Int: Int] = [:]
         var pool: [SelectionChoice] = []
+        // What its lane has no more room for, best first.
+        var others: [(kept: Kept, reasons: [RelaxationReason])] = []
         var overflow: [Kept] = []
 
+        func offer(_ kept: Kept, _ reasons: @autoclosure () -> [RelaxationReason]) {
+            guard pool.count < poolLimit else { return }
+            if let lanes, let lane = kept.lane {
+                guard laneUsed[lane, default: 0] < lanes.wanted[lane] else {
+                    others.append((kept, reasons()))
+                    return
+                }
+                laneUsed[lane, default: 0] += 1
+            }
+            pool.append(choice(kept, reasons: reasons(), lanes: lanes))
+        }
+
         for kept in ordered {
-            let key = kept.candidate.quotaKey
-            if quotaUsed[key, default: 0] < plan.budget.providerQuota {
-                quotaUsed[key, default: 0] += 1
-                pool.append(choice(kept, reasons: []))
+            let voice = Voice(lane: kept.lane, key: kept.candidate.quotaKey)
+            if quotaUsed[voice, default: 0] < plan.budget.providerQuota {
+                quotaUsed[voice, default: 0] += 1
+                offer(kept, [])
             } else {
                 overflow.append(kept)
             }
             if pool.count == poolLimit { break }
         }
-
-        let strictChoiceCount = walk.strict.count
-        var quotaAdmitted = 0
-        if pool.count < poolLimit {
-            for kept in overflow {
-                pool.append(choice(kept, reasons: [
-                    RelaxationReason(kind: .providerQuota, policyID: kept.candidate.quotaKey.canonical),
-                ]))
-                quotaAdmitted += 1
-                if pool.count == poolLimit { break }
-            }
+        for kept in overflow where pool.count < poolLimit {
+            offer(kept, [
+                RelaxationReason(kind: .providerQuota, policyID: kept.candidate.quotaKey.canonical),
+            ])
         }
         if pool.count < poolLimit {
-            for kept in walk.soft.sorted(by: { $0.orderKey < $1.orderKey }) {
-                pool.append(choice(kept, reasons: kept.relaxations))
-                if pool.count == poolLimit { break }
-            }
+            for kept in walk.soft.sorted(by: { $0.orderKey < $1.orderKey }) { offer(kept, kept.relaxations) }
+        }
+        for (kept, reasons) in others.prefix(poolLimit - pool.count) {
+            pool.append(choice(kept, reasons: reasons, lanes: lanes))
         }
 
         let clusters = clusters(for: pool, edges: walk.clusterEdges)
@@ -371,7 +475,8 @@ public struct SelectionEngine: Sendable {
                     score: choice.score,
                     orderKey: choice.orderKey,
                     clusterKey: clusterKeys[choice.stableKey] ?? choice.stableKey,
-                    relaxationReasons: choice.relaxationReasons
+                    relaxationReasons: choice.relaxationReasons,
+                    lane: choice.lane
                 )
             }
             .sorted { $0.orderKey < $1.orderKey }
@@ -396,18 +501,19 @@ public struct SelectionEngine: Sendable {
                 queryPlan: walk.queryPlan,
                 nextCursor: walk.resumeCursor
             ),
-            strictChoiceCount: strictChoiceCount,
+            strictChoiceCount: walk.strict.count,
             supplyExhausted: walk.exhausted
         )
     }
 
-    static func choice(_ kept: Kept, reasons: [RelaxationReason]) -> SelectionChoice {
+    static func choice(_ kept: Kept, reasons: [RelaxationReason], lanes: LaneDemand?) -> SelectionChoice {
         SelectionChoice(
             candidate: kept.candidate,
             score: kept.score,
             orderKey: kept.orderKey,
             clusterKey: kept.candidate.stableKey,
-            relaxationReasons: reasons
+            relaxationReasons: reasons,
+            lane: kept.lane.flatMap { lanes?.keys[$0] }
         )
     }
 

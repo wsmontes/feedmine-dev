@@ -13,8 +13,8 @@ import FeedDomain
 /// `legacy_item_map` alias). It never reads `connector_evidence`, a raw payload or a protocol DTO.
 /// The evidence can be deleted without changing a single candidate (plan §7, I-03).
 ///
-/// Access path: the supply table's only index is its primary key, so the page is a keyset walk over
-/// `origin_record_id`. A page fixes a *window* of rows (`windowRows`) before it evaluates hard
+/// Access path: the page is a keyset walk over the supply's primary key, `origin_record_id`, or over the
+/// index by source when the request names its sources. A page fixes a *window* of rows (`windowRows`) before it evaluates hard
 /// eligibility inside that window, so the rows a page may examine are bounded by construction and the
 /// bound is measurable; `LIMIT` alone would bound the result and not the cost, which plan §8
 /// explicitly refuses to hand-wave.
@@ -47,6 +47,9 @@ public struct SupplyPageRequest: Hashable, Sendable {
     public let windowRows: Int
     /// Only the posts of sources whose key contains this. They are found however far back they are.
     public let sourceKeyContains: String?
+    /// Only the posts of these sources (`EditorialSourceKey.catalogIdentity`), however far back they are. The
+    /// window counts their rows alone, and nobody else's are read.
+    public let sourceKeys: Set<String>?
 
     public init(
         sourceSelection: [SourceSelection],
@@ -54,7 +57,8 @@ public struct SupplyPageRequest: Hashable, Sendable {
         after: Int64?,
         newestFirst: Bool = false,
         windowRows: Int,
-        sourceKeyContains: String? = nil
+        sourceKeyContains: String? = nil,
+        sourceKeys: Set<String>? = nil
     ) {
         self.sourceSelection = sourceSelection
         self.subjectSelection = subjectSelection
@@ -62,6 +66,7 @@ public struct SupplyPageRequest: Hashable, Sendable {
         self.newestFirst = newestFirst
         self.windowRows = windowRows
         self.sourceKeyContains = sourceKeyContains
+        self.sourceKeys = sourceKeys
     }
 }
 
@@ -115,22 +120,16 @@ public struct SelectionSupplyRepository: Sendable {
         let sql = Self.eligibilitySQL(for: request)
         let page = try database.read { database in
             // The window is fixed first: it is what bounds the page's cost.
-            let ofSources = request.sourceKeyContains == nil
-                ? "" : "AND source_id IN (SELECT id FROM source WHERE instr(editorial_key, ?) > 0)"
-            var windowArguments: StatementArguments = [after]
-            if let part = request.sourceKeyContains { windowArguments += [part] }
-            windowArguments += [request.windowRows]
-            let windowIDs = try Int64.fetchAll(database, sql: """
-                SELECT origin_record_id FROM selection_supply
-                WHERE origin_record_id \(request.newestFirst ? "<" : ">") ? \(ofSources)
-                ORDER BY origin_record_id \(request.newestFirst ? "DESC" : "ASC")
-                LIMIT ?
-                """, arguments: windowArguments)
+            let window = try Self.window(for: request, after: after)
+            let windowIDs = try Int64.fetchAll(database, sql: window.sql, arguments: window.arguments)
+            let windowPlan = request.sourceKeys == nil
+                ? [] : try Self.queryPlan(database, sql: window.sql, arguments: window.arguments)
             guard let windowEnd = windowIDs.last else {
-                let plan = try Self.queryPlan(database, sql: sql, arguments: Self.arguments(
+                let plan = try windowPlan + Self.queryPlan(database, sql: sql, arguments: Self.arguments(
                     for: request,
                     after: after,
-                    windowEnd: after
+                    windowEnd: after,
+                    windowIDs: []
                 ))
                 return SupplyPage(
                     candidates: [],
@@ -144,9 +143,9 @@ public struct SelectionSupplyRepository: Sendable {
 
             // The query reads the keys above its first bound up to its second one.
             let arguments = request.newestFirst
-                ? Self.arguments(for: request, after: windowEnd - 1, windowEnd: windowIDs[0])
-                : Self.arguments(for: request, after: after, windowEnd: windowEnd)
-            let plan = try Self.queryPlan(database, sql: sql, arguments: arguments)
+                ? Self.arguments(for: request, after: windowEnd - 1, windowEnd: windowIDs[0], windowIDs: windowIDs)
+                : Self.arguments(for: request, after: after, windowEnd: windowEnd, windowIDs: windowIDs)
+            let plan = try windowPlan + Self.queryPlan(database, sql: sql, arguments: arguments)
             let rows = try Row.fetchAll(database, sql: sql, arguments: arguments)
 
             var records: [(row: Row, recordID: Int64, revisionID: Int64)] = []
@@ -257,6 +256,42 @@ public struct SelectionSupplyRepository: Sendable {
 
     // MARK: - SQL
 
+    /// The rows a page may examine, in the order of the walk.
+    private static func window(
+        for request: SupplyPageRequest, after: Int64
+    ) throws -> (sql: String, arguments: StatementArguments) {
+        let isBeyond = request.newestFirst ? "<" : ">"
+        let order = request.newestFirst ? "DESC" : "ASC"
+        if let keys = request.sourceKeys {
+            // One argument for all the keys: a statement has a limit of them. Each source gives at most a window,
+            // so an old one with thousands of posts costs no more than the others. `CROSS JOIN` keeps the order.
+            let list = String(decoding: try JSONEncoder().encode(keys.sorted()), as: UTF8.self)
+            return ("""
+                SELECT s.origin_record_id
+                FROM json_each(?) wanted
+                CROSS JOIN source src ON src.editorial_key = wanted.value
+                CROSS JOIN selection_supply s ON s.origin_record_id IN (
+                    SELECT origin_record_id FROM selection_supply
+                    WHERE source_id = src.id AND origin_record_id \(isBeyond) ?
+                    ORDER BY origin_record_id \(order)
+                    LIMIT ?)
+                ORDER BY s.origin_record_id \(order)
+                LIMIT ?
+                """, [list, after, request.windowRows, request.windowRows])
+        }
+        let ofSources = request.sourceKeyContains == nil
+            ? "" : "AND source_id IN (SELECT id FROM source WHERE instr(editorial_key, ?) > 0)"
+        var arguments: StatementArguments = [after]
+        if let part = request.sourceKeyContains { arguments += [part] }
+        arguments += [request.windowRows]
+        return ("""
+            SELECT origin_record_id FROM selection_supply
+            WHERE origin_record_id \(isBeyond) ? \(ofSources)
+            ORDER BY origin_record_id \(order)
+            LIMIT ?
+            """, arguments)
+    }
+
     /// The eligibility query. `plan_sources` carries the plan's durable source selection, so source
     /// enablement is decided without ever naming a local `source_id`.
     static func eligibilitySQL(for request: SupplyPageRequest) -> String {
@@ -326,6 +361,10 @@ public struct SelectionSupplyRepository: Sendable {
         if request.sourceKeyContains != nil {
             parts.append("s.source_id IN (SELECT id FROM source WHERE instr(editorial_key, ?) > 0)")
         }
+        // The rows of a few sources lie far apart: between the first and the last of them is everyone else's supply.
+        let window = request.sourceKeys == nil
+            ? "s.origin_record_id > ?\n  AND s.origin_record_id <= ?"
+            : "s.origin_record_id IN (SELECT value FROM json_each(?))"
         let predicates = parts.map { "  AND \($0)" }.joined(separator: "\n")
         return """
             \(cte)SELECT s.origin_record_id, s.origin_revision_id, s.observed_at, s.published_at_claim,
@@ -336,8 +375,7 @@ public struct SelectionSupplyRepository: Sendable {
             JOIN origin_record r ON r.id = s.origin_record_id
             JOIN origin_revision rev ON rev.id = s.origin_revision_id
             JOIN external_identity i ON i.id = r.primary_identity_id
-            WHERE s.origin_record_id > ?
-              AND s.origin_record_id <= ?
+            WHERE \(window)
               AND r.availability = 'available'
             \(predicates)
             ORDER BY s.origin_record_id
@@ -347,7 +385,8 @@ public struct SelectionSupplyRepository: Sendable {
     static func arguments(
         for request: SupplyPageRequest,
         after: Int64,
-        windowEnd: Int64
+        windowEnd: Int64,
+        windowIDs: [Int64]
     ) -> StatementArguments {
         var arguments: [(any DatabaseValueConvertible)?] = []
         if !request.sourceSelection.isEmpty {
@@ -357,10 +396,14 @@ public struct SelectionSupplyRepository: Sendable {
                 arguments.append(selection.enabled ? 1 : 0)
             }
         }
-        arguments.append(after)
-        arguments.append(windowEnd)
+        if request.sourceKeys == nil {
+            arguments.append(after)
+            arguments.append(windowEnd)
+        } else {
+            arguments.append("[\(windowIDs.map(String.init).joined(separator: ","))]")
+        }
         // The selection's own placeholder is the last one in the statement: the predicates are appended
-        // after the two keyset bounds, so its argument binds after them. Both branches of a saved-subject
+        // after the window, so its argument binds after them. Both branches of a saved-subject
         // selection carry exactly one placeholder — the list key for a box, the kind for the whole set.
         if case .savedSubjects(let kind, let listKey) = request.subjectSelection {
             arguments.append(listKey ?? kind.rawValue)

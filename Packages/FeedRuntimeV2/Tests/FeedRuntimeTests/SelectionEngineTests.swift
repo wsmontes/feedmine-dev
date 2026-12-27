@@ -738,6 +738,234 @@ final class SelectionEngineTests: SelectionTestCase {
             "the draft records the generation it read beside the pool"
         )
     }
+
+    // MARK: - The lanes of a recipe
+
+    /// A lane for each group of sources. The narrow ones are named by their index.
+    private func demand(
+        _ groups: [Set<String>], wanted: [Int], narrow: Set<Int> = [], asked: Counter? = nil
+    ) -> LaneDemand {
+        LaneDemand(
+            lane: { candidate in
+                asked?.add()
+                return groups.firstIndex { $0.contains(candidate.sourceKey.catalogIdentity) }
+            },
+            keys: groups.indices.map { "lane-\($0)" },
+            wanted: wanted,
+            narrow: Dictionary(uniqueKeysWithValues: narrow.map { ($0, groups[$0]) })
+        )
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private(set) var value = 0
+        func add() { value += 1 }
+    }
+
+    private func draft(
+        lanes: LaneDemand?, budget: SelectionBudget = .initial, from cursor: Int64? = nil,
+        admitting admits: FeedEligibilitySource.Rule? = nil
+    ) throws -> SelectionDraft {
+        let plan = try makePlan(budget: budget, applySeen: false)
+        let projections = projections(catalogKeys: [])
+        return try engine.draft(
+            plan: try resolver.resolve(plan, projections: projections), projections: projections,
+            seed: Data("seed".utf8), from: cursor, newestFirst: true, lanes: lanes, admitting: admits, in: database
+        )
+    }
+
+    private func perLane(_ draft: SelectionDraft) -> [String: Int] {
+        draft.choices.reduce(into: [:]) { $0[$1.lane ?? "none", default: 0] += 1 }
+    }
+
+    func testTheWalkGoesOnUntilTheSmallLaneHasEnough() throws {
+        let small = try insertSource("small")
+        let large = try insertSource("large")
+        try admitItems(4, prefix: "small", source: small)
+        try admitItems(5_000, prefix: "large", source: large)
+
+        let draft = try draft(lanes: demand([["large"], ["small"]], wanted: [92, 4]))
+
+        XCTAssertEqual(perLane(draft), ["lane-0": 92, "lane-1": 4])
+        XCTAssertEqual(draft.readReport.steps, 3)
+    }
+
+    func testANarrowLaneIsReadBySource() throws {
+        let small = try insertSource("small")
+        let large = try insertSource("large")
+        try admitItems(6, prefix: "small", source: small)
+        // More than the three windows of a walk.
+        try admitItems(400, prefix: "large", source: large)
+        let budget = try makeBudget(cardLimit: 2, poolLimit: 3, providerQuota: 8)
+
+        XCTAssertEqual(
+            perLane(try draft(lanes: demand([["large"], ["small"]], wanted: [3, 4]), budget: budget)),
+            ["lane-0": 7], "the walk alone does not reach it"
+        )
+        let found = try draft(lanes: demand([["large"], ["small"]], wanted: [3, 4], narrow: [1]), budget: budget)
+        XCTAssertEqual(perLane(found), ["lane-0": 3, "lane-1": 4])
+        XCTAssertEqual(Set(found.choices.map(\.stableKey)).count, found.choices.count)
+        XCTAssertEqual(
+            found.readReport.nextCursor, try recordID("large-64"),
+            "the next composition goes on from the walk, not from what was read by source"
+        )
+    }
+
+    /// The newest stories of a lane may all have been read already.
+    func testANarrowLaneIsReadPastWhatTheReaderHasSeen() throws {
+        let small = try insertSource("small")
+        let large = try insertSource("large")
+        try admitItems(100, prefix: "small", source: small)
+        try admitItems(400, prefix: "large", source: large)
+        let budget = try makeBudget(cardLimit: 2, poolLimit: 3, providerQuota: 8)
+        let unseen = try recordID("small-9")
+
+        let draft = try draft(
+            lanes: demand([["large"], ["small"]], wanted: [3, 4], narrow: [1]), budget: budget,
+            admitting: { $0.sourceKey.catalogIdentity == "large" || $0.originRecordID.rawValue <= unseen }
+        )
+
+        XCTAssertEqual(perLane(draft)["lane-1"], 4)
+    }
+
+    /// A composition that goes on from further down still finds what a narrow lane has above.
+    func testANarrowLaneIsReadFromTheTopWhenTheWalkIsNot() throws {
+        let low = try insertSource("low")
+        let small = try insertSource("small")
+        try admitItems(30, prefix: "low", source: low)
+        try admitItems(6, prefix: "small", source: small)
+
+        let draft = try draft(
+            lanes: demand([["low"], ["small"]], wanted: [92, 4], narrow: [0, 1]), from: try recordID("small-0")
+        )
+
+        XCTAssertEqual(perLane(draft), ["lane-0": 30, "lane-1": 6])
+        XCTAssertEqual(Set(draft.choices.map(\.stableKey)).count, 36, "no story twice")
+    }
+
+    func testTheReadStaysBounded() throws {
+        let large = try insertSource("large")
+        try admitItems(1_000, prefix: "large", source: large)
+        let budget = try makeBudget(cardLimit: 4, poolLimit: 8, providerQuota: 8)
+
+        let draft = try draft(lanes: demand([["large"], ["nobody"]], wanted: [8, 4]), budget: budget)
+
+        XCTAssertEqual(draft.readReport.stepWindowRows, [128, 256, 512])
+        XCTAssertEqual(draft.readReport.pages, 3)
+        XCTAssertEqual(draft.readReport.examinedRows, 896)
+        XCTAssertTrue(draft.readReport.scanBudgetReached)
+        XCTAssertEqual(perLane(draft), ["lane-0": 12], "its place goes to the others")
+    }
+
+    func testAFullPoolDoesNotDropALane() throws {
+        let old = try insertSource("old")
+        let new = try insertSource("new")
+        try admitItems(50, prefix: "old", source: old, authoredAt: { SelectionInstant.offset(Double($0) - 90_000) })
+        try admitItems(500, prefix: "new", source: new, authoredAt: { SelectionInstant.offset(Double($0)) })
+
+        let draft = try draft(lanes: demand([["new"], ["old"]], wanted: [72, 24]))
+
+        XCTAssertEqual(perLane(draft), ["lane-0": 72, "lane-1": 24])
+        XCTAssertEqual(draft.choices, draft.choices.sorted { $0.orderKey < $1.orderKey })
+    }
+
+    func testAStoryOfNoLaneDoesNotEnter() throws {
+        try admitItems(5, prefix: "in", source: try insertSource("in"))
+        try admitItems(5, prefix: "out", source: try insertSource("out"))
+        let asked = Counter()
+
+        let draft = try draft(
+            lanes: demand([["in"]], wanted: [96], asked: asked),
+            admitting: { $0.sourceKey.catalogIdentity == "in" }
+        )
+
+        XCTAssertEqual(perLane(draft), ["lane-0": 5])
+        XCTAssertEqual(asked.value, 5, "the lane is asked last, for it may have to read the story")
+        XCTAssertTrue(draft.supplyExhausted)
+    }
+
+    /// The most lanes a recipe may have, all beyond the walk: each has its stories, for the rows of one window.
+    func testManyNarrowLanesShareTheRowsOfOneWindow() throws {
+        let groups = (0..<50).map { Set(["small-\($0)", "other-\($0)"]) }
+        for lane in 0..<50 {
+            try admitItems(40, prefix: "small-\(lane)", source: try insertSource("small-\(lane)"))
+        }
+        let large = try insertSource("large")
+        try admitItems(2_000, prefix: "large", source: large)
+        let budget = try makeBudget(cardLimit: 4, poolLimit: 16, providerQuota: 8)
+        let demand = demand(groups + [["large"]], wanted: Array(repeating: 4, count: 51), narrow: Set(0..<50))
+
+        let draft = try draft(lanes: demand, budget: budget)
+
+        XCTAssertEqual(draft.choices.count, 204, "as large as all of them need")
+        XCTAssertEqual(draft.readReport.poolLimit, 204)
+        XCTAssertEqual(perLane(draft).count, 51)
+        XCTAssertEqual(Set(perLane(draft).values), [4])
+        XCTAssertLessThanOrEqual(
+            draft.readReport.examinedRows - draft.readReport.stepWindowRows.reduce(0, +), budget.scanRowsPerStep
+        )
+    }
+
+    func testLanesOfTheSameSourcesAreReadOnce() throws {
+        let small = try insertSource("small")
+        let large = try insertSource("large")
+        try admitItems(40, prefix: "small", source: small)
+        try admitItems(400, prefix: "large", source: large)
+        let odd: @Sendable (SupplyCandidate) -> Int? = { candidate in
+            candidate.sourceKey.catalogIdentity == "large" ? 0 : 1 + Int(candidate.originRecordID.rawValue % 2)
+        }
+        let demand = LaneDemand(
+            lane: odd, keys: ["large", "even", "odd"], wanted: [3, 4, 4], narrow: [1: ["small"], 2: ["small"]]
+        )
+
+        let draft = try draft(lanes: demand, budget: try makeBudget(cardLimit: 2, poolLimit: 3, providerQuota: 8))
+
+        XCTAssertEqual(perLane(draft), ["large": 3, "even": 4, "odd": 4])
+        XCTAssertEqual(draft.readReport.pages, draft.readReport.steps + 1)
+    }
+
+    func testWithoutLanesNothingChanges() throws {
+        try admitItems(60, prefix: "a", source: try insertSource("a"))
+        try admitItems(60, prefix: "b", source: try insertSource("b"))
+        let budget = try makeBudget(cardLimit: 4, poolLimit: 30, providerQuota: 8)
+
+        let draft = try draft(lanes: nil, budget: budget)
+
+        XCTAssertEqual(draft.choices.count, 30)
+        XCTAssertTrue(draft.choices.allSatisfy { $0.lane == nil })
+        XCTAssertEqual(
+            objectKeys(draft),
+            (45..<60).reversed().flatMap { ["a-\($0)", "b-\($0)"] }
+        )
+        XCTAssertEqual(
+            Dictionary(grouping: draft.choices, by: { $0.relaxationReasons.map(\.canonical) }).mapValues(\.count),
+            [[]: 16, ["providerQuota:source:a@1"]: 7, ["providerQuota:source:b@1"]: 7]
+        )
+        XCTAssertEqual(draft.strictChoiceCount, 120)
+        XCTAssertFalse(draft.supplyExhausted)
+        XCTAssertEqual(draft.readReport.poolLimit, 30)
+        XCTAssertEqual(draft.readReport.pages, 1)
+        XCTAssertEqual(draft.readReport.nextCursor, try recordID("a-0"))
+        XCTAssertFalse(String(decoding: draft.canonicalSerialization, as: UTF8.self).contains("lane"))
+    }
+
+    func testTheDemandOfARecipe() throws {
+        let sources = (0..<500).map {
+            RecipeSource(key: "s\($0)", title: "S\($0)", region: "global", media: $0 < 3 ? "video" : "text")
+        }
+        let recipe = CompiledRecipe(
+            FeedRecipe(name: "R", lanes: [
+                .init(name: "Texts", share: 99, from: .init(media: ["text"])),
+                .init(name: "Videos", share: 1, from: .init(media: ["video"])),
+            ]),
+            sources: sources
+        )
+
+        let demand = LaneDemand(recipe) { _ in nil }
+
+        XCTAssertEqual(demand.keys, ["Texts", "Videos"])
+        XCTAssertEqual(demand.wanted, [96, 4])
+        XCTAssertEqual(demand.narrow, [1: ["s0", "s1", "s2"]])
+    }
 }
 
 private extension XCTestCase {

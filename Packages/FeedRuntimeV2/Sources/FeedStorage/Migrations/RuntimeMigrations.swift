@@ -159,6 +159,12 @@ public enum RuntimeMigrations {
                 CREATE INDEX ix_legacy_item_map_record ON legacy_item_map (origin_record_id);
                 """)
         },
+
+        // The stories of a few sources, newest first, without going through everyone else's. The row id is in
+        // every index, so this one is in the order the read wants.
+        MigrationStep(identifier: "v9_supply_by_source") { database in
+            try database.execute(sql: "CREATE INDEX ix_selection_supply_source ON selection_supply (source_id)")
+        },
     ]
 
     // MARK: - v2: identity, acquisition, canonical and the selection projection

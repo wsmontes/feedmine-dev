@@ -298,4 +298,55 @@ final class SelectionQueryPlanTests: RuntimeV2TestCase {
             "a pool read that ignores diversity holds the dominant provider only, which the engine's quota and diversity target exist to fix"
         )
     }
+
+    // MARK: - By source
+
+    /// Two rare sources, one at each end of a large supply: only their own rows are read.
+    func testAReadBySourceDoesNotGoThroughTheOthers() throws {
+        let total = 100_000
+        try insertBulkSupply(
+            rows: total,
+            sourceKeys: ["bulk-main", "https://rare.example/a?x=\"1\"", "bulk-rare"],
+            providerKeys: ["p1"],
+            sourceIndexExpression: "CASE WHEN n <= 5 THEN 1 WHEN n > 99990 THEN 2 ELSE 0 END",
+            providerIndexExpression: "0"
+        )
+        // More keys than a statement takes as arguments, most of them of nobody.
+        let keys = Set((0..<40_000).map { "nobody-\($0)" } + ["https://rare.example/a?x=\"1\"", "bulk-rare"])
+        func page(after: Int64?, newestFirst: Bool = true, rows: Int) throws -> SupplyPage {
+            try repository.page(SupplyPageRequest(
+                sourceSelection: [], after: after, newestFirst: newestFirst, windowRows: rows, sourceKeys: keys
+            ), in: database)
+        }
+
+        let first = try page(after: nil, rows: 12)
+        XCTAssertEqual(first.candidates.map(\.originRecordID.rawValue).sorted(), [4, 5] + Array(99_991...100_000))
+        XCTAssertEqual(first.examinedRows, 12)
+        XCTAssertFalse(first.exhausted)
+        let second = try page(after: first.nextCursor, rows: 12)
+        XCTAssertEqual(second.candidates.map(\.originRecordID.rawValue).sorted(), [1, 2, 3])
+        XCTAssertTrue(second.exhausted)
+        let oldest = try page(after: nil, newestFirst: false, rows: 6)
+        XCTAssertEqual(oldest.candidates.map(\.originRecordID.rawValue).sorted(), [1, 2, 3, 4, 5, 99_991])
+
+        print("BY SOURCE:\n\(first.queryPlan.joined(separator: "\n"))")
+        XCTAssertTrue(first.queryPlan.contains { $0.contains("INDEX ix_selection_supply_source (source_id=?") })
+        XCTAssertFalse(first.queryPlan.contains { $0.contains("SCAN s") || $0.contains("SCAN selection_supply") })
+        XCTAssertFalse(
+            first.queryPlan.contains { $0.contains("INTEGER PRIMARY KEY (rowid>") },
+            "between the two sources is everyone else's supply"
+        )
+    }
+
+    func testAReadOfNoSourceFindsNothing() throws {
+        try insertBulkSupply(
+            rows: 10, sourceKeys: ["bulk-main"], providerKeys: ["p1"],
+            sourceIndexExpression: "0", providerIndexExpression: "0"
+        )
+        let page = try repository.page(
+            SupplyPageRequest(sourceSelection: [], after: nil, windowRows: 5, sourceKeys: []), in: database
+        )
+        XCTAssertTrue(page.candidates.isEmpty)
+        XCTAssertTrue(page.exhausted)
+    }
 }

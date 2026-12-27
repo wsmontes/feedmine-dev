@@ -302,14 +302,18 @@ public struct SelectionChoice: Hashable, Sendable {
     public let clusterKey: SupplyStableKey
     /// Sorted, canonical relaxation reasons. Empty for a strict choice.
     public let relaxationReasons: [RelaxationReason]
+    /// The key of the recipe's lane that took the story. `nil` in a feed without a recipe.
+    public let lane: String?
 
     public init(
         candidate: SupplyCandidate,
         score: SelectionScore,
         orderKey: SelectionOrderKey,
         clusterKey: SupplyStableKey,
-        relaxationReasons: [RelaxationReason]
+        relaxationReasons: [RelaxationReason],
+        lane: String? = nil
     ) {
+        self.lane = lane
         self.candidate = candidate
         self.score = score
         self.orderKey = orderKey
@@ -325,11 +329,13 @@ public struct SelectionChoice: Hashable, Sendable {
 /// What the supply read cost, measured by SQLite rather than estimated (plan §8: `LIMIT` limits the
 /// result, not the cost).
 public struct SelectionReadReport: Hashable, Sendable {
+    /// The plan's limit, or what the lanes of a recipe want together when that is more.
     public let poolLimit: Int
     public let pages: Int
     public let steps: Int
     /// Rows of `selection_supply` inside the primary-key windows the walk consumed. Measured with a
-    /// range count over the same window the page query evaluated.
+    /// range count over the same window the page query evaluated. What was read by source counts too, here
+    /// and in `pages`, and not in `steps`.
     public let examinedRows: Int
     public let stepWindowRows: [Int]
     public let supplyExhausted: Bool
@@ -379,7 +385,7 @@ public struct SelectionDraft: Hashable, Sendable {
     public let selectionSchemaVersion: Int
     public let supplyGeneration: UInt64
     public let seed: Data
-    /// Ordered by `SelectionOrderKey`, never longer than the plan's pool limit.
+    /// Ordered by `SelectionOrderKey`, never longer than `readReport.poolLimit`.
     public let choices: [SelectionChoice]
     public let clusters: [SupplyCluster]
     public let readReport: SelectionReadReport
@@ -477,6 +483,8 @@ public struct SelectionDraft: Hashable, Sendable {
                 element.integer("sortDateMilliseconds", choice.orderKey.sortDateMilliseconds)
                 element.string("quotaKey", choice.candidate.quotaKey.canonical)
                 element.list("relaxations", choice.relaxationReasons.map { Data($0.canonical.utf8) })
+                // Only where there is one, so a draft without lanes keeps the bytes it always had.
+                if let lane = choice.lane { element.string("lane", lane) }
             }
         })
         writer.list("clusters", clusters.map { cluster in
