@@ -12,6 +12,8 @@ struct FilterSheetView: View {
     @State private var availableCollections: [SourceCollection] = []
     @State private var availableSmartFeeds: [SmartFeed] = []
     @State private var availableCuratedFeeds: [CuratedFeed] = []
+    @State private var unreadableFeeds: [UnreadableFeed] = []
+    @State private var feedToDelete: UnreadableFeed?
 
     private var hasDraftFilters: Bool {
         draftContentType != .all
@@ -124,6 +126,20 @@ struct FilterSheetView: View {
                         presetPicker.pickerStyle(.menu)
                     }
 
+                    // Not among the choices, which it cannot be, but not gone either.
+                    ForEach(unreadableFeeds) { feed in
+                        Label {
+                            Text("“\(feed.name)” could not be opened by this version of FeedMine. It is kept as it was.")
+                                .font(.footnote)
+                                .foregroundStyle(.quiet)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle").foregroundStyle(.quiet)
+                        }
+                        .swipeActions {
+                            Button("Delete") { feedToDelete = feed }.tint(.red)
+                        }
+                    }
+
                     NavigationLink {
                         CountriesListScreen()
                     } label: {
@@ -232,6 +248,20 @@ struct FilterSheetView: View {
                 }
             }
         }
+        .alert(
+            "Delete Curated Feed?", isPresented: Binding(get: { feedToDelete != nil }, set: { if !$0 { feedToDelete = nil } }),
+            presenting: feedToDelete
+        ) { feed in
+            Button("Delete", role: .destructive) {
+                Task {
+                    try? await loader.deleteCuratedFeed(id: feed.id)
+                    unreadableFeeds = (try? await loader.loadUnreadableFeeds()) ?? []
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This removes its preference profile. Sources and articles stay in Feedmine.")
+        }
         .sheetHeights([.medium, .large])
         // Keep the filter controls legible over visual content and in store
         // screenshots; the default material sheet can otherwise show the feed
@@ -251,6 +281,7 @@ struct FilterSheetView: View {
                 availableCollections = (try? await collections) ?? []
                 availableSmartFeeds = (try? await smartFeeds) ?? []
                 availableCuratedFeeds = (try? await curatedFeeds) ?? []
+                unreadableFeeds = (try? await loader.loadUnreadableFeeds()) ?? []
             }
         }
         .onDisappear {

@@ -427,66 +427,30 @@ final class CuratedPreferenceEngineTests: XCTestCase {
     func testCuratedFeedPersistsRoundTrip() async throws {
         let userState = try UserStateStore(inMemory: true)
         let store = CuratedFeedStore(db: userState.db)
-        let definition = CuratedProfileDefinition(
-            languages: ["en", "pt"],
-            weights: [CuratedTopic.musicAudio.featureKey: 1.25],
-            discoveryLevel: 0.68
+        var recipe = FeedRecipe(
+            name: "Open Mix", languages: ["en", "pt"], lanes: [.init(name: "All", share: 100)],
+            prefer: [CuratedTopic.musicAudio.featureKey: 1.25], discovery: 0.68
         )
-
-        let id = try await store.create(name: "Open Mix", definition: definition)
-        let saved = try await store.curatedFeed(id: id)
-
-        XCTAssertEqual(saved?.name, "Open Mix")
-        XCTAssertEqual(saved?.definition, definition)
-    }
-
-    func testCuratedFeedPersistsRecipeRoundTrip() async throws {
-        let userState = try UserStateStore(inMemory: true)
-        let store = CuratedFeedStore(db: userState.db)
-        let definition = CuratedProfileDefinition(languages: ["en"])
-        let recipe = FeedRecipeDefinition(
-            languages: ["en"],
-            discoveryLevel: 0.7,
-            topicPreferences: [CuratedTopic.technologyScience.featureKey: .more],
-            editorialPreferences: [CuratedEditorialStyle.specialist.featureKey: .less],
-            adjustFromOpens: true
-        )
-
-        // Create with recipe — read back intact
-        let id = try await store.create(
-            name: "Composed",
-            definition: definition,
-            recipe: recipe
-        )
+        let history = OpenHistory(counts: [CuratedTopic.musicAudio.featureKey: 2])
+        let id = try await store.create(recipe, adjustsFromOpens: true, history: history)
         let createdRow = try await store.curatedFeed(id: id)
-        let created = try XCTUnwrap(createdRow, "Feed created with a recipe must be readable")
+        let created = try XCTUnwrap(createdRow)
+        XCTAssertEqual(created.name, "Open Mix")
         XCTAssertEqual(created.recipe, recipe)
+        XCTAssertTrue(created.adjustsFromOpens)
+        XCTAssertEqual(created.history, history)
 
-        // Update with a modified recipe — read back reflects the update
-        var updatedRecipe = recipe
-        updatedRecipe.discoveryLevel = 0.4
-        updatedRecipe.topicPreferences[CuratedTopic.musicAudio.featureKey] = .less
-        try await store.update(
-            id: id,
-            name: "Composed Updated",
-            definition: definition,
-            recipe: updatedRecipe
-        )
+        // Update — read back reflects it
+        recipe.name = "Open Mix Updated"
+        recipe.discovery = 0.4
+        recipe.prefer[CuratedTopic.musicAudio.featureKey] = -1.5
+        try await store.update(id: id, recipe: recipe, adjustsFromOpens: false, history: history)
         let updatedRow = try await store.curatedFeed(id: id)
-        let updated = try XCTUnwrap(updatedRow, "Feed updated with a recipe must be readable")
-        XCTAssertEqual(updated.name, "Composed Updated")
-        XCTAssertEqual(updated.recipe, updatedRecipe)
-        XCTAssertNotEqual(updated.recipe, recipe, "Recipe must reflect the update, not the stale value")
-
-        // Nil recipe — old-style feeds decode with recipe == nil
-        let legacyID = try await store.create(
-            name: "Legacy",
-            definition: definition,
-            recipe: nil
-        )
-        let legacyRow = try await store.curatedFeed(id: legacyID)
-        let legacy = try XCTUnwrap(legacyRow, "Feed created without a recipe must be readable")
-        XCTAssertNil(legacy.recipe, "Feeds without a recipe must read back as nil")
+        let updated = try XCTUnwrap(updatedRow)
+        XCTAssertEqual(updated.name, "Open Mix Updated")
+        XCTAssertEqual(updated.recipe, recipe)
+        XCTAssertFalse(updated.adjustsFromOpens)
+        XCTAssertNotEqual(updated.recipe, created.recipe, "Recipe must reflect the update, not the stale value")
     }
 
     private func candidate(

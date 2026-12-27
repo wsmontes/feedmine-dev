@@ -136,25 +136,16 @@ struct CuratedOnboardingView: View {
         recipe = FeedRecipeDefinition.neutral(languages: [Self.deviceLanguageCode])
     }
 
-    /// Save the current recipe as a new curated feed: resolve the effective
-    /// profile from recipe + evidence, persist it, activate it, then dismiss.
+    /// Save the choices as a new curated feed, activate it, then dismiss.
     private func save() async {
         guard !isSaving else { return }
         isSaving = true
         defer { isSaving = false }
 
-        let name = autoName()
-        let evidence = CuratedProfileDefinition(languages: recipe.languages)
-        let effectiveProfile = FeedRecipeResolver.effectiveProfile(
-            recipe: recipe,
-            evidence: evidence
-        )
-
         do {
+            guard !recipe.languages.isEmpty else { throw CuratedFeedError.emptyLanguages }
             let saved = try await loader.createCuratedFeed(
-                name: name,
-                definition: effectiveProfile,
-                recipe: recipe
+                recipe.recipe(named: autoName()), adjustsFromOpens: recipe.adjustFromOpens
             )
             loader.setActivePreset(.curatedFeed(
                 curatedFeedID: saved.id,

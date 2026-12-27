@@ -1,3 +1,4 @@
+import FeedDomain
 import SwiftUI
 import UIKit
 
@@ -44,6 +45,8 @@ struct FeedScreen: View {
     @State private var showCuratedOnboarding = false
     @State private var showCuratedInspector = false
     @State private var showDeleteCuratedFeedConfirmation = false
+    /// The recipe about to leave, while the reader is told what it does not carry.
+    @State private var recipeToExport: RecipeToExport?
     @State private var showCatalogExplore = false
     @State private var showToast = false
     @State private var toastMessage = ""
@@ -493,6 +496,22 @@ struct FeedScreen: View {
         } message: {
             Text("This removes its preference profile. Sources and articles stay in Feedmine.")
         }
+        .alert(
+            "About this recipe",
+            isPresented: Binding(get: { recipeToExport != nil }, set: { if !$0 { recipeToExport = nil } }),
+            presenting: recipeToExport
+        ) { export in
+            Button(export.isCopy ? "Copy recipe" : "Export recipe") {
+                // The alert has to be gone: nothing can be presented over one that is leaving.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    hand(export)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { export in
+            Text(verbatim: export.notes.joined(separator: "\n"))
+        }
         .onDisappear {
             filterLensCollapseTask?.cancel()
         }
@@ -617,6 +636,7 @@ struct FeedScreen: View {
                                 } label: {
                                     Label("Open Curated Feed hood", systemImage: "slider.horizontal.3")
                                 }
+                                recipeButtons
                                 Button(role: .destructive) {
                                     showDeleteCuratedFeedConfirmation = true
                                 } label: {
@@ -654,6 +674,7 @@ struct FeedScreen: View {
                                 Divider()
                             }
                             if loader.activePreset.isSmartFeed {
+                                recipeButtons
                                 Button(role: .destructive) {
                                     showDeleteSmartFeedConfirmation = true
                                 } label: {
@@ -1209,6 +1230,53 @@ struct FeedScreen: View {
         withAnimation { showToast = true }
     }
 
+    @ViewBuilder
+    private var recipeButtons: some View {
+        Button { Task { await exportRecipe(copying: false) } } label: {
+            Label("Export recipe", systemImage: "square.and.arrow.up")
+        }
+        Button { Task { await exportRecipe(copying: true) } } label: {
+            Label("Copy recipe", systemImage: "doc.on.doc")
+        }
+    }
+
+    private func exportRecipe(copying: Bool) async {
+        do {
+            let recipe: FeedRecipe, leftOut: [RecipeConversion.LeftOut]
+            if let id = loader.activePreset.curatedFeedID {
+                (recipe, leftOut) = (try await loader.exportedRecipe(curatedFeedID: id), [])
+            } else if let id = loader.activePreset.smartFeedID {
+                (recipe, leftOut) = try await loader.exportedRecipe(smartFeedID: id)
+            } else {
+                return
+            }
+            let notes = RecipeExport.notes(leftOut: leftOut, added: loader.addedAddresses(in: recipe))
+            let export = RecipeToExport(recipe: recipe, notes: notes, isCopy: copying)
+            if export.notes.isEmpty { hand(export) } else { recipeToExport = export }
+        } catch {
+            sayTheRecipeDidNotLeave()
+        }
+    }
+
+    private func hand(_ export: RecipeToExport) {
+        if export.isCopy {
+            UIPasteboard.general.string = export.recipe.text
+            toastMessage = String(localized: "Recipe copied")
+            toastIcon = "doc.on.doc"
+            withAnimation { showToast = true }
+        } else if let file = try? RecipeExport.file(export.recipe) {
+            ShareSheet.present([file])
+        } else {
+            sayTheRecipeDidNotLeave()
+        }
+    }
+
+    private func sayTheRecipeDidNotLeave() {
+        toastMessage = String(localized: "Could not export this feed")
+        toastIcon = "exclamationmark.triangle"
+        withAnimation { showToast = true }
+    }
+
     private func handleCollectionImport(_ result: Result<URL, Error>) {
         guard let collectionID = loader.activePreset.collectionID else { return }
         switch result {
@@ -1501,6 +1569,12 @@ struct FeedScreen: View {
             await runtime.readerReturned()
         }
     }
+}
+
+private struct RecipeToExport {
+    let recipe: FeedRecipe
+    let notes: [String]
+    let isCopy: Bool
 }
 
 private struct CollectionOPMLExportView: View {

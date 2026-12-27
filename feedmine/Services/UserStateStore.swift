@@ -1,3 +1,4 @@
+import FeedDomain
 import Foundation
 import GRDB
 
@@ -470,6 +471,17 @@ final class UserStateStore {
                     DELETE FROM bookmark_snapshot WHERE list_id = OLD.list_id AND item_id = OLD.item_id;
                 END
                 """)
+        }
+
+        migrator.registerMigration("v13_open_recipe") { db in
+            // A feed is its recipe, one text, and what the reader opened is kept apart from it. The columns before
+            // these stay as they are: a phone that goes back to an older version still finds its feeds in them.
+            try db.alter(table: "curated_feed") { table in
+                table.add(column: "open_recipe", .text)
+                table.add(column: "adjusts_from_opens", .integer).notNull().defaults(to: 0)
+                table.add(column: "history_json", .text)
+            }
+            try CuratedFeedStore.writeRecipes(db)
         }
 
         try migrator.migrate(db)
@@ -1133,47 +1145,33 @@ final class CuratedFeedStore {
         self.db = db
     }
 
+    /// The feeds this version can read. The others are in `unreadableFeeds`, never lost in silence.
     func allCuratedFeeds() async throws -> [CuratedFeed] {
+        try await db.read { try Self.rows($0).compactMap(Self.feed(from:)) }
+    }
+
+    func unreadableFeeds() async throws -> [UnreadableFeed] {
         try await db.read { db in
-            try Row.fetchAll(db, sql: """
-                SELECT id, name, definition_json, recipe_json, created_at, updated_at
-                FROM curated_feed
-                ORDER BY sort_order, created_at, id
-                """).compactMap(Self.feed(from:))
+            try Self.rows(db).filter { Self.feed(from: $0) == nil }.map {
+                UnreadableFeed(id: $0["id"], name: Self.text($0, "name") ?? "")
+            }
         }
     }
 
     func curatedFeed(id: Int64) async throws -> CuratedFeed? {
-        try await db.read { db in
-            try Row.fetchOne(db, sql: """
-                SELECT id, name, definition_json, recipe_json, created_at, updated_at
-                FROM curated_feed
-                WHERE id = ?
-                """, arguments: [id]).flatMap(Self.feed(from:))
-        }
+        try await db.read { try Self.rows($0, id: id).first.flatMap(Self.feed(from:)) }
     }
 
+    /// Always a new feed: one with the same name gets a number after it, and the first is left as it is.
     @discardableResult
     func create(
-        name: String,
-        definition: CuratedProfileDefinition,
-        recipe: FeedRecipeDefinition? = nil
+        _ recipe: FeedRecipe, adjustsFromOpens: Bool = false, history: OpenHistory = OpenHistory()
     ) async throws -> Int64 {
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else { throw CuratedFeedError.emptyName }
-        guard !definition.languages.isEmpty else { throw CuratedFeedError.emptyLanguages }
-        let data = try JSONEncoder().encode(definition)
-        guard let json = String(data: data, encoding: .utf8) else {
-            throw CuratedFeedError.invalidDefinition
-        }
-        let recipeJSON: String?
-        if let recipe {
-            let recipeData = try JSONEncoder().encode(recipe)
-            recipeJSON = String(data: recipeData, encoding: .utf8)
-        } else {
-            recipeJSON = nil
-        }
+        let history = try Self.json(history)
         return try await db.write { db in
+            var recipe = recipe
+            recipe.name = try Self.freeName(recipe.name, db)
+            let text = try Self.checkedText(of: recipe)
             let order = try Int.fetchOne(
                 db,
                 sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM curated_feed"
@@ -1181,44 +1179,24 @@ final class CuratedFeedStore {
             let now = Int(Date().timeIntervalSince1970)
             try db.execute(sql: """
                 INSERT INTO curated_feed
-                    (name, definition_json, recipe_json, sort_order, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, arguments: [cleanName, json, recipeJSON, order, now, now])
+                    (name, definition_json, open_recipe, adjusts_from_opens, history_json,
+                     sort_order, created_at, updated_at)
+                VALUES (?, '{}', ?, ?, ?, ?, ?, ?)
+                """, arguments: [recipe.name, text, adjustsFromOpens, history, order, now, now])
             return db.lastInsertedRowID
         }
     }
 
-    func update(
-        id: Int64,
-        name: String,
-        definition: CuratedProfileDefinition,
-        recipe: FeedRecipeDefinition? = nil
-    ) async throws {
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else { throw CuratedFeedError.emptyName }
-        guard !definition.languages.isEmpty else { throw CuratedFeedError.emptyLanguages }
-        let data = try JSONEncoder().encode(definition)
-        guard let json = String(data: data, encoding: .utf8) else {
-            throw CuratedFeedError.invalidDefinition
-        }
-        let recipeJSON: String?
-        if let recipe {
-            let recipeData = try JSONEncoder().encode(recipe)
-            recipeJSON = String(data: recipeData, encoding: .utf8)
-        } else {
-            recipeJSON = nil
-        }
+    func update(id: Int64, recipe: FeedRecipe, adjustsFromOpens: Bool, history: OpenHistory) async throws {
+        let text = try Self.checkedText(of: recipe)
+        let history = try Self.json(history)
         try await db.write { db in
             try db.execute(sql: """
                 UPDATE curated_feed
-                SET name = ?, definition_json = ?, recipe_json = ?, updated_at = ?
+                SET name = ?, open_recipe = ?, adjusts_from_opens = ?, history_json = ?, updated_at = ?
                 WHERE id = ?
                 """, arguments: [
-                    cleanName,
-                    json,
-                    recipeJSON,
-                    Int(Date().timeIntervalSince1970),
-                    id,
+                    recipe.name, text, adjustsFromOpens, history, Int(Date().timeIntervalSince1970), id,
                 ])
         }
     }
@@ -1229,30 +1207,120 @@ final class CuratedFeedStore {
         }
     }
 
+    // MARK: - Feeds of older versions
+
+    /// Gives each feed its recipe. One that cannot be read stays as it was and stops neither the others nor the app.
+    nonisolated static func writeRecipes(_ db: Database) throws {
+        for row in try rows(db) where text(row, "open_recipe") == nil {
+            let id: Int64 = row["id"]
+            guard let old = feedOfOlderVersion(row), let recipe = try? checkedText(of: old.recipe),
+                  let history = try? json(old.history) else {
+                Log.db.error("Curated feed \(id) could not be read and stays as it was")
+                continue
+            }
+            try db.execute(sql: """
+                UPDATE curated_feed SET open_recipe = ?, adjusts_from_opens = ?, history_json = ? WHERE id = ?
+                """, arguments: [recipe, old.adjusts, history, id])
+        }
+    }
+
+    /// What the reader gets today is the definition alone: the Composer's choices were already in it when it was saved,
+    /// and adding `recipe_json` again would count them twice.
+    nonisolated private static func feedOfOlderVersion(
+        _ row: Row
+    ) -> (recipe: FeedRecipe, adjusts: Bool, history: OpenHistory)? {
+        guard let vocabulary = OPMLParser.recipeVocabulary,
+              let read = decoded(CuratedProfileDefinition.self, text(row, "definition_json")) else { return nil }
+        // Through its own initialiser, which brings every value within bounds.
+        let profile = CuratedProfileDefinition(
+            languages: read.languages, weights: read.weights, evidenceCounts: read.evidenceCounts,
+            discoveryLevel: read.discoveryLevel, learningEnabled: read.learningEnabled, evidence: read.evidence
+        )
+        let chosen = decoded(FeedRecipeDefinition.self, text(row, "recipe_json"))
+        var recipe = RecipeConversion.recipe(
+            name: text(row, "name") ?? "", from: profile, vocabulary: vocabulary, mediaTypes: chosen?.mediaTypes
+        )
+        let history = OpenHistory(from: profile, mediaTypes: chosen?.mediaTypes)
+        // Nothing learned speaks of general interests, but whoever asked for more or less of them in the Composer did.
+        let general = CuratedTopic.generalInterests.featureKey
+        if let level = chosen?.topicPreferences[general], level != .neutral {
+            recipe.setPreference(
+                general, profile.weight(for: general) * (1 + 3 * profile.confidence(for: general)) * history.scale
+            )
+        }
+        return (recipe, profile.learningEnabled, history)
+    }
+
+    // MARK: - Rows
+
+    nonisolated private static func rows(_ db: Database, id: Int64? = nil) throws -> [Row] {
+        try Row.fetchAll(db, sql: """
+            SELECT id, name, definition_json, recipe_json, open_recipe, adjusts_from_opens, history_json,
+                   created_at, updated_at
+            FROM curated_feed
+            WHERE ? IS NULL OR id = ?
+            ORDER BY sort_order, created_at, id
+            """, arguments: [id, id])
+    }
+
     nonisolated private static func feed(from row: Row) -> CuratedFeed? {
-        let json: String = row["definition_json"]
-        guard let data = json.data(using: .utf8),
-              let definition = try? JSONDecoder().decode(
-                CuratedProfileDefinition.self,
-                from: data
-              ) else { return nil }
-        let recipe: FeedRecipeDefinition?
-        if let recipeStr: String = row["recipe_json"],
-           let recipeData = recipeStr.data(using: .utf8) {
-            recipe = try? JSONDecoder().decode(FeedRecipeDefinition.self, from: recipeData)
+        let recipe: FeedRecipe, adjusts: Bool, history: OpenHistory
+        if let text = text(row, "open_recipe") {
+            guard let vocabulary = OPMLParser.recipeVocabulary,
+                  let read = try? RecipeReader.read(Data(text.utf8), vocabulary: vocabulary, isStored: true) else { return nil }
+            recipe = read
+            adjusts = row["adjusts_from_opens"]
+            // A history that cannot be read is no reason to lose the feed.
+            history = decoded(OpenHistory.self, Self.text(row, "history_json")) ?? OpenHistory()
         } else {
-            recipe = nil
+            // Made by an older version after this one had already converted the rest.
+            guard let old = feedOfOlderVersion(row) else { return nil }
+            (recipe, adjusts, history) = old
         }
         let createdAt: Int = row["created_at"]
         let updatedAt: Int = row["updated_at"]
         return CuratedFeed(
             id: row["id"],
-            name: row["name"],
-            definition: definition,
             recipe: recipe,
+            adjustsFromOpens: adjusts,
+            history: history,
             createdAt: Date(timeIntervalSince1970: TimeInterval(createdAt)),
             updatedAt: Date(timeIntervalSince1970: TimeInterval(updatedAt))
         )
+    }
+
+    /// The recipe as it is stored. What could not be read back is refused here, while the feed is still whole.
+    nonisolated private static func checkedText(of recipe: FeedRecipe) throws -> String {
+        guard !recipe.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CuratedFeedError.emptyName }
+        let text = recipe.text
+        guard let vocabulary = OPMLParser.recipeVocabulary,
+              (try? RecipeReader.read(Data(text.utf8), vocabulary: vocabulary, isStored: true)) != nil else {
+            throw CuratedFeedError.invalidDefinition
+        }
+        return text
+    }
+
+    nonisolated private static func freeName(_ name: String, _ db: Database) throws -> String {
+        let taken = Set(try Row.fetchAll(db, sql: "SELECT name FROM curated_feed").compactMap { text($0, "name") })
+        var free = name, number = 2
+        while taken.contains(free) {
+            free = "\(FeedRecipe.fitting(name, 79 - String(number).count)) \(number)"
+            number += 1
+        }
+        return free
+    }
+
+    nonisolated private static func json(_ history: OpenHistory) throws -> String {
+        String(decoding: try JSONEncoder().encode(history), as: UTF8.self)
+    }
+
+    nonisolated private static func decoded<Value: Decodable>(_ type: Value.Type, _ json: String?) -> Value? {
+        json.flatMap { try? JSONDecoder().decode(type, from: Data($0.utf8)) }
+    }
+
+    /// Nil also for a value that is not text, where a typed read would stop the app.
+    nonisolated private static func text(_ row: Row, _ column: String) -> String? {
+        String.fromDatabaseValue(row[column])
     }
 }
 

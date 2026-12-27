@@ -1,3 +1,4 @@
+import FeedDomain
 import SwiftUI
 import UIKit
 
@@ -19,6 +20,8 @@ struct ExportView: View {
     /// True while the bookmark composition is being read: export actions are blocked until it resolves
     /// so a fast tap cannot share an empty file, and the preview is rebuilt when it completes.
     @State private var isLoadingBookmarks = false
+    /// The reader's feeds, for the backup. Nil while they are read: a backup without them must not leave.
+    @State private var recipes: [FeedRecipe]?
     @State private var preview: String = ""
     @State private var bookmarkedArticles: [FeedItem] = []
     /// Scope pickers group the whole catalog; cached instead of regrouped on every body pass.
@@ -160,7 +163,7 @@ struct ExportView: View {
                             .foregroundStyle(engine.ink)
                     }
                 }
-                .disabled(selectedScope == .bookmarks && isLoadingBookmarks)
+                .disabled((selectedScope == .bookmarks && isLoadingBookmarks) || (selectedFormat == .json && recipes == nil))
             }
             .navigationTitle("Export")
             .navigationBarTitleDisplayMode(.inline)
@@ -171,6 +174,10 @@ struct ExportView: View {
             }
             .onAppear {
                 refreshScopeOptions()
+                updatePreview()
+            }
+            .task {
+                recipes = (try? await loader.recipesForBackup()) ?? []
                 updatePreview()
             }
             .onChange(of: selectedScope) { _, newScope in
@@ -252,7 +259,7 @@ struct ExportView: View {
         case .json:
             let filters = ContentFilterStore.shared.filters
             let bookmarkIDs = Array(loader.bookmarkedIDs)
-            preview = String(data: ExportEngine.jsonBackup(sources: sources, contentFilters: filters, bookmarkIDs: bookmarkIDs).prefix(500), encoding: .utf8) ?? ""
+            preview = String(data: ExportEngine.jsonBackup(sources: sources, contentFilters: filters, bookmarkIDs: bookmarkIDs, recipes: recipes ?? []).prefix(500), encoding: .utf8) ?? ""
         case .csv:
             if selectedScope == .bookmarks {
                 preview = String(data: ExportEngine.csvArticles(items: bookmarkedArticles).prefix(500), encoding: .utf8) ?? ""
@@ -329,7 +336,7 @@ struct ExportView: View {
         case .json:
             let filters = ContentFilterStore.shared.filters
             let bookmarkIDs = Array(loader.bookmarkedIDs)
-            return (ExportEngine.jsonBackup(sources: sources, contentFilters: filters, bookmarkIDs: bookmarkIDs), "\(name).json")
+            return (ExportEngine.jsonBackup(sources: sources, contentFilters: filters, bookmarkIDs: bookmarkIDs, recipes: recipes ?? []), "\(name).json")
         case .csv: return (ExportEngine.csv(sources: sources, enabledURLs: enabledURLs), "\(name).csv")
         case .text: return (Data(ExportEngine.plainText(sources: sources).utf8), "\(name).txt")
         case .markdown: return (Data(ExportEngine.markdown(sources: sources).utf8), "\(name).md")

@@ -1,3 +1,4 @@
+import FeedDomain
 import Foundation
 
 // MARK: - Export Scope
@@ -67,6 +68,8 @@ struct FeedmineBackup: Codable {
     let contentFilters: [ContentFilter]
     let bookmarkIDs: [String]
     let settings: BackupSettings
+    /// The reader's feeds, each as the text of its recipe. Absent before version 2.
+    let recipes: [String]?
 
     struct BackupSettings: Codable {
         let filterRegion: String?
@@ -115,10 +118,11 @@ enum ExportEngine {
     static func jsonBackup(
         sources: [FeedSource],
         contentFilters: [ContentFilter],
-        bookmarkIDs: [String] = []
+        bookmarkIDs: [String] = [],
+        recipes: [FeedRecipe] = []
     ) -> Data {
         let backup = FeedmineBackup(
-            version: 1,
+            version: 2,
             exportedAt: Date(),
             sources: sources,
             contentFilters: contentFilters,
@@ -129,7 +133,8 @@ enum ExportEngine {
                 filterContentType: Settings.filterContentType,
                 circadianPaletteOn: Settings.circadianPaletteOn,
                 paletteFamily: Settings.paletteFamily
-            )
+            ),
+            recipes: recipes.map(\.text)
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

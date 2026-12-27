@@ -758,7 +758,7 @@ final class MainFeedRuntimeV2Tests: XCTestCase {
         defer { close() }
         XCTAssertEqual(runtime.sessionStartCount, 1)
 
-        let curated = try await loader.createCuratedFeed(name: "Mine", definition: CuratedProfileDefinition(languages: ["en"]))
+        let curated = try await loader.createCuratedFeed(FeedRecipeDefinition.neutral(languages: ["en"]).recipe(named: "Mine"))
         let collection = try await loader.createSourceCollection(name: "Mine")
         for (index, preset) in [
             PresetSelector.editorial(.techAndScience),

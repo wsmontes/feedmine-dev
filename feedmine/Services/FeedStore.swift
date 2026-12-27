@@ -2659,6 +2659,11 @@ final class FeedStore {
         )
     }
 
+    /// The same sources in a file built again: the search must leave the old file, which is no longer on the disk.
+    func reopenCatalogForSearch() {
+        searchEngine.replaceCatalog(at: CatalogRuntime.activeCatalogURL())
+    }
+
     // MARK: - UI Pipeline
     /// All visibleItems writes route through this single pipeline.
     /// Category‑A triggers (.flush) cancel everything; scroll/fetch/trim
@@ -4689,23 +4694,19 @@ final class FeedStore {
         guard let curatedID = activePreset.curatedFeedID,
               let source = registry.source(forURL: item.sourceURL),
               let feed = try? await curatedFeedStore.curatedFeed(id: curatedID),
-              feed.definition.learningEnabled else {
+              feed.adjustsFromOpens else {
             return
         }
-        let learned = CuratedPreferenceEngine.applyingExplicitOpen(
-            item: item,
-            source: source,
-            to: feed.definition
+        let (recipe, history) = RecipeLearning.opened(
+            source, title: item.title, recipe: feed.recipe, history: feed.history
         )
-        guard learned != feed.definition else { return }
-        // Persist the updated definition WITHOUT triggering a feed refresh.
+        guard recipe != feed.recipe || history != feed.history else { return }
+        // Persist the updated recipe WITHOUT triggering a feed refresh.
         // updateCuratedFeed calls scheduleSourceEnablementRefresh which would
         // reload the feed while the user is reading — violating the rule that
         // opening content must never interfere with the feed.
         try? await curatedFeedStore.update(
-            id: feed.id,
-            name: feed.name,
-            definition: learned
+            id: feed.id, recipe: recipe, adjustsFromOpens: feed.adjustsFromOpens, history: history
         )
     }
 
@@ -5115,7 +5116,7 @@ final class FeedStore {
             return .members(members.map { registry.source(forURL: $0.sourceURL) ?? sourceReference(for: $0).feedSource })
         case .curatedFeed(let id, _):
             guard let curated = try await curatedFeedStore.curatedFeed(id: id) else { return nil }
-            return .preferred(by: activePreset, profile: curated.definition)
+            return .preferred(by: activePreset, profile: curated.profile)
         case .editorial(.everything), .everything, .lastClicked, .smartFeed:
             return nil
         case .editorial:
@@ -5174,7 +5175,7 @@ final class FeedStore {
             if Task.isCancelled || activePreset != targetPreset { return }
             activeCollectionMemberURLs = []
             presetSourceFilter = nil
-            activeLanguages = Set(curated.definition.languages)
+            activeLanguages = Set(curated.profile.languages)
             turnOnCountriesOfChosenLanguages()
             hasUserClearedLanguageFilter = false
             persistFilters()
@@ -5183,7 +5184,7 @@ final class FeedStore {
             presetMultipliers = PresetScorer.buildMultipliers(
                 preset: targetPreset,
                 sources: registry.enabledSources,
-                curatedProfile: curated.definition
+                curatedProfile: curated.profile
             )
         default:
             if Task.isCancelled { return }
@@ -7307,17 +7308,15 @@ final class FeedStore {
         try await curatedFeedStore.curatedFeed(id: id)
     }
 
+    func unreadableCuratedFeeds() async throws -> [UnreadableFeed] {
+        try await curatedFeedStore.unreadableFeeds()
+    }
+
     @discardableResult
     func createCuratedFeed(
-        name: String,
-        definition: CuratedProfileDefinition,
-        recipe: FeedRecipeDefinition? = nil
+        _ recipe: FeedRecipe, adjustsFromOpens: Bool = false, history: OpenHistory = OpenHistory()
     ) async throws -> CuratedFeed {
-        let id = try await curatedFeedStore.create(
-            name: name,
-            definition: definition,
-            recipe: recipe
-        )
+        let id = try await curatedFeedStore.create(recipe, adjustsFromOpens: adjustsFromOpens, history: history)
         guard let feed = try await curatedFeedStore.curatedFeed(id: id) else {
             throw CuratedFeedError.invalidDefinition
         }
@@ -7325,17 +7324,9 @@ final class FeedStore {
     }
 
     func updateCuratedFeed(
-        id: Int64,
-        name: String,
-        definition: CuratedProfileDefinition,
-        recipe: FeedRecipeDefinition? = nil
+        id: Int64, recipe: FeedRecipe, adjustsFromOpens: Bool, history: OpenHistory
     ) async throws -> CuratedFeed {
-        try await curatedFeedStore.update(
-            id: id,
-            name: name,
-            definition: definition,
-            recipe: recipe
-        )
+        try await curatedFeedStore.update(id: id, recipe: recipe, adjustsFromOpens: adjustsFromOpens, history: history)
         guard let feed = try await curatedFeedStore.curatedFeed(id: id) else {
             throw CuratedFeedError.missingFeed
         }
@@ -7357,6 +7348,38 @@ final class FeedStore {
         try await curatedFeedStore.delete(id: id)
         if activePreset.curatedFeedID == id {
             setPreset(.opening)
+        }
+    }
+
+    // MARK: - Recipes to share
+
+    func exportedRecipe(curatedFeedID: Int64) async throws -> FeedRecipe {
+        guard let feed = try await curatedFeedStore.curatedFeed(id: curatedFeedID) else {
+            throw CuratedFeedError.missingFeed
+        }
+        return feed.recipe
+    }
+
+    /// How many addresses in the recipe are not the catalogue's.
+    func addedAddresses(in recipe: FeedRecipe) -> Int {
+        RecipeExport.addresses(in: recipe).count { registry.source(forURL: $0)?.isReadersOwn ?? true }
+    }
+
+    func exportedRecipe(
+        smartFeedID: Int64
+    ) async throws -> (recipe: FeedRecipe, leftOut: [RecipeConversion.LeftOut]) {
+        guard let smart = try await smartFeedStore.smartFeed(id: smartFeedID),
+              let vocabulary = OPMLParser.recipeVocabulary else { throw CuratedFeedError.missingFeed }
+        var addresses: [String] = []
+        if let collectionID = smart.definition.sourceCollectionID {
+            addresses = try await sourceCollectionStore.members(collectionID: collectionID).map(\.sourceURL)
+        }
+        let taxonomy = TaxonomyStore.shared
+        let places = SmartFeedPlaces(nodes: smart.definition.taxonomyNodeIDs, vocabulary: vocabulary) { node in
+            taxonomy.feedURLs(inSubtreesOf: [node]).compactMap { registry.source(forURL: $0)?.topic }
+        }
+        return places.recipe(from: smart, collection: addresses, vocabulary: vocabulary) { node in
+            taxonomy.node(id: node)?.name ?? node
         }
     }
 

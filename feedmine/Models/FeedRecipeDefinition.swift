@@ -1,3 +1,4 @@
+import FeedDomain
 import Foundation
 
 // MARK: - Explicit preference levels
@@ -38,6 +39,11 @@ enum PreferenceLevel: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// The level nearest to a weight.
+    init(weight: Double) {
+        self = weight >= 0.75 ? .more : weight <= -0.75 ? .less : .neutral
+    }
+
     /// Cycle to next state: neutral → more → less → neutral
     func next() -> PreferenceLevel {
         switch self {
@@ -68,11 +74,9 @@ enum MediaType: String, Codable, Sendable, CaseIterable {
 
 // MARK: - Explicit feed recipe
 
-/// The persistent, round-trippable record of explicit Composer choices.
+/// What the Composer shows on screen, in its three levels. The feed itself is a `FeedRecipe`.
 ///
-/// Distinct from `CuratedProfileDefinition` (learned evidence). The recipe is
-/// the baseline the user explicitly chose; learned signals layer on top at
-/// ranking time via `FeedRecipeResolver`.
+/// It is `Codable` to read the choices that older versions kept beside a feed.
 struct FeedRecipeDefinition: Codable, Sendable, Hashable {
     var languages: [String]
     var discoveryLevel: Double
@@ -118,5 +122,168 @@ struct FeedRecipeDefinition: Codable, Sendable, Hashable {
             adjustFromOpens: false,
             modelVersion: currentModelVersion
         )
+    }
+
+    // MARK: - The recipe
+
+    /// Nil when the Composer has no control for what the recipe does: several lanes, or a condition other than the format.
+    init?(recipe: FeedRecipe) {
+        guard recipe.lanes.count == 1, let refused = recipe.refusedFormats else { return nil }
+        let media = Set(MediaType.allCases.filter { !refused.contains($0.format) })
+        guard !media.isEmpty else { return nil }
+        let weights = recipe.allPreferences
+        func levels(_ keys: [String]) -> [String: PreferenceLevel] {
+            Dictionary(uniqueKeysWithValues: keys.map { ($0, PreferenceLevel(weight: weights[$0, default: 0])) })
+                .filter { $0.value != .neutral }
+        }
+        self.init(
+            languages: recipe.allLanguages,
+            discoveryLevel: recipe.discoveryLevel,
+            topicPreferences: levels(CuratedTopic.allCases.map(\.featureKey)),
+            editorialPreferences: levels(CuratedEditorialStyle.allCases.map(\.featureKey)),
+            mediaTypes: media
+        )
+    }
+
+    /// The recipe with what the person changed on screen, and only that: a weight of 0.9 shows as "More", and stays 0.9
+    /// until its level is changed.
+    func applying(to recipe: FeedRecipe) -> FeedRecipe {
+        guard let shown = FeedRecipeDefinition(recipe: recipe) else { return recipe }
+        var next = recipe
+        if languages != shown.languages { next.setLanguages(languages) }
+        if discoveryLevel != shown.discoveryLevel { next.setDiscovery(discoveryLevel) }
+        for (levels, before) in [
+            (topicPreferences, shown.topicPreferences), (editorialPreferences, shown.editorialPreferences),
+        ] {
+            for key in Set(levels.keys).union(before.keys).sorted() {
+                let level = levels[key, default: .neutral]
+                if level != before[key, default: .neutral] { next.setPreference(key, level.profileWeight) }
+            }
+        }
+        if mediaTypes != shown.mediaTypes {
+            let others = (recipe.refusedFormats ?? []).subtracting(MediaType.allCases.map(\.format))
+            next.refuse(others.union(MediaType.allCases.filter { !mediaTypes.contains($0) }.map(\.format)))
+        }
+        return next
+    }
+
+    /// A new feed with these choices.
+    func recipe(named name: String) -> FeedRecipe {
+        applying(to: FeedRecipe(
+            name: FeedRecipe.fitting(name, 80), lanes: [FeedRecipe.Lane(name: FeedRecipe.fitting(name, 60), share: 100)],
+            discovery: RecipeConversion.rounded(discoveryLevel)
+        ))
+    }
+}
+
+extension MediaType {
+    /// As sources and recipes name it.
+    fileprivate var format: String {
+        switch self {
+        case .article: MediaKind.text.rawValue
+        case .podcast: MediaKind.audio.rawValue
+        case .video: MediaKind.video.rawValue
+        }
+    }
+}
+
+// MARK: - A recipe on a screen of simple controls
+
+/// A feed of one lane may keep a value in the feed or in its lane. These read both as one, and write it where it counts.
+extension FeedRecipe {
+    private static let formats = [MediaKind.text, .audio, .video, .forum].map(\.rawValue)
+    /// The most a list of languages, and one of a condition, may hold.
+    private static let mostLanguages = 30, mostInCondition = 50
+
+    static func fitting(_ name: String, _ most: Int) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(String.UnicodeScalarView(name.unicodeScalars.prefix(most)))
+    }
+
+    /// The languages of every lane together. Empty: at least one lane takes any language.
+    var allLanguages: [String] {
+        let each = lanes.map { lane in
+            let own = lane.from.statedLanguages ?? lane.languages
+            return own.isEmpty ? languages : own
+        }
+        return each.contains([]) ? [] : Array(Set(each.flatMap { $0 })).sorted()
+    }
+
+    mutating func setLanguages(_ wanted: [String]) {
+        let wanted = Array(Set(wanted.filter { OPMLParser.recipeVocabulary?.accepts($0, for: .language) ?? true })).sorted()
+        languages = wanted.count > Self.mostLanguages ? [] : wanted
+        guard lanes.count == 1 else {
+            languages = Array(wanted.prefix(Self.mostLanguages))
+            return
+        }
+        lanes[0].languages = []
+        if lanes[0].from.statedLanguages != nil {
+            if lanes[0].from.language.isEmpty { lanes[0].from.any = [] }
+            lanes[0].from.language = []
+        }
+        // More than a feed's own list holds go in the condition.
+        guard wanted.count > Self.mostLanguages else { return }
+        let lists = stride(from: 0, to: wanted.count, by: Self.mostInCondition).map {
+            Condition(language: Array(wanted[$0..<min($0 + Self.mostInCondition, wanted.count)]))
+        }
+        if lists.count == 1 {
+            lanes[0].from.language = wanted
+        } else if lanes[0].from.any.isEmpty {
+            lanes[0].from.any = lists
+        } else {
+            lanes[0].from.all.append(Condition(any: lists))
+        }
+    }
+
+    var discoveryLevel: Double { (lanes.count == 1 ? lanes[0].discovery : nil) ?? discovery ?? 0.5 }
+
+    mutating func setDiscovery(_ level: Double) {
+        discovery = RecipeConversion.rounded(min(1, max(0, level)))
+        if lanes.count == 1 { lanes[0].discovery = nil }
+    }
+
+    var allPreferences: [String: Double] {
+        lanes.count == 1 ? prefer.merging(lanes[0].prefer) { min(3, max(-3, $0 + $1)) } : prefer
+    }
+
+    mutating func setPreference(_ key: String, _ weight: Double) {
+        if lanes.count == 1 { lanes[0].prefer[key] = nil }
+        prefer[key] = RecipeConversion.weight(weight)
+        prefer = RecipeConversion.strongest(prefer, keeping: [key])
+    }
+
+    /// The formats the only lane keeps out. Nil when its condition asks for anything else, besides languages.
+    fileprivate var refusedFormats: Set<String>? {
+        guard lanes.count == 1 else { return nil }
+        let from = lanes[0].from
+        var rest = from
+        if from.statedLanguages != nil {
+            if from.language.isEmpty { rest.any = [] }
+            rest.language = []
+        }
+        rest.media = []
+        rest.not = nil
+        guard rest == Condition() else { return nil }
+        var refused = Set(from.media.isEmpty ? [] : Self.formats.filter { !from.media.contains($0) })
+        if let not = from.not {
+            guard !not.media.isEmpty, not == Condition(media: not.media) else { return nil }
+            refused.formUnion(not.media)
+        }
+        return refused
+    }
+
+    fileprivate mutating func refuse(_ formats: Set<String>) {
+        lanes[0].from.media = []
+        lanes[0].from.not = formats.isEmpty ? nil : Condition(media: Self.formats.filter(formats.contains))
+    }
+}
+
+extension FeedRecipe.Condition {
+    /// The languages it asks for: its own list, or several lists, any of them. Nil when it names none.
+    fileprivate var statedLanguages: [String]? {
+        if !language.isEmpty { return language }
+        guard !any.isEmpty, any.allSatisfy({ !$0.language.isEmpty && $0 == FeedRecipe.Condition(language: $0.language) })
+        else { return nil }
+        return any.flatMap(\.language)
     }
 }

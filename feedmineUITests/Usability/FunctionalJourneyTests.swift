@@ -471,6 +471,16 @@ final class FunctionalJourneyTests: XCTestCase {
         type(" mine", into: app.textFields["Feed name"])
         tap(app.navigationBars.buttons["Save"], "Save")
         XCTAssertTrue(app.navigationBars["Curated Feed"].waitForNonExistence(timeout: 15), "Saving closes the editor")
+
+        more("Copy recipe")
+        more("Export recipe")
+        XCTAssertTrue(shareSheet.waitForExistence(timeout: 20), "The recipe goes to the share sheet as a file")
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.lifetime = .keepAlways
+        add(picture)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        XCTAssertTrue(shareSheet.waitForNonExistence(timeout: 10))
+
         more("Delete Curated Feed")
         tap(app.alerts.buttons["Delete"], "Delete")
         XCTAssertTrue(waitUntil(45) { self.cards.count > 1 }, "The feed must come back")

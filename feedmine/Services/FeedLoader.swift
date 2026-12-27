@@ -1,3 +1,4 @@
+import FeedDomain
 import Foundation
 import Observation
 
@@ -711,7 +712,7 @@ final class FeedLoader {
                 "from=\(from) to=\(to) changed=\(changed) deleted=\(deleted)"
             )
             // Reloading empties the feed on screen. With the same sources, the next launch reads it soon enough.
-            if from != to { await store.reloadActiveCatalogAfterUpdate() }
+            if from != to { await store.reloadActiveCatalogAfterUpdate() } else { store.reopenCatalogForSearch() }
         }
     }
 
@@ -995,6 +996,33 @@ final class FeedLoader {
         try await store.allCuratedFeeds()
     }
 
+    /// The feeds kept in the database that this version cannot open.
+    func loadUnreadableFeeds() async throws -> [UnreadableFeed] {
+        try await store.unreadableCuratedFeeds()
+    }
+
+    func exportedRecipe(curatedFeedID: Int64) async throws -> FeedRecipe {
+        try await store.exportedRecipe(curatedFeedID: curatedFeedID)
+    }
+
+    func addedAddresses(in recipe: FeedRecipe) -> Int { store.addedAddresses(in: recipe) }
+
+    /// With what the recipe has no way to say.
+    func exportedRecipe(
+        smartFeedID: Int64
+    ) async throws -> (recipe: FeedRecipe, leftOut: [RecipeConversion.LeftOut]) {
+        try await store.exportedRecipe(smartFeedID: smartFeedID)
+    }
+
+    /// Every feed the reader made, Smart Feeds too, for the backup.
+    func recipesForBackup() async throws -> [FeedRecipe] {
+        var recipes = try await loadCuratedFeeds().map(\.recipe)
+        for smart in try await loadSmartFeeds() {
+            if let recipe = try? await exportedRecipe(smartFeedID: smart.id).recipe { recipes.append(recipe) }
+        }
+        return recipes
+    }
+
     /// The cards on hand that best match a recipe, as the feed draws them.
     func previewRows(
         recipe: FeedRecipeDefinition?,
@@ -1133,31 +1161,20 @@ final class FeedLoader {
         try await store.curatedFeed(id: id)
     }
 
+    /// A recipe that arrives from outside does not adjust itself until the reader asks for it.
     @discardableResult
     func createCuratedFeed(
-        name: String,
-        definition: CuratedProfileDefinition,
-        recipe: FeedRecipeDefinition? = nil
+        _ recipe: FeedRecipe, adjustsFromOpens: Bool = false, history: OpenHistory = OpenHistory()
     ) async throws -> CuratedFeed {
-        try await store.createCuratedFeed(
-            name: name,
-            definition: definition,
-            recipe: recipe
-        )
+        try await store.createCuratedFeed(recipe, adjustsFromOpens: adjustsFromOpens, history: history)
     }
 
     @discardableResult
     func updateCuratedFeed(
-        id: Int64,
-        name: String,
-        definition: CuratedProfileDefinition,
-        recipe: FeedRecipeDefinition? = nil
+        id: Int64, recipe: FeedRecipe, adjustsFromOpens: Bool, history: OpenHistory
     ) async throws -> CuratedFeed {
         try await store.updateCuratedFeed(
-            id: id,
-            name: name,
-            definition: definition,
-            recipe: recipe
+            id: id, recipe: recipe, adjustsFromOpens: adjustsFromOpens, history: history
         )
     }
 

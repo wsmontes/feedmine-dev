@@ -1,3 +1,4 @@
+import FeedDomain
 import SwiftUI
 
 /// The "open hood" editor for a saved Curated Feed. Every learned value is
@@ -8,12 +9,21 @@ struct CuratedFeedInspectorView: View {
     @State private var engine = CircadianEngine.shared
     @State private var feed: CuratedFeed?
     @State private var name = ""
-    @State private var profile = CuratedProfileDefinition()
+    @State private var recipe = FeedRecipe(name: "", lanes: [])
+    @State private var adjustsFromOpens = false
     @State private var showAllLanguages = false
     @State private var isSaving = false
     @State private var errorMessage: String?
 
     let curatedFeedID: Int64
+
+    /// The recipe and its history as the controls show them.
+    private var profile: CuratedProfileDefinition {
+        CuratedProfileDefinition(
+            languages: recipe.allLanguages, weights: recipe.allPreferences, evidenceCounts: feed?.history.counts ?? [:],
+            discoveryLevel: recipe.discoveryLevel, learningEnabled: adjustsFromOpens, evidence: feed?.history.evidence ?? []
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -60,6 +70,7 @@ struct CuratedFeedInspectorView: View {
             VStack(spacing: 18) {
                 identityCard
                 languageCard
+                if recipe.lanes.count > 1 { lanesCard }
                 CuratedProfileControls(
                     profile: profile,
                     accent: engine.ink,
@@ -197,7 +208,7 @@ struct CuratedFeedInspectorView: View {
             } else {
                 languages.insert(language.code)
             }
-            profile.languages = languages.sorted()
+            recipe.setLanguages(languages.sorted())
         } label: {
             HStack(spacing: 7) {
                 Text(language.flag)
@@ -217,6 +228,29 @@ struct CuratedFeedInspectorView: View {
             )
         }
         .buttonStyle(.plain)
+    }
+
+    /// Read only: the controls below have nothing to say about one lane.
+    private var lanesCard: some View {
+        let total = recipe.lanes.reduce(0) { $0 + $1.share }
+        return VStack(alignment: .leading, spacing: 10) {
+            Label("Lanes", systemImage: "square.split.1x2.fill")
+                .font(.headline)
+            ForEach(Array(recipe.lanes.enumerated()), id: \.offset) { _, lane in
+                HStack {
+                    Text(verbatim: lane.name)
+                    Spacer()
+                    Text((lane.share / total).formatted(.percent.precision(.fractionLength(0))))
+                        .monospacedDigit()
+                        .foregroundStyle(.quiet)
+                }
+                .font(.subheadline)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
     }
 
     private var evidenceCard: some View {
@@ -342,32 +376,32 @@ struct CuratedFeedInspectorView: View {
     }
 
     private func setTopic(_ topic: CuratedTopic, _ value: Double) {
-        profile.weights[topic.featureKey] = min(3, max(-3, value))
+        recipe.setPreference(topic.featureKey, value)
     }
 
     private func setEditorial(_ style: CuratedEditorialStyle, _ value: Double) {
-        profile.weights[style.featureKey] = min(3, max(-3, value))
+        recipe.setPreference(style.featureKey, value)
     }
 
     private func setDiscovery(_ value: Double) {
-        profile.discoveryLevel = min(1, max(0, value))
+        recipe.setDiscovery(value)
     }
 
     private func setLearning(_ enabled: Bool) {
-        profile.learningEnabled = enabled
+        adjustsFromOpens = enabled
     }
 
     @MainActor
     private func load() async {
         do {
-            guard let loaded = try await loader.loadCuratedFeeds()
-                .first(where: { $0.id == curatedFeedID }) else {
+            guard let loaded = try await loader.curatedFeed(id: curatedFeedID) else {
                 errorMessage = String(localized: "This Curated Feed no longer exists.")
                 return
             }
             feed = loaded
             name = loaded.name
-            profile = loaded.definition
+            recipe = loaded.recipe
+            adjustsFromOpens = loaded.adjustsFromOpens
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -379,11 +413,9 @@ struct CuratedFeedInspectorView: View {
         isSaving = true
         defer { isSaving = false }
         do {
+            recipe.name = FeedRecipe.fitting(name, 80)
             updated = try await loader.updateCuratedFeed(
-                id: updated.id,
-                name: normalizedName,
-                definition: profile,
-                recipe: updated.recipe
+                id: updated.id, recipe: recipe, adjustsFromOpens: adjustsFromOpens, history: updated.history
             )
             feed = updated
             loader.setActivePreset(.curatedFeed(

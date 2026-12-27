@@ -1,21 +1,36 @@
+import FeedDomain
 import Foundation
 
 // MARK: - Curated feed identity
 
-/// A user-owned, inspectable recommendation preset.
+/// A user-owned, inspectable recommendation preset: its recipe, which is the whole algorithm and all that is ever
+/// exported, and beside it what the reader opened, which stays on the phone.
 ///
-/// The definition contains preferences only. It deliberately stores no
+/// The recipe contains preferences only. It deliberately stores no
 /// demographic, religious, political, clinical, or inferred identity labels.
 struct CuratedFeed: Identifiable, Sendable, Hashable {
     let id: Int64
-    let name: String
-    let definition: CuratedProfileDefinition
-    /// The explicit Composer choices that produced this feed, when it was
-    /// created through the Composer. Feeds from the older onboarding flow
-    /// have `nil` and continue to work.
-    let recipe: FeedRecipeDefinition?
+    var recipe: FeedRecipe
+    /// Whether each story the reader opens moves the preferences a little.
+    var adjustsFromOpens: Bool
+    var history: OpenHistory
     let createdAt: Date
     let updatedAt: Date
+
+    var name: String { recipe.name }
+
+    /// The recipe as today's engine reads it.
+    var profile: CuratedProfileDefinition {
+        var profile = RecipeConversion.profile(from: recipe)
+        profile.languages = recipe.allLanguages
+        return profile
+    }
+}
+
+/// A feed kept in the database that this version cannot read.
+struct UnreadableFeed: Identifiable, Sendable, Hashable {
+    let id: Int64
+    let name: String
 }
 
 /// The transparent state learned by the onboarding comparison session.

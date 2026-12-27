@@ -1,4 +1,5 @@
 import CryptoKit
+import FeedDomain
 import XCTest
 import GRDB
 import OSLog
@@ -3143,14 +3144,267 @@ final class FeedStoreTests: XCTestCase {
             title: "Science", url: "https://science.example/feed", category: "Science", region: "global", language: "en"
         )
         store.registry.sources = [source]
-        let feed = try await store.createCuratedFeed(name: "Mine", definition: CuratedProfileDefinition(languages: ["en"]))
+        let feed = try await store.createCuratedFeed(
+            FeedRecipeDefinition.neutral(languages: ["en"]).recipe(named: "Mine"), adjustsFromOpens: true
+        )
         store.setPreset(.curatedFeed(curatedFeedID: feed.id, curatedFeedName: feed.name))
         await store.learnCuratedPreference(from: FeedItem(
             id: "card:1", sourceTitle: "Science", sourceURL: source.url, category: "Science", title: "Opened",
             excerpt: "", url: "https://science.example/1", imageURL: nil, publishedAt: .now, region: "global", language: "en"
         ))
         let learned = try await store.curatedFeed(id: feed.id)
-        XCTAssertEqual(learned?.definition.evidence.last?.outcome, .opened)
+        XCTAssertEqual(learned?.history.evidence.last?.outcome, .opened)
+    }
+
+    // MARK: - A feed is its recipe
+
+    private func makeFeedStore(_ topic: String = "sports") throws -> (store: FeedStore, open: (Int64) async -> Void) {
+        let store = try FeedStore(inMemory: true)
+        let source = FeedSource(
+            title: "Goals", url: "https://goals.example/feed", category: "Sports", region: "global", language: "en", topic: topic
+        )
+        store.registry.sources = [source]
+        return (store, { id in
+            store.setPreset(.curatedFeed(curatedFeedID: id, curatedFeedName: "Mine"))
+            await store.learnCuratedPreference(from: FeedItem(
+                id: "card:1", sourceTitle: "Goals", sourceURL: source.url, category: "Sports", title: "A secret headline",
+                excerpt: "", url: "https://goals.example/1", imageURL: nil, publishedAt: .now, region: "global", language: "en"
+            ))
+        })
+    }
+
+    /// Learning used to erase the record of what was chosen.
+    func testLearningKeepsTheChoicesOfTheComposer() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+        let (store, open) = try makeFeedStore()
+        let chosen = FeedRecipeDefinition(
+            languages: ["en"], topicPreferences: ["topic:arts-culture": .more, "topic:food-drink": .less],
+            mediaTypes: [.article, .podcast]
+        )
+        let feed = try await store.createCuratedFeed(chosen.recipe(named: "Mine"), adjustsFromOpens: true)
+        await open(feed.id)
+
+        let saved = try await store.curatedFeed(id: feed.id)
+        let learned = try XCTUnwrap(saved)
+        XCTAssertGreaterThan(learned.recipe.prefer["topic:sports", default: 0], 0)
+        XCTAssertEqual(learned.recipe.lanes, feed.recipe.lanes)
+        XCTAssertEqual(FeedRecipeDefinition(recipe: learned.recipe), chosen)
+    }
+
+    func testTheHistoryIsNotInTheExportedFile() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+        let (store, open) = try makeFeedStore()
+        let feed = try await store.createCuratedFeed(
+            FeedRecipeDefinition.neutral(languages: ["en"]).recipe(named: "Mine"), adjustsFromOpens: true
+        )
+        await open(feed.id)
+        let saved = try await store.curatedFeed(id: feed.id)
+        XCTAssertEqual(saved?.history.evidence.count, 1)
+        let text = try await FeedLoader(store: store).exportedRecipe(curatedFeedID: feed.id).text
+        XCTAssertTrue(text.contains("topic:sports"))
+        for secret in ["A secret headline", "Goals", "goals.example", "evidence", "count", "history", "adjust", "scale"] {
+            XCTAssertFalse(text.localizedCaseInsensitiveContains(secret), secret)
+        }
+    }
+
+    func testAnImportedRecipeDoesNotAdjustItself() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+        let (store, open) = try makeFeedStore()
+        let recipe = try RecipeReader.read(Data("""
+            {"format": "feedmine.recipe", "version": 1, "name": "Mine", "lanes": [{"name": "All", "share": 1, "from": {}}]}
+            """.utf8), vocabulary: try XCTUnwrap(OPMLParser.recipeVocabulary))
+        let feed = try await store.createCuratedFeed(recipe)
+        XCTAssertFalse(feed.adjustsFromOpens)
+        await open(feed.id)
+        let after = try await store.curatedFeed(id: feed.id)
+        XCTAssertEqual(after?.recipe, recipe)
+        XCTAssertEqual(after?.history, OpenHistory())
+    }
+
+    func testTheSameRecipeTwiceMakesTwoFeeds() async throws {
+        let store = CuratedFeedStore(db: try UserStateStore(inMemory: true).db)
+        let recipe = FeedRecipeDefinition.neutral(languages: ["pt"]).recipe(named: "Manhã")
+        let first = try await store.create(recipe)
+        let before = try await store.curatedFeed(id: first)
+        _ = try await store.create(recipe)
+        _ = try await store.create(recipe)
+        let long = String(repeating: "a", count: 80)
+        for _ in 0..<2 { _ = try await store.create(FeedRecipe(name: long, lanes: recipe.lanes)) }
+
+        let feeds = try await store.allCuratedFeeds()
+        XCTAssertEqual(feeds.map(\.name), ["Manhã", "Manhã 2", "Manhã 3", long, String(repeating: "a", count: 78) + " 2"])
+        XCTAssertEqual(feeds.first, before)
+    }
+
+    func testARecipeThatCouldNotBeReadBackIsNotSaved() async throws {
+        let store = CuratedFeedStore(db: try UserStateStore(inMemory: true).db)
+        let good = FeedRecipeDefinition.neutral(languages: ["pt"]).recipe(named: "Manhã")
+        let id = try await store.create(good)
+        do {
+            try await store.update(
+                id: id, recipe: FeedRecipe(name: "Manhã", lanes: []), adjustsFromOpens: false, history: OpenHistory()
+            )
+            XCTFail("a feed without lanes cannot be read")
+        } catch {}
+        let kept = try await store.curatedFeed(id: id)
+        XCTAssertEqual(kept?.recipe, good)
+    }
+
+    // MARK: - Feeds of older versions
+
+    /// The user database as 1.0 leaves it, with the rows given, opened by this version.
+    private func upgraded(_ rows: [(name: String, definition: String, recipe: String?)]) throws -> UserStateStore {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("user.sqlite")
+        let old = try UserStateStore(databaseURL: url).db
+        try old.write { db in
+            for column in ["open_recipe", "adjusts_from_opens", "history_json"] {
+                try db.execute(sql: "ALTER TABLE curated_feed DROP COLUMN \(column)")
+            }
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v13_open_recipe'")
+            for row in rows {
+                try db.execute(sql: """
+                    INSERT INTO curated_feed (name, definition_json, recipe_json, created_at, updated_at) VALUES (?, ?, ?, 5, 6)
+                    """, arguments: [row.name, row.definition, row.recipe])
+            }
+        }
+        try old.close()
+        return try UserStateStore(databaseURL: url)
+    }
+
+    private func json(_ value: some Encodable) throws -> String {
+        String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+    }
+
+    func testMigrationConvertsEveryFeedAndKeepsTheOldColumns() async throws {
+        // As the Composer saved it: the definition already holds the choices.
+        let chosen = FeedRecipeDefinition(
+            languages: ["en", "pt"], discoveryLevel: 0.7,
+            topicPreferences: ["topic:technology-science": .more, "topic:general-interests": .less], mediaTypes: [.article, .podcast]
+        )
+        let composed = FeedRecipeResolver.effectiveProfile(recipe: chosen, evidence: CuratedProfileDefinition())
+        // As the first setup of 1.0 left it, after some openings.
+        let learned = CuratedProfileDefinition(
+            languages: ["pt"], weights: ["topic:sports": 0.4, "media:audio": 0.2, "scope:global": 0.1],
+            evidenceCounts: ["topic:sports": 5, "scope:global": 5],
+            evidence: [CuratedEvidence(
+                leftTitle: "A", leftSource: "S", rightTitle: "", rightSource: "", outcome: .opened, affectedKeys: ["topic:sports"]
+            )]
+        )
+        let rows = [
+            (name: "Composed", definition: try json(composed), recipe: try json(chosen) as String?),
+            (name: "Learned", definition: try json(learned), recipe: nil),
+        ]
+        let state = try upgraded(rows)
+        let store = CuratedFeedStore(db: state.db)
+        let feeds = try await store.allCuratedFeeds()
+        XCTAssertEqual(feeds.map(\.name), ["Composed", "Learned"])
+        XCTAssertEqual(feeds.map(\.adjustsFromOpens), [false, true])
+        XCTAssertEqual(feeds.map(\.createdAt.timeIntervalSince1970), [5, 5])
+
+        // Once, not twice: the choices are in the definition and in the Composer's record.
+        XCTAssertEqual(feeds[0].recipe.prefer, ["topic:technology-science": 1.5, "topic:general-interests": -1.5])
+        XCTAssertEqual(feeds[0].recipe.lanes[0].from, .init(not: .init(media: ["video"])))
+        XCTAssertEqual(feeds[0].recipe.languages, ["en", "pt"])
+        XCTAssertEqual(feeds[0].recipe.discovery, 0.7)
+        XCTAssertEqual(feeds[1].history.counts, learned.evidenceCounts)
+        XCTAssertEqual(feeds[1].history.evidence, learned.evidence)
+
+        // The feed has the sources it had.
+        let sources = CuratedTopic.allCases.flatMap { topic in
+            ["global", "countries/brazil"].flatMap { region in
+                [MediaKind.text, .audio, .video].map { media in
+                    FeedSource(
+                        title: "S", url: "https://\(topic.rawValue).\(media.rawValue).example/\(region)", category: "Other",
+                        region: region, mediaKind: media, language: "en", topic: topic.rawValue
+                    )
+                }
+            }
+        }
+        func shown(_ profile: CuratedProfileDefinition) -> [String] {
+            let preset = PresetSelector.curatedFeed(curatedFeedID: 1, curatedFeedName: "Composed")
+            return PresetScorer.preferred(sources, of: sources, by: preset, profile: profile).map(\.url)
+        }
+        XCTAssertEqual(shown(feeds[0].profile), shown(composed))
+        XCTAssertLessThan(shown(composed).count, sources.count)
+
+        let kept = try await state.db.read {
+            try Row.fetchAll($0, sql: "SELECT name, definition_json, recipe_json, open_recipe FROM curated_feed ORDER BY id")
+        }
+        for (row, old) in zip(kept, rows) {
+            XCTAssertEqual(row["name"], old.name)
+            XCTAssertEqual(row["definition_json"], old.definition)
+            XCTAssertEqual(row["recipe_json"], old.recipe)
+            XCTAssertNotNil(row["open_recipe"] as String?)
+        }
+    }
+
+    func testAFeedThatCannotBeReadDoesNotStopTheOthers() async throws {
+        let good = try json(CuratedProfileDefinition(languages: ["en"]))
+        let state = try upgraded([("Before", good, nil), ("Broken", "x", nil), ("After", good, nil)])
+        let store = CuratedFeedStore(db: state.db)
+        let feeds = try await store.allCuratedFeeds()
+        XCTAssertEqual(feeds.map(\.name), ["Before", "After"])
+        let unreadable = try await store.unreadableFeeds()
+        XCTAssertEqual(unreadable.map(\.name), ["Broken"], "it is named to the reader, not lost")
+
+        let broken = try await state.db.read {
+            try Row.fetchOne($0, sql: "SELECT definition_json, open_recipe FROM curated_feed WHERE name = 'Broken'")
+        }
+        XCTAssertEqual(broken?["definition_json"], "x")
+        XCTAssertNil(broken?["open_recipe"] as String?)
+    }
+
+    /// An older version run after this one makes feeds without a recipe, and this one opens them.
+    func testAFeedMadeByAnOlderVersionAfterwardsIsRead() async throws {
+        let state = try UserStateStore(inMemory: true)
+        let definition = try json(CuratedProfileDefinition(languages: ["en"], weights: ["topic:sports": 1.2]))
+        try await state.db.write {
+            try $0.execute(sql: """
+                INSERT INTO curated_feed (name, definition_json, created_at, updated_at) VALUES ('Late', ?, 1, 1)
+                """, arguments: [definition])
+            try $0.execute(sql: """
+                INSERT INTO curated_feed (name, definition_json, open_recipe, created_at, updated_at)
+                VALUES ('Newer', '{}', '{"format": "feedmine.recipe", "version": 9}', 1, 1)
+                """)
+        }
+        let store = CuratedFeedStore(db: state.db)
+        let feeds = try await store.allCuratedFeeds()
+        XCTAssertEqual(feeds.map(\.recipe.prefer), [["topic:sports": 1.2]])
+        let unreadable = try await store.unreadableFeeds()
+        XCTAssertEqual(unreadable.map(\.name), ["Newer"])
+    }
+
+    func testTheBackupCarriesTheReadersFeeds() async throws {
+        let store = try FeedStore(inMemory: true)
+        let loader = FeedLoader(store: store)
+        let feed = try await store.createCuratedFeed(FeedRecipeDefinition.neutral(languages: ["en"]).recipe(named: "Mine"))
+        _ = try await store.createSmartFeed(name: "Whales", query: "whale", includeSources: false, includeContents: true)
+        let recipes = try await loader.recipesForBackup()
+        XCTAssertEqual(recipes.map(\.name), ["Mine", "Whales"])
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let data = ExportEngine.jsonBackup(sources: [], contentFilters: [], recipes: recipes)
+        let backup = try decoder.decode(FeedmineBackup.self, from: data)
+        XCTAssertEqual(backup.version, 2)
+        XCTAssertEqual(backup.recipes, recipes.map(\.text))
+        let vocabulary = try XCTUnwrap(OPMLParser.recipeVocabulary)
+        let first = try XCTUnwrap(backup.recipes?.first)
+        XCTAssertEqual(try RecipeReader.read(Data(first.utf8), vocabulary: vocabulary), feed.recipe)
+
+        // One made before feeds were in it.
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["recipes"] = nil
+        old["version"] = 1
+        let read = try decoder.decode(FeedmineBackup.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(read.version, 1)
+        XCTAssertNil(read.recipes)
     }
 
     /// The feed's runtime writes the click to the database, not to this store's memory.
