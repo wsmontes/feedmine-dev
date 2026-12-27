@@ -40,16 +40,20 @@ Onde plano e registro divergem, vale o registro ("Ruling").
 Últimos testes: app 866, sem falha inesperada, mas uma falha está marcada como esperada (abaixo). Pacote 799, sem falha, em
 `7efed645`. A bateria de lançamento e as jornadas não rodaram com este código.
 
-## Decisão que falta, e é do dono do produto
+## Decidido em 26/12/2026: manter a mistura
 
-Ao converter um feed "Comida, inglês", o tema passa de 50,8% (motor antigo) para 100% dos cards: 49 pontos, e o limite combinado era 25.
-Tecnologia (13,5) e Cultura e Natureza (12,5) ficam dentro. Os cards da medição são simulados.
-`testAConvertedFeedStillLeansTheSameWay` só passa porque Comida está em `XCTExpectFailure`. Não ajustar em silêncio.
-Causa provável: a fila pergunta primeiro às fontes de maior preferência, e nada mais entra até o tema acabar.
+Ao converter um feed "Comida, inglês", o tema passou de 50,8% (motor antigo) para 100% dos cards. O dono do produto decidiu
+**manter a mistura**: o feed convertido fica perto dos 51% de Comida que tinha. O limite de 25 pontos continua valendo para os três feeds;
+hoje Tecnologia (13,5) e Cultura e Natureza (12,5) já estão dentro.
+
+- Corrigir e tirar o `XCTExpectFailure` de `testAConvertedFeedStillLeansTheSameWay`. Não mudar o limite.
+- Causa provável, a confirmar: a fila pergunta primeiro às fontes de maior preferência, e nada mais entra até o tema acabar.
+- A solução não pode contrariar o schema: `prefer` nunca exclui nada nem muda a parte de uma faixa, e o arquivo não ganha marca de "convertido".
+- Os cards da medição são simulados: conferir também com matérias reais.
 
 ## O que fazer, em ordem
 
-1. **Terminar a 10.** Seguir "What remains" em `task-10-report.md`: compilar com `INSTRUMENTATION` (o atalho `-recipe` nunca foi
+1. **Terminar a 10.** Corrigir a mistura (acima). Seguir "What remains" em `task-10-report.md`: compilar com `INSTRUMENTATION` (o atalho `-recipe` nunca foi
    compilado), conferir 100 cards (cada faixa a até 5 pontos da parte pedida), medir compilação, composição e abertura no 14 Plus.
    Depois revisar tudo desde `7efed645`.
 2. **11.** `RecipeInbox` e `RecipeRequest` já existem no pacote (`FeedDomain/Recipe`), não em `feedmine/Recipes` como diz o plano.
