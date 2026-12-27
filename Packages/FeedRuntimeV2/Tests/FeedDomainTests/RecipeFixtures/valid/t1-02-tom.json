@@ -1,0 +1,69 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Brasil em boas notícias",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Boas iniciativas",
+      "share": 25,
+      "from": {
+        "region": ["countries/brazil"],
+        "about": [
+          "solidariedade", "solidário", "solidária", "voluntários", "voluntariado",
+          "superação", "inclusão", "premiado", "premiada",
+          "descoberta", "inovação", "preservação", "reflorestamento"
+        ],
+        "not": {
+          "any": [
+            { "topic": ["news-current-affairs/politics-government", "entertainment/true-crime-mystery"] },
+            { "tags": ["politics", "geopolitics", "true crime", "crime"] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Ciência e saúde",
+      "share": 30,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": [
+          "technology-science",
+          "health-wellness/medicine-public-health"
+        ]
+      }
+    },
+    {
+      "name": "Natureza",
+      "share": 20,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["nature-animals"]
+      }
+    },
+    {
+      "name": "Cultura e sabores",
+      "share": 25,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["arts-culture", "music-audio", "food-drink", "travel-transport/travel"]
+      }
+    }
+  ],
+  "prefer": {
+    "editorial:distinctive": 0.5,
+    "nature:evergreen": 1
+  },
+  "exclude": {
+    "words": [
+      "crime", "crimes", "criminoso", "criminosos", "homicídio", "feminicídio",
+      "assassinato", "assassinado", "assassinada", "morte", "mortes", "morto", "morta", "mortos",
+      "violência", "assalto", "roubo", "furto", "estupro", "sequestro", "tiroteio", "baleado",
+      "tráfico", "polícia", "policial", "preso", "presa", "prisão",
+      "tragédia", "acidente", "desastre",
+      "política", "político", "políticos", "eleição", "eleições", "presidente", "governo",
+      "governador", "prefeito", "ministro", "senador", "deputado", "partido",
+      "Congresso", "STF", "Lula", "Bolsonaro", "corrupção"
+    ]
+  }
+}

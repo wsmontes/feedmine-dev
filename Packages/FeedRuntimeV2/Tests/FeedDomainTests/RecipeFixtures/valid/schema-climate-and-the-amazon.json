@@ -1,0 +1,36 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Climate and the Amazon",
+  "languages": [
+    "en",
+    "pt",
+    "es"
+  ],
+  "lanes": [
+    {
+      "name": "Climate and the Amazon",
+      "share": 100,
+      "from": {
+        "all": [
+          {
+            "about": [
+              "climate",
+              "clima",
+              "deforestation",
+              "desmatamento",
+              "deforestación"
+            ]
+          },
+          {
+            "about": [
+              "Amazon rainforest",
+              "Amazônia",
+              "Amazonía"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

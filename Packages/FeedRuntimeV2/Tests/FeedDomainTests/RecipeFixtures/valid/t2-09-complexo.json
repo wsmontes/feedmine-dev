@@ -1,0 +1,101 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Lisboa: tecnologia, Benfica e ideias",
+  "languages": ["pt", "en"],
+  "lanes": [
+    {
+      "name": "Benfica",
+      "share": 10,
+      "from": {
+        "about": ["Benfica", "SL Benfica", "benfiquista", "benfiquistas"]
+      }
+    },
+    {
+      "name": "Portugal hoje",
+      "share": 25,
+      "from": {
+        "region": ["countries/portugal"],
+        "topic": ["news-current-affairs"],
+        "maxAgeHours": 24,
+        "not": { "media": ["video"] }
+      }
+    },
+    {
+      "name": "Tecnologia",
+      "share": 40,
+      "from": {
+        "topic": [
+          "technology-science/software-computing",
+          "technology-science/gadgets-engineering"
+        ],
+        "not": { "media": ["video"] }
+      },
+      "exclude": {
+        "words": [
+          "smartphone",
+          "smartphones",
+          "telemóvel",
+          "telemóveis",
+          "iPhone",
+          "Samsung Galaxy",
+          "Google Pixel",
+          "Xiaomi",
+          "Redmi"
+        ]
+      }
+    },
+    {
+      "name": "Filosofia e história",
+      "share": 20,
+      "languages": ["en"],
+      "from": {
+        "any": [
+          {
+            "topic": [
+              "education-knowledge/history",
+              "education-knowledge/law-ideas"
+            ]
+          },
+          { "tags": ["philosophy", "history of ideas", "essays"] }
+        ],
+        "media": ["text"]
+      },
+      "prefer": {
+        "nature:evergreen": 2,
+        "editorial:specialist": 1.5
+      }
+    },
+    {
+      "name": "Fora do radar",
+      "share": 5,
+      "from": {
+        "topic": [
+          "arts-culture/architecture-design",
+          "nature-animals/wildlife-nature",
+          "business-industry/agriculture",
+          "travel-transport/aviation-maritime",
+          "technology-science/acoustics-sound"
+        ],
+        "not": { "media": ["video"] }
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "topic": ["religion-spirituality"]
+    },
+    "words": [
+      "criptomoeda",
+      "criptomoedas",
+      "cripto",
+      "crypto",
+      "cryptocurrency",
+      "cryptocurrencies",
+      "bitcoin",
+      "ethereum",
+      "Vaticano",
+      "Vatican"
+    ]
+  }
+}

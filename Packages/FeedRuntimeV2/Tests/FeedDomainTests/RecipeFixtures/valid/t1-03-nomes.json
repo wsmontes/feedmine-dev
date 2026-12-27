@@ -1,0 +1,51 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Curious and unhurried",
+  "languages": ["en"],
+  "lanes": [
+    {
+      "name": "Design & cities",
+      "share": 25,
+      "from": {
+        "any": [
+          { "topic": ["arts-culture/architecture-design"] },
+          { "tags": ["design", "architecture", "urbanism", "urban design", "urban planning"] }
+        ]
+      }
+    },
+    {
+      "name": "Ideas",
+      "share": 30,
+      "from": {
+        "any": [
+          { "topic": ["education-knowledge/law-ideas"] },
+          { "tags": ["philosophy", "ideas", "essays", "history of ideas"] }
+        ],
+        "not": { "nature": ["current-sensitive"] }
+      }
+    },
+    {
+      "name": "Science",
+      "share": 35,
+      "from": {
+        "any": [
+          { "topic": ["technology-science/earth-life-sciences", "technology-science/space-astronomy"] },
+          { "tags": ["mathematics", "math", "physics", "biology", "neuroscience", "cosmology"] }
+        ],
+        "not": { "nature": ["current-sensitive"] }
+      }
+    },
+    {
+      "name": "History",
+      "share": 10,
+      "from": { "topic": ["education-knowledge/history"] }
+    }
+  ],
+  "prefer": {
+    "nature:evergreen": 1.5,
+    "editorial:specialist": 1,
+    "editorial:distinctive": 0.5
+  },
+  "discovery": 0.4
+}

@@ -1,0 +1,72 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Brasil em boas notícias",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Boas notícias",
+      "share": 40,
+      "from": {
+        "names": ["Só Notícia Boa", "Razões para Acreditar"]
+      }
+    },
+    {
+      "name": "Ciência e natureza",
+      "share": 25,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": [
+          "technology-science/earth-life-sciences",
+          "technology-science/space-astronomy",
+          "nature-animals/wildlife-nature"
+        ]
+      }
+    },
+    {
+      "name": "Cultura",
+      "share": 20,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["arts-culture"]
+      }
+    },
+    {
+      "name": "Saúde e educação",
+      "share": 15,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": [
+          "health-wellness/medicine-public-health",
+          "health-wellness/mental-health",
+          "education-knowledge/education"
+        ]
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "topic": [
+        "news-current-affairs/politics-government",
+        "entertainment/true-crime-mystery"
+      ]
+    },
+    "words": [
+      "crime",
+      "assassinato",
+      "homicídio",
+      "polícia",
+      "preso",
+      "tiroteio",
+      "roubo",
+      "tráfico",
+      "estupro",
+      "eleições",
+      "Lula",
+      "Bolsonaro",
+      "STF",
+      "senador",
+      "deputado"
+    ]
+  }
+}

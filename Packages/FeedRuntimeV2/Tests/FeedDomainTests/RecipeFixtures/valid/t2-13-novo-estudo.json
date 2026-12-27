@@ -1,0 +1,43 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Concurso de direito",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Decisões do STF",
+      "share": 40,
+      "from": {
+        "about": ["STF", "Supremo Tribunal Federal"]
+      }
+    },
+    {
+      "name": "Legislação",
+      "share": 45,
+      "from": {
+        "topic": ["education-knowledge/law-ideas"],
+        "region": ["countries/brazil"]
+      }
+    },
+    {
+      "name": "Atualidades",
+      "share": 15,
+      "from": {
+        "topic": ["news-current-affairs"],
+        "region": ["countries/brazil"],
+        "maxAgeHours": 48
+      }
+    }
+  ],
+  "prefer": {
+    "editorial:specialist": 1
+  },
+  "exclude": {
+    "matching": {
+      "any": [
+        { "topic": ["sports", "entertainment/celebrity-gossip"] },
+        { "tags": ["commentary", "opinion"] }
+      ]
+    }
+  }
+}

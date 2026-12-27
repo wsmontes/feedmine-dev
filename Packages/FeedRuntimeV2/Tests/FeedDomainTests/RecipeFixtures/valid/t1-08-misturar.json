@@ -1,0 +1,39 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Meu + Ana",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Notícias",
+      "share": 42,
+      "from": {
+        "region": ["countries/brazil"],
+        "topic": ["news-current-affairs"]
+      },
+      "exclude": { "words": ["BBB"] }
+    },
+    {
+      "name": "Futebol",
+      "share": 18,
+      "from": { "topic": ["sports/football"] },
+      "exclude": { "words": ["BBB"] }
+    },
+    {
+      "name": "Art",
+      "share": 20,
+      "from": { "topic": ["arts-culture/visual-arts"] },
+      "languages": ["en", "fr"],
+      "exclude": { "words": ["auction"] },
+      "prefer": { "media:video": -2 }
+    },
+    {
+      "name": "Pets",
+      "share": 20,
+      "from": { "topic": ["nature-animals/pets"] },
+      "languages": ["en", "fr"],
+      "exclude": { "words": ["auction"] },
+      "prefer": { "media:video": -2 }
+    }
+  ]
+}

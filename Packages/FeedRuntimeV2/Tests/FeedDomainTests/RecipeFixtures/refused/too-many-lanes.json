@@ -1,0 +1,285 @@
+{
+  "at": "lanes",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "Manhã sem barulho",
+    "languages": [
+      "pt",
+      "en"
+    ],
+    "lanes": [
+      {
+        "name": "Lane 1",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 2",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 3",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 4",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 5",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 6",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 7",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 8",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 9",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 10",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 11",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 12",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 13",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 14",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 15",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 16",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 17",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 18",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 19",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 20",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 21",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 22",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 23",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 24",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 25",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 26",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 27",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 28",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 29",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 30",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 31",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 32",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 33",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 34",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 35",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 36",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 37",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 38",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 39",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 40",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 41",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 42",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 43",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 44",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 45",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 46",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 47",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 48",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 49",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 50",
+        "share": 1,
+        "from": {}
+      },
+      {
+        "name": "Lane 51",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "prefer": {
+      "nature:evergreen": 1.5,
+      "editorial:distinctive": 0.5
+    },
+    "discovery": 0.5,
+    "exclude": {
+      "matching": {
+        "topic": [
+          "religion-spirituality"
+        ]
+      },
+      "words": [
+        "horóscopo",
+        "cupom"
+      ]
+    }
+  }
+}

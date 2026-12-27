@@ -1,0 +1,94 @@
+{
+  "at": "version",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 2,
+    "name": "Manhã sem barulho",
+    "languages": [
+      "pt",
+      "en"
+    ],
+    "lanes": [
+      {
+        "name": "Baleias",
+        "share": 10,
+        "from": {
+          "about": [
+            "baleia",
+            "baleias",
+            "whale",
+            "whales"
+          ]
+        }
+      },
+      {
+        "name": "Ciência",
+        "share": 50,
+        "from": {
+          "topic": [
+            "technology-science/earth-life-sciences",
+            "technology-science/space-astronomy"
+          ],
+          "minQuality": 70
+        }
+      },
+      {
+        "name": "Brasil",
+        "share": 30,
+        "from": {
+          "region": [
+            "countries/brazil"
+          ],
+          "not": {
+            "any": [
+              {
+                "topic": [
+                  "sports",
+                  "entertainment/true-crime-mystery",
+                  "entertainment/celebrity-gossip"
+                ]
+              },
+              {
+                "media": [
+                  "video"
+                ]
+              }
+            ]
+          }
+        },
+        "exclude": {
+          "words": [
+            "homicídio",
+            "assassinato"
+          ]
+        }
+      },
+      {
+        "name": "Fora da bolha",
+        "share": 10,
+        "from": {
+          "topic": [
+            "arts-culture/architecture-design",
+            "arts-culture/mythology-folklore"
+          ]
+        }
+      }
+    ],
+    "prefer": {
+      "nature:evergreen": 1.5,
+      "editorial:distinctive": 0.5
+    },
+    "discovery": 0.5,
+    "exclude": {
+      "matching": {
+        "topic": [
+          "religion-spirituality"
+        ]
+      },
+      "words": [
+        "horóscopo",
+        "cupom"
+      ]
+    }
+  }
+}

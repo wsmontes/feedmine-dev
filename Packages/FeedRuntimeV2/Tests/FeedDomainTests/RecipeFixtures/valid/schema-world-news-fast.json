@@ -1,0 +1,53 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "World news, fast",
+  "languages": [
+    "en"
+  ],
+  "lanes": [
+    {
+      "name": "World",
+      "share": 60,
+      "from": {
+        "topic": [
+          "news-current-affairs/world-news"
+        ],
+        "media": [
+          "text"
+        ],
+        "maxAgeHours": 24
+      }
+    },
+    {
+      "name": "Economy",
+      "share": 25,
+      "from": {
+        "topic": [
+          "news-current-affairs/economy-markets"
+        ],
+        "maxAgeHours": 48
+      }
+    },
+    {
+      "name": "A French view",
+      "share": 15,
+      "languages": [
+        "fr"
+      ],
+      "from": {
+        "region": [
+          "countries/france"
+        ],
+        "topic": [
+          "news-current-affairs"
+        ],
+        "maxAgeHours": 48
+      }
+    }
+  ],
+  "prefer": {
+    "editorial:reference": 1.5
+  },
+  "discovery": 0.3
+}

@@ -1,0 +1,1174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://feedmine.app/schema/recipe-1.json",
+  "title": "FeedMine feed recipe",
+  "description": "A recipe is the complete algorithm of one feed in FeedMine, a news reader for iPhone. Whoever has this file has the whole feed: which publications and stories may enter, in what proportion, and what goes first. It is plain data: nothing in it runs as code.\n\nWHAT FEEDMINE IS. The app carries a catalogue of 77,125 public sources (articles, podcasts, YouTube channels, a few forums) from 101 countries and territories. It reads their feeds on the phone and shows one endless page of cards. It has no account and no server that ranks anything: this recipe does the ranking.\n\nHOW A FEED IS MADE FROM A RECIPE.\n1. Each lane selects its pool with `from`.\n2. Whatever `exclude` names is dropped.\n3. Inside each lane, `prefer` and `discovery` decide which sources go first; recent stories come before old ones.\n4. Lanes take turns according to `share`.\n5. The app always does the following by itself, so never try to write it: it does not repeat what was already seen, spreads different sources and formats, honours sources and words the reader blocked in the app, and gives an empty lane's turns to the others.\n\nHOW TO WRITE A GOOD RECIPE FROM A REQUEST.\n1. List what the person wants, wants less of, and refuses. \"Wants\" become lanes, \"less\" becomes a small share or a negative `prefer`, \"refuses\" becomes `exclude`, or `not` when it concerns one lane only. Named publications become `names`.\n2. Use 2 to 6 lanes. One lane per intention, not one per keyword.\n3. Set `languages` to those the person reads. The language they wrote in is a safe start.\n4. Give shares according to how strongly each thing was asked for.\n5. Prefer the simplest condition that does the job, then check: could this lane be empty? Would the first lane swallow the second?\n6. Consider one small lane (5 to 15) of something nearby but unexpected, unless the person wants only one subject.\n7. If the request is vague, make sensible choices and deliver; ask at most one question, and only when the answer would change the lanes.\n8. When you are given an existing recipe to change, keep everything the person did not mention exactly as it is, including names, order and the proportion of the old lanes to each other.\n\nHOW TO COMBINE RECIPES (\"60% mine, 40% Ana's\"). Nothing of one may leak into the other. For each recipe: (a) divide each lane's share by the sum of its own recipe's shares and multiply by that recipe's part, so lanes of 70 and 30 at 60% become 42 and 18; (b) move its top-level `languages`, `exclude`, `prefer` and `discovery` down into each of its lanes, joining them with what the lane already has (words are united, two `matching` go in an `any`, weights for the same key are added, a lane's own `languages` or `discovery` wins); (c) list all lanes, the more specific ones first. Leave at the top only what is identical in all of them. Keep lane names as they were. Give the result a new name.\n\nWHAT A RECIPE CANNOT SAY. Tone or sentiment (\"only positive news\"), truthfulness, writing quality, political leaning, popularity, length or duration, paywalls, time of day. Do not fake these with invented fields. Approximate honestly (calm = nature evergreen; in depth = editorial:specialist) and tell the person, outside of the JSON, what is only an approximation.\n\nHOW TO ANSWER. One JSON object in a code block, valid against this schema, with no comments, no trailing commas and no extra fields: an unknown field makes the app refuse the recipe. The file holds only the feed's parameters. Reasons, sources of a choice and notes about the person never go in it; say them outside of the block, in one to three short sentences spoken to the person, in the language THEIR REQUEST was written in. That may differ from the languages of the feed and from this English text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "name",
+    "lanes"
+  ],
+  "properties": {
+    "format": {
+      "const": "feedmine.recipe",
+      "description": "Always exactly this. It is how the app recognises the file."
+    },
+    "version": {
+      "const": 1,
+      "description": "Version of this format. Always 1."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Name of the feed as the reader sees it, in their language. Short and concrete: \"Quiet mornings\", \"Ciência e Brasil\"."
+    },
+    "languages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/language"
+      },
+      "description": "Languages the reader wants to read, as two-letter codes. Applies to every lane that does not set its own. Leave it out to accept all languages, which is rarely what a person wants. Do not add a language the person did not mention only to have more sources. About a third of the sources do not state a language; the app judges those by their country and by the text of the story."
+    },
+    "lanes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/lane"
+      },
+      "description": "The ingredients, in order of priority for stories that fit more than one. A feed that follows a single subject has one lane."
+    },
+    "prefer": {
+      "$ref": "#/$defs/prefer"
+    },
+    "discovery": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.5,
+      "description": "How far the feed strays from `prefer` INSIDE the lanes. 0 keeps to the preferred sources, 1 almost ignores the preferences and gives every allowed source a chance. It never brings in anything a lane does not allow. 0.2 for \"only what I like\", 0.5 normal, 0.8 for \"surprise me\". No effect without `prefer`."
+    },
+    "exclude": {
+      "$ref": "#/$defs/exclude"
+    }
+  },
+  "examples": [
+    {
+      "format": "feedmine.recipe",
+      "version": 1,
+      "name": "Manhã sem barulho",
+      "languages": [
+        "pt",
+        "en"
+      ],
+      "lanes": [
+        {
+          "name": "Baleias",
+          "share": 10,
+          "from": {
+            "about": [
+              "baleia",
+              "baleias",
+              "whale",
+              "whales"
+            ]
+          }
+        },
+        {
+          "name": "Ciência",
+          "share": 50,
+          "from": {
+            "topic": [
+              "technology-science/earth-life-sciences",
+              "technology-science/space-astronomy"
+            ],
+            "minQuality": 70
+          }
+        },
+        {
+          "name": "Brasil",
+          "share": 30,
+          "from": {
+            "region": [
+              "countries/brazil"
+            ],
+            "not": {
+              "any": [
+                {
+                  "topic": [
+                    "sports",
+                    "entertainment/true-crime-mystery",
+                    "entertainment/celebrity-gossip"
+                  ]
+                },
+                {
+                  "media": [
+                    "video"
+                  ]
+                }
+              ]
+            }
+          },
+          "exclude": {
+            "words": [
+              "homicídio",
+              "assassinato"
+            ]
+          }
+        },
+        {
+          "name": "Fora da bolha",
+          "share": 10,
+          "from": {
+            "topic": [
+              "arts-culture/architecture-design",
+              "arts-culture/mythology-folklore"
+            ]
+          }
+        }
+      ],
+      "prefer": {
+        "nature:evergreen": 1.5,
+        "editorial:distinctive": 0.5
+      },
+      "discovery": 0.5,
+      "exclude": {
+        "matching": {
+          "topic": [
+            "religion-spirituality"
+          ]
+        },
+        "words": [
+          "horóscopo",
+          "cupom"
+        ]
+      }
+    },
+    {
+      "format": "feedmine.recipe",
+      "version": 1,
+      "name": "Ideas, slowly",
+      "languages": [
+        "en"
+      ],
+      "lanes": [
+        {
+          "name": "My favourites",
+          "share": 35,
+          "from": {
+            "names": [
+              "Quanta Magazine",
+              "Aeon",
+              "99% Invisible"
+            ]
+          }
+        },
+        {
+          "name": "Ideas and history",
+          "share": 40,
+          "from": {
+            "any": [
+              {
+                "topic": [
+                  "education-knowledge/law-ideas",
+                  "education-knowledge/history"
+                ]
+              },
+              {
+                "tags": [
+                  "philosophy",
+                  "essays"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "Design",
+          "share": 25,
+          "from": {
+            "topic": [
+              "arts-culture/architecture-design"
+            ]
+          }
+        }
+      ],
+      "prefer": {
+        "nature:evergreen": 1.5,
+        "editorial:specialist": 1
+      },
+      "discovery": 0.4
+    },
+    {
+      "format": "feedmine.recipe",
+      "version": 1,
+      "name": "Climate and the Amazon",
+      "languages": [
+        "en",
+        "pt",
+        "es"
+      ],
+      "lanes": [
+        {
+          "name": "Climate and the Amazon",
+          "share": 100,
+          "from": {
+            "all": [
+              {
+                "about": [
+                  "climate",
+                  "clima",
+                  "deforestation",
+                  "desmatamento",
+                  "deforestación"
+                ]
+              },
+              {
+                "about": [
+                  "Amazon rainforest",
+                  "Amazônia",
+                  "Amazonía"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "format": "feedmine.recipe",
+      "version": 1,
+      "name": "World news, fast",
+      "languages": [
+        "en"
+      ],
+      "lanes": [
+        {
+          "name": "World",
+          "share": 60,
+          "from": {
+            "topic": [
+              "news-current-affairs/world-news"
+            ],
+            "media": [
+              "text"
+            ],
+            "maxAgeHours": 24
+          }
+        },
+        {
+          "name": "Economy",
+          "share": 25,
+          "from": {
+            "topic": [
+              "news-current-affairs/economy-markets"
+            ],
+            "maxAgeHours": 48
+          }
+        },
+        {
+          "name": "A French view",
+          "share": 15,
+          "languages": [
+            "fr"
+          ],
+          "from": {
+            "region": [
+              "countries/france"
+            ],
+            "topic": [
+              "news-current-affairs"
+            ],
+            "maxAgeHours": 48
+          }
+        }
+      ],
+      "prefer": {
+        "editorial:reference": 1.5
+      },
+      "discovery": 0.3
+    }
+  ],
+  "$defs": {
+    "lane": {
+      "type": "object",
+      "title": "Lane",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "share",
+        "from"
+      ],
+      "description": "One ingredient of the feed. Lanes take turns while the reader scrolls: with shares 50/30/20, about 5 in 10 cards come from the first, 3 from the second and 2 from the third, interleaved and never in blocks. If a lane has nothing to show, its turns go to the others in proportion.\nORDER MATTERS: a story that fits two lanes belongs to the first one listed. Put the narrow lane before the broad one, or the broad one takes its stories.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Short label the reader sees, in the reader's language: \"Science\", \"Brasil\". A label, not an explanation."
+        },
+        "share": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000,
+          "description": "Relative size of the lane. Shares need not add up to 100, but it is easiest to read when they do. Below about 5% a lane is a rare surprise (one card in twenty); two lanes of 40 with one of 20 feel balanced. \"Mostly X\" is 60 to 70, \"some X\" 20 to 30, \"a little X\" 5 to 10."
+        },
+        "from": {
+          "$ref": "#/$defs/condition"
+        },
+        "languages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/language"
+          },
+          "description": "Replaces the feed's `languages` for this lane."
+        },
+        "exclude": {
+          "$ref": "#/$defs/exclude",
+          "description": "What never appears in this lane. The feed's own `exclude` still applies."
+        },
+        "prefer": {
+          "$ref": "#/$defs/prefer",
+          "description": "Preferences for this lane only, added to the feed's `prefer`."
+        },
+        "discovery": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Replaces the feed's `discovery` for this lane."
+        }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Condition: what may enter",
+      "description": "A test each story must pass. Two kinds of field live here.\nSOURCE fields (names, topic, tags, region, language, media, nature, activity, minQuality, sources) describe the publication, not the single story: a science magazine passes `topic: technology-science` even on the day it writes about cinema.\nSTORY fields (about, maxAgeHours) look at each story.\nHOW FIELDS COMBINE: several values inside one list mean ANY of them. Several fields inside one object mean ALL of them. For anything else use `all`, `any`, `not`, nested up to 5 levels.\n - Brazil AND news: {\"region\":[\"countries/brazil\"],\"topic\":[\"news-current-affairs\"]}\n - Brazil OR Portugal: {\"region\":[\"countries/brazil\",\"countries/portugal\"]}\n - science, or anything about whales: {\"any\":[{\"topic\":[\"technology-science/earth-life-sciences\"]},{\"about\":[\"whale\",\"whales\"]}]}\n - science but no videos: {\"topic\":[\"technology-science\"],\"not\":{\"media\":[\"video\"]}}\nAn empty object {} accepts the whole catalogue.\nSUPPLY: every field added shrinks the pool. Under roughly 30 sources a lane repeats the same names; prefer one or two fields that matter over six that sound precise. `about` is different: it reads the stories of every source the other fields allow, so few dedicated publications are enough.",
+      "examples": [
+        {
+          "topic": [
+            "technology-science/space-astronomy"
+          ]
+        },
+        {
+          "region": [
+            "countries/brazil"
+          ],
+          "topic": [
+            "news-current-affairs"
+          ],
+          "maxAgeHours": 24
+        },
+        {
+          "all": [
+            {
+              "any": [
+                {
+                  "topic": [
+                    "nature-animals"
+                  ]
+                },
+                {
+                  "tags": [
+                    "ecology"
+                  ]
+                }
+              ]
+            },
+            {
+              "not": {
+                "media": [
+                  "video"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "names": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "description": "Publications, podcasts or channels called by NAME, as the person or you know them: [\"Quanta Magazine\", \"99% Invisible\"]. The app looks each one up in its catalogue, ignoring case, accents and whatever follows a separator in the title (\"Aeon\" finds \"Aeon | a world of ideas\"), and before saving shows the person which were found and which were not. This is the right field for every publication the PERSON names; you do not need its address. A name missing from the catalogue is not an error, but it brings nothing: a lane made only of missing names is an empty lane. So names that only YOU thought of, and that the person did not mention, must never carry a lane alone: put them in an `any` beside a topic or tags, or just suggest them outside of the JSON. Do not add `region` or `topic` beside `names`; the name is enough. Give the real, complete name, one entry each. To have named publications plus similar ones, give the named ones a lane of their own, FIRST, with a share that matches how much they matter, and put the similar ones in the next lanes. When the person also fixed proportions (\"half comedy, half science\"), take the share of a named publication out of the subject it belongs to: comedy 50, science 40, Radiolab 10."
+        },
+        "topic": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/topic"
+          },
+          "description": "The subject the publication was filed under by the editors. A topic includes all of its subtopics. Each source has exactly ONE topic, so two topics joined by `all` match nothing; list them together instead. Use the most specific value that fits the request. If no topic fits (for example \"chess\" or \"vintage watches\"), use `tags` or `about`."
+        },
+        "tags": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "description": "Free, lower-case ENGLISH keywords attached to publications, even to those written in other languages: \"artificial intelligence\", not \"inteligência artificial\". Finer than topics and less consistent: 42,672 different ones exist and many sources lack the obvious one, so give 3 to 8 synonyms in one list. Matched as the whole tag, ignoring case and accents. An unknown tag matches nothing and is not an error; the app tells the reader when a lane came out empty. The most common ones, all of which exist: podcast, youtube, politics, culture, gaming, news, music, comedy, entertainment, interviews, current events, travel, history, lifestyle, technology, christianity, football, vlog, education, humor, music videos, sports, sermons, society, family, business, gameplay, food, bible, soccer, pop culture, science, faith, diy, true crime, church, artificial intelligence, entrepreneurship, personal blog, geopolitics, minecraft, relationships, literature, brazil, health, economy, pranks, radio, roblox, commentary, cooking, shorts, community, local news, spirituality, youtube shorts, vlogs, analysis, recipes, animation, kids, let s play, podcasts, personal development, personal stories, art, movies, finance, environment, philosophy, social issues, reviews, russian, storytelling, events, parenting, personal growth, viral videos, mental health, tutorials, poetry, india, economics, psychology, hip-hop, funny, blog, ukraine, horror, wordpress, tourism, skits, sustainability, memes, indonesia, french, pop, russia, nature, leadership, czech, research, argentina, personal, fashion, wellness, crime, video games, religion, turkish, vietnamese, investing, books, japan, fitness, italian, reactions, journalism, islam, middle east, viral, self-improvement, talk show, beauty, daily life, satire, german, adventure, cinema, media, taiwan, japanese, international relations, colombia, morocco, rap, live performances, startups, arts, real estate, spain, china, tv series, innovation, wildlife, photography, anime, gadgets, highlights, paranormal, human rights, videos, concerts, drama, italy, mexico, electronic music, world cup, mysteries, family vlog, animals, celebrity news, destinations, social commentary, catholic, automotive, vietnam, portuguese, architecture, comments, polish, brazilian, expat life, nursery rhymes, personal finance, design, indonesian, australia, lyrics, writing, motivation, crafts, dance, germany, sketches, unboxing, thai, latin music, france, israel, latin america, essays, activism, placeholder, tips, thailand, language learning, portugal, poland, web development, experiments, singer, world news, turkey, basketball, streaming, biography, book reviews, mindfulness, inspiration, war, elections, asmr, nutrition, spiritual growth, security, christian."
+        },
+        "region": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/region"
+          },
+          "description": "Where the publication is from, NOT what it writes about and NOT its language. For stories ABOUT Japan written anywhere, use `about`. For a subject typical of a country (\"Colombian recipes\", \"French cinema\") join both ways, because few headlines spell out the nationality: {\"any\":[{\"region\":[\"countries/colombia\"],\"topic\":[\"food-drink\"]},{\"about\":[\"cocina colombiana\",\"ajiaco\"]}]}. A few sources of a country may be filed under \"global\", so a `not` on a region removes nearly all of its media, not all. For Portuguese-language sources from anywhere, use `language`. \"global\" is every source not filed under a country, many of them American or British."
+        },
+        "language": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/language"
+          },
+          "description": "Language of the publication, for this lane only. Normally leave it out and set `languages` at the top. Use it when one lane differs, for example a French lane inside an English feed."
+        },
+        "media": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/media"
+          },
+          "description": "The format. Leave it out to mix formats, which is what most readers like. To avoid one format use `not`; to have less of it use `prefer`."
+        },
+        "nature": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/nature"
+          },
+          "description": "How the content ages. The best field for \"calm\" (evergreen) or \"what is happening now\" (current-sensitive)."
+        },
+        "activity": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/activity"
+          },
+          "description": "How often the publication posts. Rarely needed."
+        },
+        "minQuality": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Lowest accepted grade. The grade measures how well a feed is KEPT (regular, complete, with text and images). It is NOT a judgement of depth, truth or taste: a shouting channel can have 92 and a fine essay magazine 82. Half of the catalogue has 78 or more, 78% has 70 or more, 19% has 85 or more, 10% has 90 or more. 70 is a gentle filter, 85 a strict one. Above 90 good small publications vanish. For small subjects leave it out.",
+          "examples": [
+            70,
+            85
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          },
+          "description": "Exact addresses of RSS, Atom or JSON feeds, or YouTube channel feeds. Use ONLY addresses the reader gave you or that you verified in this conversation. NEVER guess or recall one from memory: invented addresses are the most common mistake, and the app will show them as failing. When you know a publication only by name, use `names`. Addresses outside the catalogue are checked by the app and need the reader's confirmation."
+        },
+        "about": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "description": "Stories that mention a term in the title or summary. ANY term is enough. A publication DEDICATED to a term passes with all of its stories; dedicated means that the term is its whole name, or is in its name and also among its tags (\"Chess Life\", tagged chess, for \"chess\"). A publication that only writes about it now and then passes story by story. Being dedicated satisfies only this one `about`: the other fields, the other conditions in an `all` and the feed's languages still apply. This is how to follow a person, team, place, company or idea. Matching is LITERAL: whole words or phrases, ignoring case and accents, with no understanding of meaning. \"Japan\" finds \"Japan's\" but not \"Japanese\"; \"AI\" does not find \"A.I.\". So write what a headline would say, and include plurals, usual spellings and the translation into each of the feed's languages: [\"whale\",\"whales\",\"baleia\",\"baleias\"]. Avoid words with several meanings (\"apple\", \"mercury\", \"java\"): make them specific (\"iPhone\") or combine them with a topic. General words such as \"innovation\", \"discovery\" or \"game\" match almost anything and belong here only inside an `all` with a precise term. To REQUIRE two ideas together, use two conditions in `all`: {\"all\":[{\"about\":[\"climate\",\"clima\"]},{\"about\":[\"Amazon\",\"Amazônia\"]}]}."
+        },
+        "maxAgeHours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8760,
+          "description": "Accept only stories published in the last so many hours. 24 to 48 suits news. Leave it out for essays, science, podcasts and small subjects: a good story from last month would be lost and the lane may run dry. The app already shows recent stories first.",
+          "examples": [
+            24,
+            48,
+            168
+          ]
+        },
+        "all": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "description": "Every condition in the list must pass."
+        },
+        "any": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "description": "At least one condition in the list must pass."
+        },
+        "not": {
+          "$ref": "#/$defs/condition",
+          "description": "The condition inside must FAIL. An object with several fields inside `not` is refused only when ALL of them match: {\"not\":{\"topic\":[\"sports\"],\"media\":[\"video\"]}} removes sports videos, not all sports and all videos. To remove both, use {\"not\":{\"any\":[{\"topic\":[\"sports\"]},{\"media\":[\"video\"]}]}}."
+        }
+      }
+    },
+    "exclude": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "What must never appear, whichever lane it would come from. At the top of the recipe it covers the whole feed, so \"never religion\" is written once and not in every lane. `matching` removes by subject, country, format or publication; `words` removes by words in the story. Use `matching` first, it is far more reliable, and add a few words only for what slips through from general publications.",
+      "properties": {
+        "matching": {
+          "$ref": "#/$defs/condition",
+          "description": "Whatever passes this condition is dropped. Several fields inside it must ALL match, so to drop several different things use one list or `any`: {\"any\":[{\"topic\":[\"religion-spirituality\"]},{\"media\":[\"video\"]}]}. When one lane needs what the others refuse (video only in the football lane), leave it out here and put a `not` in the other lanes."
+        },
+        "words": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "description": "Looked for in the title and summary of the story, never in the name of the publication. It applies to every story, also those of named or dedicated publications. Only the exact form is found: \"crime\" does not drop \"crimes\". Whole words or phrases, ignoring case and accents, in every language of the feed. Any one drops the story, even when it is only mentioned in passing, so avoid common words: \"war\" also drops \"Star Wars\" and reviews of war films. Every word costs good stories: \"death\" drops medicine and history, \"president\" drops club presidents. Five to fifteen precise words work better than fifty. For \"no politics\", put the topic in `matching`, pick lanes that are not general news, and add a few names or words."
+        }
+      },
+      "examples": [
+        {
+          "words": [
+            "horoscope",
+            "horóscopo",
+            "promo code",
+            "cupom"
+          ]
+        },
+        {
+          "matching": {
+            "topic": [
+              "religion-spirituality"
+            ]
+          }
+        }
+      ]
+    },
+    "prefer": {
+      "type": "object",
+      "maxProperties": 100,
+      "additionalProperties": false,
+      "description": "Which sources go FIRST inside a lane. A soft push: it never removes anything and never changes a lane's share. Key = \"kind:value\", value = weight from -3 to 3.\nScale: 0.5 a nudge, 1.5 clearly more, 3 as strong as it gets; negatives mean less of it. 0 is the same as leaving it out. Two to six entries are plenty.\nKeys: \"topic:<topic>\", \"media:<media>\", \"nature:<nature>\", \"region:<region>\" take the same values as in a condition. \"editorial:reference\" is well-known titles, \"editorial:specialist\" is deep single-subject ones, \"editorial:distinctive\" is independent and lesser-known voices.\nIN PRACTICE a reader sees fewer of whatever has a negative weight, because it waits behind the rest of the lane, but the amount is not fixed. \"Less video\" said in passing = \"media:video\": -1.5. A precise amount (\"one video in ten\") = a lane of its own with that share, and `not` video in the others.\nChoose the tool this way: must never appear = `exclude` or `not`; how much of the feed = `share`; which of the allowed ones first = `prefer`.",
+      "patternProperties": {
+        "^(topic:[a-z0-9-]+(/[a-z0-9-]+)?|media:(text|audio|video|forum)|nature:(evergreen|periodic|current-sensitive|personal|archive)|region:(global|countries/[a-z_]+)|editorial:(reference|specialist|distinctive))$": {
+          "type": "number",
+          "minimum": -3,
+          "maximum": 3
+        }
+      },
+      "examples": [
+        {
+          "nature:evergreen": 1.5,
+          "media:video": -1,
+          "editorial:distinctive": 1
+        }
+      ]
+    },
+    "topic": {
+      "title": "Topics and subtopics",
+      "description": "Closed list. Use the counts by language to see whether a lane will have enough sources. \"unstated\" sources do not say their language; the app keeps those whose country or stories fit the feed. A language that is not in a line has fewer sources than those listed.",
+      "oneOf": [
+        {
+          "const": "general-interests",
+          "title": "General Interests",
+          "description": "18,403 sources. By language: unstated 6,815, en 6,406, es 932, pt 430, ja 397, id 352, ru 313, ar 275, fr 271. By format: text 12,406, audio 3,145, video 2,851. NOT a theme: the drawer for sources nobody could classify, about a quarter of the catalogue. Never use it to mean \"a bit of everything\" (an empty `from` does that). To find something inside it, combine it with `tags`."
+        },
+        {
+          "const": "news-current-affairs",
+          "title": "News & Current Affairs",
+          "description": "9,504 sources. By language: en 3,986, unstated 1,315, es 912, pt 428, fr 364, de 312, ar 185, zh 138, ru 124. By format: text 5,286, audio 3,735, video 482. Reporting and commentary on public life. High volume, so it dominates a feed unless its share is kept low."
+        },
+        {
+          "const": "news-current-affairs/politics-government",
+          "title": "News & Current Affairs > Politics & Government",
+          "description": "4,382 sources. By language: en 1,938, unstated 590, es 428, pt 203, de 171, fr 136. By format: text 2,516, audio 1,682, video 183."
+        },
+        {
+          "const": "news-current-affairs/world-news",
+          "title": "News & Current Affairs > World News",
+          "description": "3,357 sources. By language: en 1,311, unstated 558, es 329, fr 134, pt 126, de 87. By format: text 1,828, audio 1,292, video 237."
+        },
+        {
+          "const": "news-current-affairs/economy-markets",
+          "title": "News & Current Affairs > Economy & Markets",
+          "description": "1,233 sources. By language: en 549, unstated 118, es 101, pt 47, de 38, zh 37. By format: text 629, audio 567, video 37."
+        },
+        {
+          "const": "news-current-affairs/local-news",
+          "title": "News & Current Affairs > Local News",
+          "description": "517 sources. By language: en 183, fr 63, pt 52, es 50, unstated 49, de 16. By format: text 305, audio 188, video 24."
+        },
+        {
+          "const": "news-current-affairs/fact-checking-media-literacy",
+          "title": "News & Current Affairs > Fact-Checking & Media Literacy",
+          "description": "15 sources. By language: en 5, es 4, ru 1, fr 1, bg 1, hr 1. By format: text 8, audio 6, video 1."
+        },
+        {
+          "const": "entertainment",
+          "title": "Entertainment",
+          "description": "7,915 sources. By language: unstated 4,121, en 1,631, es 325, ja 201, ar 169, pt 164, fr 129, de 126, zh 120. By format: text 5,355, audio 1,843, video 717. Comedy, film, TV, celebrity, true crime. Mostly podcasts and video; loud. Pick subtopics instead of the whole topic when the reader wants cinema or series only."
+        },
+        {
+          "const": "entertainment/comedy-performance",
+          "title": "Entertainment > Comedy & Performance",
+          "description": "3,893 sources. By language: unstated 2,563, en 484, ja 129, es 116, ar 104, pt 59. By format: text 2,823, audio 673, video 397."
+        },
+        {
+          "const": "entertainment/film-television",
+          "title": "Entertainment > Film & Television",
+          "description": "1,567 sources. By language: unstated 720, en 399, es 78, fr 48, pt 44, ru 33. By format: text 1,079, audio 305, video 183."
+        },
+        {
+          "const": "entertainment/celebrity-gossip",
+          "title": "Entertainment > Celebrity & Gossip",
+          "description": "1,320 sources. By language: unstated 554, en 365, es 61, pt 41, ar 32, zh 31. By format: text 905, audio 312, video 103."
+        },
+        {
+          "const": "entertainment/true-crime-mystery",
+          "title": "Entertainment > True Crime & Mystery",
+          "description": "793 sources. By language: en 327, unstated 79, es 60, de 44, nl 32, it 27. By format: audio 495, text 279, video 19."
+        },
+        {
+          "const": "entertainment/fandom",
+          "title": "Entertainment > Fandom",
+          "description": "342 sources. By language: unstated 205, en 56, ja 38, es 10, zh 9, pt 5. By format: text 269, audio 58, video 15."
+        },
+        {
+          "const": "arts-culture",
+          "title": "Arts & Culture",
+          "description": "4,665 sources. By language: en 1,849, unstated 667, es 585, pt 181, fr 169, de 118, ar 90, it 82, zh 80. By format: text 2,438, audio 2,084, video 143. Books, visual arts, design, heritage."
+        },
+        {
+          "const": "arts-culture/books-literature",
+          "title": "Arts & Culture > Books & Literature",
+          "description": "1,886 sources. By language: en 748, es 264, unstated 193, pt 96, ar 56, fr 55. By format: text 1,172, audio 697, video 17."
+        },
+        {
+          "const": "arts-culture/culture-heritage",
+          "title": "Arts & Culture > Culture & Heritage",
+          "description": "1,410 sources. By language: en 602, es 179, unstated 140, fr 73, de 49, pt 47. By format: audio 891, text 461, video 58."
+        },
+        {
+          "const": "arts-culture/visual-arts",
+          "title": "Arts & Culture > Visual Arts",
+          "description": "664 sources. By language: en 266, unstated 180, es 39, fr 25, de 21, nl 17. By format: text 471, audio 158, video 35."
+        },
+        {
+          "const": "arts-culture/mythology-folklore",
+          "title": "Arts & Culture > Mythology & Folklore",
+          "description": "437 sources. By language: en 128, unstated 121, es 77, zh 10, it 9, fr 8. By format: audio 220, text 203, video 14."
+        },
+        {
+          "const": "arts-culture/architecture-design",
+          "title": "Arts & Culture > Architecture & Design",
+          "description": "268 sources. By language: en 105, unstated 33, es 26, pt 18, tr 8, de 8. By format: text 131, audio 118, video 19."
+        },
+        {
+          "const": "home-living",
+          "title": "Home & Living",
+          "description": "4,496 sources. By language: unstated 2,407, en 1,001, es 157, ar 145, pt 84, zh 72, ja 65, fr 58, ru 51. By format: text 3,163, audio 745, video 588. Family and parenting, home and DIY, fashion and beauty."
+        },
+        {
+          "const": "home-living/family-parenting",
+          "title": "Home & Living > Family & Parenting",
+          "description": "2,705 sources. By language: unstated 1,452, en 472, es 131, ar 99, zh 59, pt 50. By format: text 1,826, audio 606, video 273."
+        },
+        {
+          "const": "home-living/home-diy",
+          "title": "Home & Living > Home & DIY",
+          "description": "1,147 sources. By language: unstated 597, en 378, ar 31, pt 13, es 13, de 10. By format: text 815, video 273, audio 59."
+        },
+        {
+          "const": "home-living/fashion-beauty",
+          "title": "Home & Living > Fashion & Beauty",
+          "description": "644 sources. By language: unstated 358, en 151, pt 21, ar 15, es 13, ja 11. By format: text 522, audio 80, video 42."
+        },
+        {
+          "const": "music-audio",
+          "title": "Music & Audio",
+          "description": "3,653 sources. By language: unstated 2,501, en 544, es 159, ar 59, fr 44, pt 40, de 30, th 27, ja 24. By format: text 2,795, audio 517, video 341. Music in every style."
+        },
+        {
+          "const": "music-audio/music",
+          "title": "Music & Audio > Music",
+          "description": "3,624 sources. By language: unstated 2,500, en 532, es 156, ar 58, fr 43, pt 40. By format: text 2,788, audio 495, video 341."
+        },
+        {
+          "const": "music-audio/podcasts-audio",
+          "title": "Music & Audio > Podcasts & Audio",
+          "description": "29 sources. By language: en 12, es 3, vi 3, zh 1, fr 1, be 1. By format: audio 22, text 7."
+        },
+        {
+          "const": "sports",
+          "title": "Sports",
+          "description": "3,615 sources. By language: en 1,321, unstated 1,184, es 272, de 91, fr 86, pt 83, ar 74, nl 61, it 57. By format: text 1,803, audio 1,489, video 322. Football (soccer) is more than half of it."
+        },
+        {
+          "const": "sports/football",
+          "title": "Sports > Football",
+          "description": "2,194 sources. By language: unstated 874, en 590, es 193, ar 69, pt 68, de 59. By format: text 1,189, audio 872, video 133."
+        },
+        {
+          "const": "sports/team-individual-sports",
+          "title": "Sports > Team & Individual Sports",
+          "description": "728 sources. By language: en 453, unstated 102, es 33, fr 17, ja 12, cs 9. By format: audio 384, text 239, video 105."
+        },
+        {
+          "const": "sports/outdoor-sports",
+          "title": "Sports > Outdoor Sports",
+          "description": "328 sources. By language: en 121, unstated 98, nl 18, de 15, es 14, it 11. By format: text 188, audio 94, video 45."
+        },
+        {
+          "const": "sports/general-sports",
+          "title": "Sports > General Sports",
+          "description": "208 sources. By language: en 82, unstated 67, es 26, de 4, fr 4, pt 3. By format: audio 101, text 84, video 23."
+        },
+        {
+          "const": "sports/motor-action-sports",
+          "title": "Sports > Motor & Action Sports",
+          "description": "157 sources. By language: en 75, unstated 43, es 6, de 5, it 4, pt 4. By format: text 103, audio 38, video 16."
+        },
+        {
+          "const": "education-knowledge",
+          "title": "Education & Knowledge",
+          "description": "3,233 sources. By language: en 1,356, es 425, unstated 351, pt 164, de 105, fr 83, ja 68, it 56, nl 56. By format: audio 1,909, text 1,176, video 148. Learning, history, law and ideas (philosophy lives here)."
+        },
+        {
+          "const": "education-knowledge/education",
+          "title": "Education & Knowledge > Education",
+          "description": "1,425 sources. By language: en 592, unstated 189, es 185, pt 69, ja 48, de 41. By format: audio 777, text 561, video 87."
+        },
+        {
+          "const": "education-knowledge/history",
+          "title": "Education & Knowledge > History",
+          "description": "989 sources. By language: en 410, es 137, unstated 106, de 40, pt 36, fr 31. By format: audio 675, text 282, video 32."
+        },
+        {
+          "const": "education-knowledge/law-ideas",
+          "title": "Education & Knowledge > Law & Ideas",
+          "description": "819 sources. By language: en 354, es 103, pt 59, unstated 56, de 24, fr 21. By format: audio 457, text 333, video 29."
+        },
+        {
+          "const": "games-hobbies",
+          "title": "Games & Hobbies",
+          "description": "3,189 sources. By language: unstated 2,527, en 318, ja 73, ar 52, ru 35, es 24, ko 23, pt 20, zh 20. By format: text 2,815, video 259, audio 115. Almost all of it is video games."
+        },
+        {
+          "const": "games-hobbies/video-games",
+          "title": "Games & Hobbies > Video Games",
+          "description": "2,975 sources. By language: unstated 2,452, en 228, ja 71, ar 51, ru 30, ko 23. By format: text 2,670, video 234, audio 71."
+        },
+        {
+          "const": "games-hobbies/tabletop-puzzles",
+          "title": "Games & Hobbies > Tabletop & Puzzles",
+          "description": "165 sources. By language: en 64, unstated 61, es 6, it 5, ru 5, pt 4. By format: text 110, audio 32, video 23."
+        },
+        {
+          "const": "games-hobbies/collecting-hobbies",
+          "title": "Games & Hobbies > Collecting & Hobbies",
+          "description": "49 sources. By language: en 26, unstated 14, id 2, es 2, pt 1, cs 1. By format: text 35, audio 12, video 2."
+        },
+        {
+          "const": "society-identity",
+          "title": "Society & Identity",
+          "description": "3,151 sources. By language: en 1,450, unstated 543, es 249, id 86, fr 81, de 80, pt 63, ar 50, ja 48. By format: audio 1,565, text 1,463, video 122. Personal voices, communities, identity."
+        },
+        {
+          "const": "society-identity/personal-voices",
+          "title": "Society & Identity > Personal Voices",
+          "description": "1,680 sources. By language: en 741, unstated 382, es 81, id 59, fr 38, de 36. By format: text 935, audio 678, video 67."
+        },
+        {
+          "const": "society-identity/society-communities",
+          "title": "Society & Identity > Society & Communities",
+          "description": "1,197 sources. By language: en 569, unstated 138, es 136, de 37, pt 34, fr 26. By format: audio 707, text 442, video 47."
+        },
+        {
+          "const": "society-identity/identity",
+          "title": "Society & Identity > Identity",
+          "description": "274 sources. By language: en 140, es 32, unstated 23, fr 17, de 7, pt 6. By format: audio 180, text 86, video 8."
+        },
+        {
+          "const": "religion-spirituality",
+          "title": "Religion & Spirituality",
+          "description": "3,093 sources. By language: en 1,411, es 506, unstated 281, pt 142, ar 104, de 75, fr 63, id 62, nl 36. By format: audio 2,373, text 668, video 52. Mostly Christian sermons and Bible podcasts, plus esoterica. Include only when asked for."
+        },
+        {
+          "const": "religion-spirituality/religion",
+          "title": "Religion & Spirituality > Religion",
+          "description": "2,364 sources. By language: en 1,099, es 380, unstated 166, pt 122, ar 92, de 62. By format: audio 1,934, text 403, video 27."
+        },
+        {
+          "const": "religion-spirituality/spirituality-esoterica",
+          "title": "Religion & Spirituality > Spirituality & Esoterica",
+          "description": "729 sources. By language: en 312, es 126, unstated 115, pt 20, fr 20, de 13. By format: audio 439, text 265, video 25."
+        },
+        {
+          "const": "technology-science",
+          "title": "Technology & Science",
+          "description": "2,565 sources. By language: en 1,263, unstated 485, es 138, pt 80, de 68, ru 45, ar 39, fr 35, it 32. By format: text 1,455, audio 627, video 481. Software, gadgets, space, earth and life sciences. Software is more than half of it: for \"science\" pick the science subtopics, not the whole topic."
+        },
+        {
+          "const": "technology-science/software-computing",
+          "title": "Technology & Science > Software & Computing",
+          "description": "1,420 sources. By language: en 742, unstated 194, es 84, de 42, pt 42, ru 27. By format: text 803, audio 370, video 245."
+        },
+        {
+          "const": "technology-science/earth-life-sciences",
+          "title": "Technology & Science > Earth & Life Sciences",
+          "description": "481 sources. By language: en 198, unstated 102, es 34, pt 23, de 17, fr 10. By format: text 239, audio 181, video 61."
+        },
+        {
+          "const": "technology-science/gadgets-engineering",
+          "title": "Technology & Science > Gadgets & Engineering",
+          "description": "455 sources. By language: en 212, unstated 152, es 10, ar 10, ru 9, pt 9. By format: text 286, video 132, audio 37."
+        },
+        {
+          "const": "technology-science/space-astronomy",
+          "title": "Technology & Science > Space & Astronomy",
+          "description": "199 sources. By language: en 105, unstated 36, es 9, de 6, pt 6, it 4. By format: text 119, video 43, audio 37."
+        },
+        {
+          "const": "technology-science/acoustics-sound",
+          "title": "Technology & Science > Acoustics & Sound",
+          "description": "10 sources. By language: en 6, it 2, es 1, unstated 1. By format: text 8, audio 2."
+        },
+        {
+          "const": "business-industry",
+          "title": "Business & Industry",
+          "description": "2,311 sources. By language: en 1,144, es 224, unstated 214, pt 107, fr 65, de 62, zh 33, ja 28, ar 27. By format: audio 1,388, text 825, video 98. Companies, entrepreneurship, work, farming."
+        },
+        {
+          "const": "business-industry/business-entrepreneurship",
+          "title": "Business & Industry > Business & Entrepreneurship",
+          "description": "1,375 sources. By language: en 690, es 161, pt 67, unstated 52, fr 45, de 43. By format: audio 1,016, text 339, video 20."
+        },
+        {
+          "const": "business-industry/industry-manufacturing",
+          "title": "Business & Industry > Industry & Manufacturing",
+          "description": "439 sources. By language: en 224, unstated 75, es 27, pt 21, fi 9, nl 7. By format: text 260, audio 141, video 38."
+        },
+        {
+          "const": "business-industry/work-productivity",
+          "title": "Business & Industry > Work & Productivity",
+          "description": "272 sources. By language: en 140, unstated 27, es 25, pt 11, zh 8, de 8. By format: audio 142, text 111, video 19."
+        },
+        {
+          "const": "business-industry/agriculture",
+          "title": "Business & Industry > Agriculture",
+          "description": "225 sources. By language: en 90, unstated 60, es 11, pt 8, fr 7, th 5. By format: text 115, audio 89, video 21."
+        },
+        {
+          "const": "travel-transport",
+          "title": "Travel & Transport",
+          "description": "2,222 sources. By language: en 951, unstated 709, es 127, de 51, fr 50, pt 45, id 28, ar 23, zh 22. By format: text 1,255, audio 635, video 332. Travel, cars, aviation, ships."
+        },
+        {
+          "const": "travel-transport/travel",
+          "title": "Travel & Transport > Travel",
+          "description": "1,452 sources. By language: en 696, unstated 340, es 107, de 44, fr 42, pt 34. By format: text 703, audio 530, video 219."
+        },
+        {
+          "const": "travel-transport/cars-motorcycles",
+          "title": "Travel & Transport > Cars & Motorcycles",
+          "description": "543 sources. By language: unstated 332, en 127, ar 11, es 9, pt 7, ru 6. By format: text 414, video 83, audio 46."
+        },
+        {
+          "const": "travel-transport/aviation-maritime",
+          "title": "Travel & Transport > Aviation & Maritime",
+          "description": "227 sources. By language: en 128, unstated 37, es 11, fr 6, de 4, pt 4. By format: text 138, audio 59, video 30."
+        },
+        {
+          "const": "health-wellness",
+          "title": "Health & Wellness",
+          "description": "2,141 sources. By language: en 858, unstated 379, es 180, pt 78, de 70, fr 52, ar 45, no 37, ru 35. By format: audio 1,123, text 878, video 140. Medicine, mental health, fitness, nutrition."
+        },
+        {
+          "const": "health-wellness/fitness-nutrition",
+          "title": "Health & Wellness > Fitness & Nutrition",
+          "description": "714 sources. By language: en 277, unstated 236, es 53, pt 17, fr 17, de 10. By format: text 366, audio 268, video 80."
+        },
+        {
+          "const": "health-wellness/mental-health",
+          "title": "Health & Wellness > Mental Health",
+          "description": "696 sources. By language: en 247, es 73, unstated 59, de 31, pt 28, ar 20. By format: audio 443, text 227, video 26."
+        },
+        {
+          "const": "health-wellness/medicine-public-health",
+          "title": "Health & Wellness > Medicine & Public Health",
+          "description": "627 sources. By language: en 282, unstated 63, es 51, pt 30, de 28, ar 17. By format: audio 371, text 224, video 32."
+        },
+        {
+          "const": "health-wellness/disability-accessibility",
+          "title": "Health & Wellness > Disability & Accessibility",
+          "description": "104 sources. By language: en 52, unstated 21, fr 8, pt 3, es 3, sv 3. By format: text 61, audio 41, video 2."
+        },
+        {
+          "const": "food-drink",
+          "title": "Food & Drink",
+          "description": "1,531 sources. By language: unstated 692, en 495, ar 51, es 39, pt 33, ja 31, fr 25, zh 25, ru 16. By format: text 1,081, video 248, audio 202. Cooking, recipes, drinks."
+        },
+        {
+          "const": "food-drink/cooking-recipes",
+          "title": "Food & Drink > Cooking & Recipes",
+          "description": "1,354 sources. By language: unstated 672, en 396, ar 51, ja 28, es 27, pt 24. By format: text 983, video 240, audio 131."
+        },
+        {
+          "const": "food-drink/drinks",
+          "title": "Food & Drink > Drinks",
+          "description": "177 sources. By language: en 99, unstated 20, es 12, pt 9, fr 7, da 4. By format: text 98, audio 71, video 8."
+        },
+        {
+          "const": "nature-animals",
+          "title": "Nature & Animals",
+          "description": "1,438 sources. By language: en 528, unstated 443, es 88, fr 40, pt 34, de 30, ar 29, zh 23, nl 23. By format: text 774, audio 455, video 209. Wildlife, nature, pets."
+        },
+        {
+          "const": "nature-animals/wildlife-nature",
+          "title": "Nature & Animals > Wildlife & Nature",
+          "description": "1,125 sources. By language: en 472, unstated 239, es 83, fr 40, pt 31, de 30. By format: text 533, audio 437, video 155."
+        },
+        {
+          "const": "nature-animals/pets",
+          "title": "Nature & Animals > Pets",
+          "description": "313 sources. By language: unstated 204, en 56, zh 13, ja 8, ar 7, es 5. By format: text 241, video 54, audio 18."
+        }
+      ]
+    },
+    "region": {
+      "title": "Region",
+      "description": "Closed list. Country names are in English with underscores: \"countries/united_kingdom\", \"countries/usa\", \"countries/south_korea\", \"countries/uae\". A country missing here has no local sources; use `about` with its name.",
+      "enum": [
+        "global",
+        "countries/algeria",
+        "countries/angola",
+        "countries/argentina",
+        "countries/armenia",
+        "countries/australia",
+        "countries/austria",
+        "countries/azerbaijan",
+        "countries/bangladesh",
+        "countries/belarus",
+        "countries/belgium",
+        "countries/bolivia",
+        "countries/brazil",
+        "countries/bulgaria",
+        "countries/cambodia",
+        "countries/canada",
+        "countries/chile",
+        "countries/china",
+        "countries/colombia",
+        "countries/costa_rica",
+        "countries/croatia",
+        "countries/cuba",
+        "countries/cyprus",
+        "countries/czech_republic",
+        "countries/denmark",
+        "countries/dominican_republic",
+        "countries/ecuador",
+        "countries/egypt",
+        "countries/el_salvador",
+        "countries/estonia",
+        "countries/ethiopia",
+        "countries/finland",
+        "countries/france",
+        "countries/georgia",
+        "countries/germany",
+        "countries/ghana",
+        "countries/greece",
+        "countries/guatemala",
+        "countries/haiti",
+        "countries/honduras",
+        "countries/hungary",
+        "countries/iceland",
+        "countries/india",
+        "countries/indonesia",
+        "countries/iran",
+        "countries/iraq",
+        "countries/ireland",
+        "countries/israel",
+        "countries/italy",
+        "countries/ivory_coast",
+        "countries/jamaica",
+        "countries/japan",
+        "countries/kazakhstan",
+        "countries/kenya",
+        "countries/latvia",
+        "countries/lithuania",
+        "countries/luxembourg",
+        "countries/malaysia",
+        "countries/malta",
+        "countries/mexico",
+        "countries/morocco",
+        "countries/myanmar",
+        "countries/nepal",
+        "countries/netherlands",
+        "countries/new_zealand",
+        "countries/nicaragua",
+        "countries/nigeria",
+        "countries/norway",
+        "countries/pakistan",
+        "countries/panama",
+        "countries/paraguay",
+        "countries/peru",
+        "countries/philippines",
+        "countries/poland",
+        "countries/portugal",
+        "countries/puerto_rico",
+        "countries/qatar",
+        "countries/romania",
+        "countries/russia",
+        "countries/saudi_arabia",
+        "countries/serbia",
+        "countries/singapore",
+        "countries/slovakia",
+        "countries/slovenia",
+        "countries/south_africa",
+        "countries/south_korea",
+        "countries/spain",
+        "countries/sri_lanka",
+        "countries/sudan",
+        "countries/sweden",
+        "countries/switzerland",
+        "countries/taiwan",
+        "countries/thailand",
+        "countries/tunisia",
+        "countries/turkey",
+        "countries/uae",
+        "countries/ukraine",
+        "countries/united_kingdom",
+        "countries/uruguay",
+        "countries/usa",
+        "countries/venezuela",
+        "countries/vietnam"
+      ]
+    },
+    "language": {
+      "title": "Language code",
+      "type": "string",
+      "pattern": "^[a-z]{2,3}$",
+      "description": "ISO 639 code without country: \"pt\", never \"pt-BR\". Sources that state each of the larger ones: en English (26,512), es Spanish (5,342), pt Portuguese (2,176), fr French (1,622), de German (1,532), ar Arabic (1,454), ja Japanese (1,139), ru Russian (930), id Indonesian (896), zh Chinese (855), it Italian (757), nl Dutch (746), sv Swedish (480), pl Polish (439), tr Turkish (422), da Danish (402), th Thai (391), el Greek (387), hu Hungarian (380), cs Czech (358), ro Romanian (344), no Norwegian (335), uk Ukrainian (327), fi Finnish (285), vi Vietnamese (283), sk Slovak (270), he Hebrew (238), hi Hindi (195), ko Korean (176), bg Bulgarian (145), fa Persian (99). Others work too and have fewer.",
+      "examples": [
+        "en",
+        "pt"
+      ]
+    },
+    "media": {
+      "title": "Format",
+      "oneOf": [
+        {
+          "const": "text",
+          "description": "45,636 sources. Articles, news, blogs."
+        },
+        {
+          "const": "audio",
+          "description": "23,950 sources. Podcasts."
+        },
+        {
+          "const": "video",
+          "description": "7,533 sources. YouTube channels."
+        },
+        {
+          "const": "forum",
+          "description": "6 sources. Practically none: do not build a lane on it."
+        }
+      ]
+    },
+    "nature": {
+      "title": "How the content ages",
+      "oneOf": [
+        {
+          "const": "periodic",
+          "description": "45,448 sources. Regular editions: weekly podcasts, columns, magazines."
+        },
+        {
+          "const": "current-sensitive",
+          "description": "17,516 sources. News that is old tomorrow."
+        },
+        {
+          "const": "evergreen",
+          "description": "10,377 sources. Still worth reading next year: essays, explanations, history."
+        },
+        {
+          "const": "personal",
+          "description": "3,736 sources. One person's blog or diary."
+        },
+        {
+          "const": "archive",
+          "description": "48 sources. Closed collections. Practically none."
+        }
+      ]
+    },
+    "activity": {
+      "title": "How often it posts",
+      "oneOf": [
+        {
+          "const": "prolific",
+          "description": "10,910 sources. Several posts a day."
+        },
+        {
+          "const": "active",
+          "description": "36,615 sources. Posts regularly."
+        },
+        {
+          "const": "quiet",
+          "description": "6,328 sources. Posts now and then."
+        },
+        {
+          "const": "dormant",
+          "description": "23,017 sources. No recent posts when the catalogue was made. Its old stories may still be good."
+        },
+        {
+          "const": "unknown",
+          "description": "255 sources. Not known."
+        }
+      ]
+    }
+  }
+}

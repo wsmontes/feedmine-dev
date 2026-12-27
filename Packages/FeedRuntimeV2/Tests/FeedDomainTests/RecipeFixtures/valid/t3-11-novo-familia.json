@@ -1,0 +1,73 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Bogotá y Berlín",
+  "languages": ["es", "de"],
+  "lanes": [
+    {
+      "name": "El Espectador",
+      "share": 35,
+      "from": {
+        "names": ["El Espectador"]
+      }
+    },
+    {
+      "name": "Recetas colombianas",
+      "share": 15,
+      "from": {
+        "any": [
+          {
+            "region": ["countries/colombia"],
+            "topic": ["food-drink"]
+          },
+          {
+            "about": ["cocina colombiana", "kolumbianische Küche", "ajiaco", "bandeja paisa", "arepa", "arepas", "sancocho"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Cómics",
+      "share": 10,
+      "from": {
+        "any": [
+          {
+            "tags": ["comics", "comic"]
+          },
+          {
+            "about": ["cómic", "cómics", "historieta"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Berlín",
+      "share": 20,
+      "from": {
+        "any": [
+          {
+            "about": ["Berlin", "Berlín"]
+          },
+          {
+            "region": ["countries/germany"],
+            "topic": ["news-current-affairs/local-news"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Colombia",
+      "share": 20,
+      "from": {
+        "region": ["countries/colombia"],
+        "topic": ["news-current-affairs"]
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "topic": ["sports/football"]
+    },
+    "words": ["fútbol", "futbol", "Fußball", "Bundesliga"]
+  }
+}

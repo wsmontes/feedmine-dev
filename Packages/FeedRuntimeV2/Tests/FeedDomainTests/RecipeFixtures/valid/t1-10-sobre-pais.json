@@ -1,0 +1,27 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "海外が伝える日本",
+  "languages": ["en", "fr"],
+  "lanes": [
+    {
+      "name": "日本関連ニュース",
+      "share": 100,
+      "from": {
+        "topic": ["news-current-affairs"],
+        "about": [
+          "Japan",
+          "Japanese",
+          "Tokyo",
+          "Japon",
+          "japonais",
+          "japonaise",
+          "japonaises"
+        ],
+        "not": {
+          "region": ["countries/japan"]
+        }
+      }
+    }
+  ]
+}

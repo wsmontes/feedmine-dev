@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Writes the open recipe's JSON Schema: the hand-written explanations, with the vocabulary and the
+counts taken from the bundled catalogue.
+
+    scripts/recipe_schema.py           writes feedmine/Resources/recipe-1.schema.json
+    scripts/recipe_schema.py --check   exits 1 when that file no longer matches the catalogue
+"""
+import re,glob,collections,html,os,json,sys
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+R=os.path.join(ROOT,'feedmine/Resources/Feeds')
+OUT=os.path.join(ROOT,'feedmine/Resources/recipe-1.schema.json')
+topics=collections.defaultdict(collections.Counter);langs=collections.Counter();countries=collections.Counter();tags=collections.Counter();vals=collections.defaultdict(collections.Counter);byLang=collections.defaultdict(collections.Counter);byKind=collections.defaultdict(collections.Counter)
+slug=lambda s:re.sub(r'[^a-z0-9]+','-',s.lower()).strip('-')
+# Sorted: ties in the counts keep the order they were first seen, and a directory lists
+# in a different order on each file system.
+for f in sorted(glob.glob(R+'/**/*.opml',recursive=True)):
+    p=os.path.relpath(f,R).split('/')
+    for m in re.finditer(r'<outline [^>]*xmlUrl=[^>]*>',open(f,encoding='utf-8',errors='ignore').read()):
+        a={k:html.unescape(v) for k,v in re.findall(r' (\w+)="([^"]*)"',m.group())}
+        topics[a['feedmineTopic']][a['feedmineSubcategory']]+=1
+        lg={'in':'id','nb':'no'}.get(l:=a['language'].split('-')[0].lower(),l);lg='unstated' if lg=='und' else lg
+        byKind[a['feedmineTopic']][a['feedmineMediaKind']]+=1;byKind[a['feedmineTopic'],a['feedmineSubcategory']][a['feedmineMediaKind']]+=1
+        byLang[a['feedmineTopic']][lg]+=1;byLang[a['feedmineTopic'],a['feedmineSubcategory']][lg]+=1
+        langs[a['language'].split('-')[0].lower()]+=1
+        if p[0]=='90_countries':countries[p[1]]+=1
+        for t in a.get('category','').split(','):
+            t=t.strip()
+            if t and ':' not in t:tags[t]+=1
+        for k in('Nature','Activity','MediaKind'):vals[k][a['feedmine'+k]]+=1
+total=sum(sum(c.values()) for c in topics.values())
+n=lambda x:f'{x:,}'
+notes={
+'news-current-affairs':'Reporting and commentary on public life. High volume, so it dominates a feed unless its share is kept low.',
+'arts-culture':'Books, visual arts, design, heritage.','entertainment':'Comedy, film, TV, celebrity, true crime. Mostly podcasts and video; loud. Pick subtopics instead of the whole topic when the reader wants cinema or series only.',
+'technology-science':'Software, gadgets, space, earth and life sciences. Software is more than half of it: for "science" pick the science subtopics, not the whole topic.',
+'business-industry':'Companies, entrepreneurship, work, farming.','health-wellness':'Medicine, mental health, fitness, nutrition.','sports':'Football (soccer) is more than half of it.',
+'food-drink':'Cooking, recipes, drinks.','home-living':'Family and parenting, home and DIY, fashion and beauty.','travel-transport':'Travel, cars, aviation, ships.',
+'education-knowledge':'Learning, history, law and ideas (philosophy lives here).','society-identity':'Personal voices, communities, identity.','religion-spirituality':'Mostly Christian sermons and Bible podcasts, plus esoterica. Include only when asked for.',
+'games-hobbies':'Almost all of it is video games.','nature-animals':'Wildlife, nature, pets.','music-audio':'Music in every style.',
+'general-interests':'NOT a theme: the drawer for sources nobody could classify, about a quarter of the catalogue. Never use it to mean "a bit of everything" (an empty `from` does that). To find something inside it, combine it with `tags`.'}
+L=lambda key,k:'By language: '+', '.join(f'{l} {n(v)}' for l,v in byLang[key].most_common(k))+'. By format: '+', '.join(f'{l} {n(v)}' for l,v in byKind[key].most_common(3))+'.'
+topicDefs=[]
+for t,c in sorted(topics.items(),key=lambda x:-sum(x[1].values())):
+    s=slug(t);topicDefs.append({'const':s,'title':t,'description':f'{n(sum(c.values()))} sources. {L(t,9)} {notes[s]}'})
+    if len(c)>1:
+        for u,k in c.most_common():topicDefs.append({'const':f'{s}/{slug(u)}','title':f'{t} > {u}','description':f'{n(k)} sources. {L((t,u),6)}'})
+NAMES={'en':'English','es':'Spanish','pt':'Portuguese','fr':'French','de':'German','ar':'Arabic','ja':'Japanese','ru':'Russian','zh':'Chinese','it':'Italian','nl':'Dutch','sv':'Swedish','pl':'Polish','tr':'Turkish','da':'Danish','th':'Thai','el':'Greek','hu':'Hungarian','cs':'Czech','ro':'Romanian','uk':'Ukrainian','fi':'Finnish','vi':'Vietnamese','sk':'Slovak','he':'Hebrew','hi':'Hindi','ko':'Korean','bg':'Bulgarian','fa':'Persian'}
+langs['id']+=langs.pop('in',0); langs['no']+=langs.pop('nb',0); NAMES|={'id':'Indonesian','no':'Norwegian'}
+langText=', '.join(f'{k} {NAMES[k]} ({n(v)})' for k,v in langs.most_common() if k in NAMES)
+V=vals
+arr=lambda item,desc,mx=50,**k:{'type':'array','minItems':1,'maxItems':mx,'uniqueItems':True,'items':item,'description':desc,**k}
+word={'type':'string','minLength':2,'maxLength':80}
+cond={
+ 'type':'object','additionalProperties':False,
+ 'title':'Condition: what may enter',
+ 'description':'''A test each story must pass. Two kinds of field live here.
+SOURCE fields (names, topic, tags, region, language, media, nature, activity, minQuality, sources) describe the publication, not the single story: a science magazine passes `topic: technology-science` even on the day it writes about cinema.
+STORY fields (about, maxAgeHours) look at each story.
+HOW FIELDS COMBINE: several values inside one list mean ANY of them. Several fields inside one object mean ALL of them. For anything else use `all`, `any`, `not`, nested up to 5 levels.
+ - Brazil AND news: {"region":["countries/brazil"],"topic":["news-current-affairs"]}
+ - Brazil OR Portugal: {"region":["countries/brazil","countries/portugal"]}
+ - science, or anything about whales: {"any":[{"topic":["technology-science/earth-life-sciences"]},{"about":["whale","whales"]}]}
+ - science but no videos: {"topic":["technology-science"],"not":{"media":["video"]}}
+An empty object {} accepts the whole catalogue.
+SUPPLY: every field added shrinks the pool. Under roughly 30 sources a lane repeats the same names; prefer one or two fields that matter over six that sound precise. `about` is different: it reads the stories of every source the other fields allow, so few dedicated publications are enough.''',
+ 'examples':[{'topic':['technology-science/space-astronomy']},{'region':['countries/brazil'],'topic':['news-current-affairs'],'maxAgeHours':24},{'all':[{'any':[{'topic':['nature-animals']},{'tags':['ecology']}]},{'not':{'media':['video']}}]}],
+ 'properties':{
+  'names':arr({'type':'string','minLength':2,'maxLength':120},'Publications, podcasts or channels called by NAME, as the person or you know them: ["Quanta Magazine", "99% Invisible"]. The app looks each one up in its catalogue, ignoring case, accents and whatever follows a separator in the title ("Aeon" finds "Aeon | a world of ideas"), and before saving shows the person which were found and which were not. This is the right field for every publication the PERSON names; you do not need its address. A name missing from the catalogue is not an error, but it brings nothing: a lane made only of missing names is an empty lane. So names that only YOU thought of, and that the person did not mention, must never carry a lane alone: put them in an `any` beside a topic or tags, or just suggest them outside of the JSON. Do not add `region` or `topic` beside `names`; the name is enough. Give the real, complete name, one entry each. To have named publications plus similar ones, give the named ones a lane of their own, FIRST, with a share that matches how much they matter, and put the similar ones in the next lanes. When the person also fixed proportions ("half comedy, half science"), take the share of a named publication out of the subject it belongs to: comedy 50, science 40, Radiolab 10.',200),
+  'topic':arr({'$ref':'#/$defs/topic'},'The subject the publication was filed under by the editors. A topic includes all of its subtopics. Each source has exactly ONE topic, so two topics joined by `all` match nothing; list them together instead. Use the most specific value that fits the request. If no topic fits (for example "chess" or "vintage watches"), use `tags` or `about`.'),
+  'tags':arr(word,f'Free, lower-case ENGLISH keywords attached to publications, even to those written in other languages: "artificial intelligence", not "inteligência artificial". Finer than topics and less consistent: {n(len(tags))} different ones exist and many sources lack the obvious one, so give 3 to 8 synonyms in one list. Matched as the whole tag, ignoring case and accents. An unknown tag matches nothing and is not an error; the app tells the reader when a lane came out empty. The most common ones, all of which exist: '+', '.join(t for t,_ in tags.most_common(220) if t not in('spanish','arabic','challenges'))+'.'),
+  'region':arr({'$ref':'#/$defs/region'},'Where the publication is from, NOT what it writes about and NOT its language. For stories ABOUT Japan written anywhere, use `about`. For a subject typical of a country ("Colombian recipes", "French cinema") join both ways, because few headlines spell out the nationality: {"any":[{"region":["countries/colombia"],"topic":["food-drink"]},{"about":["cocina colombiana","ajiaco"]}]}. A few sources of a country may be filed under "global", so a `not` on a region removes nearly all of its media, not all. For Portuguese-language sources from anywhere, use `language`. "global" is every source not filed under a country, many of them American or British.'),
+  'language':arr({'$ref':'#/$defs/language'},'Language of the publication, for this lane only. Normally leave it out and set `languages` at the top. Use it when one lane differs, for example a French lane inside an English feed.'),
+  'media':arr({'$ref':'#/$defs/media'},'The format. Leave it out to mix formats, which is what most readers like. To avoid one format use `not`; to have less of it use `prefer`.'),
+  'nature':arr({'$ref':'#/$defs/nature'},'How the content ages. The best field for "calm" (evergreen) or "what is happening now" (current-sensitive).'),
+  'activity':arr({'$ref':'#/$defs/activity'},'How often the publication posts. Rarely needed.'),
+  'minQuality':{'type':'integer','minimum':0,'maximum':100,'description':'Lowest accepted grade. The grade measures how well a feed is KEPT (regular, complete, with text and images). It is NOT a judgement of depth, truth or taste: a shouting channel can have 92 and a fine essay magazine 82. Half of the catalogue has 78 or more, 78% has 70 or more, 19% has 85 or more, 10% has 90 or more. 70 is a gentle filter, 85 a strict one. Above 90 good small publications vanish. For small subjects leave it out.','examples':[70,85]},
+  'sources':arr({'type':'string','format':'uri','pattern':'^https?://'},'Exact addresses of RSS, Atom or JSON feeds, or YouTube channel feeds. Use ONLY addresses the reader gave you or that you verified in this conversation. NEVER guess or recall one from memory: invented addresses are the most common mistake, and the app will show them as failing. When you know a publication only by name, use `names`. Addresses outside the catalogue are checked by the app and need the reader\'s confirmation.',500),
+  'about':arr(word,'Stories that mention a term in the title or summary. ANY term is enough. A publication DEDICATED to a term passes with all of its stories; dedicated means that the term is its whole name, or is in its name and also among its tags ("Chess Life", tagged chess, for "chess"). A publication that only writes about it now and then passes story by story. Being dedicated satisfies only this one `about`: the other fields, the other conditions in an `all` and the feed\'s languages still apply. This is how to follow a person, team, place, company or idea. Matching is LITERAL: whole words or phrases, ignoring case and accents, with no understanding of meaning. "Japan" finds "Japan\'s" but not "Japanese"; "AI" does not find "A.I.". So write what a headline would say, and include plurals, usual spellings and the translation into each of the feed\'s languages: ["whale","whales","baleia","baleias"]. Avoid words with several meanings ("apple", "mercury", "java"): make them specific ("iPhone") or combine them with a topic. General words such as "innovation", "discovery" or "game" match almost anything and belong here only inside an `all` with a precise term. To REQUIRE two ideas together, use two conditions in `all`: {"all":[{"about":["climate","clima"]},{"about":["Amazon","Amazônia"]}]}.',200),
+  'maxAgeHours':{'type':'integer','minimum':1,'maximum':8760,'description':'Accept only stories published in the last so many hours. 24 to 48 suits news. Leave it out for essays, science, podcasts and small subjects: a good story from last month would be lost and the lane may run dry. The app already shows recent stories first.','examples':[24,48,168]},
+  'all':arr({'$ref':'#/$defs/condition'},'Every condition in the list must pass.',20,uniqueItems=False),
+  'any':arr({'$ref':'#/$defs/condition'},'At least one condition in the list must pass.',20,uniqueItems=False),
+  'not':{'$ref':'#/$defs/condition','description':'The condition inside must FAIL. An object with several fields inside `not` is refused only when ALL of them match: {"not":{"topic":["sports"],"media":["video"]}} removes sports videos, not all sports and all videos. To remove both, use {"not":{"any":[{"topic":["sports"]},{"media":["video"]}]}}.'}}}
+for k in('all','any'):cond['properties'][k].pop('uniqueItems')
+exclude={'type':'object','additionalProperties':False,'minProperties':1,'description':'What must never appear, whichever lane it would come from. At the top of the recipe it covers the whole feed, so "never religion" is written once and not in every lane. `matching` removes by subject, country, format or publication; `words` removes by words in the story. Use `matching` first, it is far more reliable, and add a few words only for what slips through from general publications.','properties':{'matching':{'$ref':'#/$defs/condition','description':'Whatever passes this condition is dropped. Several fields inside it must ALL match, so to drop several different things use one list or `any`: {"any":[{"topic":["religion-spirituality"]},{"media":["video"]}]}. When one lane needs what the others refuse (video only in the football lane), leave it out here and put a `not` in the other lanes.'},'words':arr(word,'Looked for in the title and summary of the story, never in the name of the publication. It applies to every story, also those of named or dedicated publications. Only the exact form is found: "crime" does not drop "crimes". Whole words or phrases, ignoring case and accents, in every language of the feed. Any one drops the story, even when it is only mentioned in passing, so avoid common words: "war" also drops "Star Wars" and reviews of war films. Every word costs good stories: "death" drops medicine and history, "president" drops club presidents. Five to fifteen precise words work better than fifty. For "no politics", put the topic in `matching`, pick lanes that are not general news, and add a few names or words.',200)},'examples':[{'words':['horoscope','horóscopo','promo code','cupom']},{'matching':{'topic':['religion-spirituality']}}]}
+prefer={'type':'object','maxProperties':100,'additionalProperties':False,'description':'''Which sources go FIRST inside a lane. A soft push: it never removes anything and never changes a lane's share. Key = "kind:value", value = weight from -3 to 3.
+Scale: 0.5 a nudge, 1.5 clearly more, 3 as strong as it gets; negatives mean less of it. 0 is the same as leaving it out. Two to six entries are plenty.
+Keys: "topic:<topic>", "media:<media>", "nature:<nature>", "region:<region>" take the same values as in a condition. "editorial:reference" is well-known titles, "editorial:specialist" is deep single-subject ones, "editorial:distinctive" is independent and lesser-known voices.
+IN PRACTICE a reader sees fewer of whatever has a negative weight, because it waits behind the rest of the lane, but the amount is not fixed. "Less video" said in passing = "media:video": -1.5. A precise amount ("one video in ten") = a lane of its own with that share, and `not` video in the others.
+Choose the tool this way: must never appear = `exclude` or `not`; how much of the feed = `share`; which of the allowed ones first = `prefer`.''','patternProperties':{r'^(topic:[a-z0-9-]+(/[a-z0-9-]+)?|media:(text|audio|video|forum)|nature:(evergreen|periodic|current-sensitive|personal|archive)|region:(global|countries/[a-z_]+)|editorial:(reference|specialist|distinctive))$':{'type':'number','minimum':-3,'maximum':3}},'examples':[{'nature:evergreen':1.5,'media:video':-1,'editorial:distinctive':1}]}
+langsProp=lambda d:arr({'$ref':'#/$defs/language'},d,30)
+lane={'type':'object','title':'Lane','additionalProperties':False,'required':['name','share','from'],
+ 'description':'One ingredient of the feed. Lanes take turns while the reader scrolls: with shares 50/30/20, about 5 in 10 cards come from the first, 3 from the second and 2 from the third, interleaved and never in blocks. If a lane has nothing to show, its turns go to the others in proportion.\nORDER MATTERS: a story that fits two lanes belongs to the first one listed. Put the narrow lane before the broad one, or the broad one takes its stories.',
+ 'properties':{
+  'name':{'type':'string','minLength':1,'maxLength':60,'description':'Short label the reader sees, in the reader\'s language: "Science", "Brasil". A label, not an explanation.'},
+  'share':{'type':'number','exclusiveMinimum':0,'maximum':1000,'description':'Relative size of the lane. Shares need not add up to 100, but it is easiest to read when they do. Below about 5% a lane is a rare surprise (one card in twenty); two lanes of 40 with one of 20 feel balanced. "Mostly X" is 60 to 70, "some X" 20 to 30, "a little X" 5 to 10.'},
+  'from':{'$ref':'#/$defs/condition'},
+  'languages':langsProp('Replaces the feed\'s `languages` for this lane.'),
+  'exclude':{'$ref':'#/$defs/exclude','description':'What never appears in this lane. The feed\'s own `exclude` still applies.'},
+  'prefer':{'$ref':'#/$defs/prefer','description':'Preferences for this lane only, added to the feed\'s `prefer`.'},
+  'discovery':{'type':'number','minimum':0,'maximum':1,'description':'Replaces the feed\'s `discovery` for this lane.'}}}
+one=lambda pairs:[{'const':a,'description':b} for a,b in pairs]
+N=lambda k,v:n(V[k][v])+' sources. '
+schema={
+'$schema':'https://json-schema.org/draft/2020-12/schema','$id':'https://feedmine.app/schema/recipe-1.json','title':'FeedMine feed recipe',
+'description':f'''A recipe is the complete algorithm of one feed in FeedMine, a news reader for iPhone. Whoever has this file has the whole feed: which publications and stories may enter, in what proportion, and what goes first. It is plain data: nothing in it runs as code.
+
+WHAT FEEDMINE IS. The app carries a catalogue of {n(total)} public sources (articles, podcasts, YouTube channels, a few forums) from {len(countries)} countries and territories. It reads their feeds on the phone and shows one endless page of cards. It has no account and no server that ranks anything: this recipe does the ranking.
+
+HOW A FEED IS MADE FROM A RECIPE.
+1. Each lane selects its pool with `from`.
+2. Whatever `exclude` names is dropped.
+3. Inside each lane, `prefer` and `discovery` decide which sources go first; recent stories come before old ones.
+4. Lanes take turns according to `share`.
+5. The app always does the following by itself, so never try to write it: it does not repeat what was already seen, spreads different sources and formats, honours sources and words the reader blocked in the app, and gives an empty lane's turns to the others.
+
+HOW TO WRITE A GOOD RECIPE FROM A REQUEST.
+1. List what the person wants, wants less of, and refuses. "Wants" become lanes, "less" becomes a small share or a negative `prefer`, "refuses" becomes `exclude`, or `not` when it concerns one lane only. Named publications become `names`.
+2. Use 2 to 6 lanes. One lane per intention, not one per keyword.
+3. Set `languages` to those the person reads. The language they wrote in is a safe start.
+4. Give shares according to how strongly each thing was asked for.
+5. Prefer the simplest condition that does the job, then check: could this lane be empty? Would the first lane swallow the second?
+6. Consider one small lane (5 to 15) of something nearby but unexpected, unless the person wants only one subject.
+7. If the request is vague, make sensible choices and deliver; ask at most one question, and only when the answer would change the lanes.
+8. When you are given an existing recipe to change, keep everything the person did not mention exactly as it is, including names, order and the proportion of the old lanes to each other.
+
+HOW TO COMBINE RECIPES ("60% mine, 40% Ana's"). Nothing of one may leak into the other. For each recipe: (a) divide each lane's share by the sum of its own recipe's shares and multiply by that recipe's part, so lanes of 70 and 30 at 60% become 42 and 18; (b) move its top-level `languages`, `exclude`, `prefer` and `discovery` down into each of its lanes, joining them with what the lane already has (words are united, two `matching` go in an `any`, weights for the same key are added, a lane's own `languages` or `discovery` wins); (c) list all lanes, the more specific ones first. Leave at the top only what is identical in all of them. Keep lane names as they were. Give the result a new name.
+
+WHAT A RECIPE CANNOT SAY. Tone or sentiment ("only positive news"), truthfulness, writing quality, political leaning, popularity, length or duration, paywalls, time of day. Do not fake these with invented fields. Approximate honestly (calm = nature evergreen; in depth = editorial:specialist) and tell the person, outside of the JSON, what is only an approximation.
+
+HOW TO ANSWER. One JSON object in a code block, valid against this schema, with no comments, no trailing commas and no extra fields: an unknown field makes the app refuse the recipe. The file holds only the feed's parameters. Reasons, sources of a choice and notes about the person never go in it; say them outside of the block, in one to three short sentences spoken to the person, in the language THEIR REQUEST was written in. That may differ from the languages of the feed and from this English text.''',
+'type':'object','additionalProperties':False,'required':['format','version','name','lanes'],
+'properties':{
+ 'format':{'const':'feedmine.recipe','description':'Always exactly this. It is how the app recognises the file.'},
+ 'version':{'const':1,'description':'Version of this format. Always 1.'},
+ 'name':{'type':'string','minLength':1,'maxLength':80,'description':'Name of the feed as the reader sees it, in their language. Short and concrete: "Quiet mornings", "Ciência e Brasil".'},
+ 'languages':langsProp('Languages the reader wants to read, as two-letter codes. Applies to every lane that does not set its own. Leave it out to accept all languages, which is rarely what a person wants. Do not add a language the person did not mention only to have more sources. About a third of the sources do not state a language; the app judges those by their country and by the text of the story.'),
+ 'lanes':{'type':'array','minItems':1,'maxItems':50,'items':{'$ref':'#/$defs/lane'},'description':'The ingredients, in order of priority for stories that fit more than one. A feed that follows a single subject has one lane.'},
+ 'prefer':{'$ref':'#/$defs/prefer'},
+ 'discovery':{'type':'number','minimum':0,'maximum':1,'default':0.5,'description':'How far the feed strays from `prefer` INSIDE the lanes. 0 keeps to the preferred sources, 1 almost ignores the preferences and gives every allowed source a chance. It never brings in anything a lane does not allow. 0.2 for "only what I like", 0.5 normal, 0.8 for "surprise me". No effect without `prefer`.'},
+ 'exclude':{'$ref':'#/$defs/exclude'}},
+'examples':[],
+'$defs':{'lane':lane,'condition':cond,'exclude':exclude,'prefer':prefer,
+ 'topic':{'title':'Topics and subtopics','description':'Closed list. Use the counts by language to see whether a lane will have enough sources. "unstated" sources do not say their language; the app keeps those whose country or stories fit the feed. A language that is not in a line has fewer sources than those listed.','oneOf':topicDefs},
+ 'region':{'title':'Region','description':'Closed list. Country names are in English with underscores: "countries/united_kingdom", "countries/usa", "countries/south_korea", "countries/uae". A country missing here has no local sources; use `about` with its name.','enum':['global']+['countries/'+c for c in sorted(countries)]},
+ 'language':{'title':'Language code','type':'string','pattern':'^[a-z]{2,3}$','description':'ISO 639 code without country: "pt", never "pt-BR". Sources that state each of the larger ones: '+langText+'. Others work too and have fewer.','examples':['en','pt']},
+ 'media':{'title':'Format','oneOf':one([('text',N('MediaKind','text')+'Articles, news, blogs.'),('audio',N('MediaKind','audio')+'Podcasts.'),('video',N('MediaKind','video')+'YouTube channels.'),('forum',N('MediaKind','forum')+'Practically none: do not build a lane on it.')])},
+ 'nature':{'title':'How the content ages','oneOf':one([('periodic',N('Nature','periodic')+'Regular editions: weekly podcasts, columns, magazines.'),('current-sensitive',N('Nature','current-sensitive')+'News that is old tomorrow.'),('evergreen',N('Nature','evergreen')+'Still worth reading next year: essays, explanations, history.'),('personal',N('Nature','personal')+'One person\'s blog or diary.'),('archive',N('Nature','archive')+'Closed collections. Practically none.')])},
+ 'activity':{'title':'How often it posts','oneOf':one([('prolific',N('Activity','prolific')+'Several posts a day.'),('active',N('Activity','active')+'Posts regularly.'),('quiet',N('Activity','quiet')+'Posts now and then.'),('dormant',N('Activity','dormant')+'No recent posts when the catalogue was made. Its old stories may still be good.'),('unknown',N('Activity','unknown')+'Not known.')])}}}
+ex=[
+ {'format':'feedmine.recipe','version':1,'name':'Manhã sem barulho','languages':['pt','en'],'lanes':[
+  {'name':'Baleias','share':10,'from':{'about':['baleia','baleias','whale','whales']}},
+  {'name':'Ciência','share':50,'from':{'topic':['technology-science/earth-life-sciences','technology-science/space-astronomy'],'minQuality':70}},
+  {'name':'Brasil','share':30,'from':{'region':['countries/brazil'],'not':{'any':[{'topic':['sports','entertainment/true-crime-mystery','entertainment/celebrity-gossip']},{'media':['video']}]}},'exclude':{'words':['homicídio','assassinato']}},
+  {'name':'Fora da bolha','share':10,'from':{'topic':['arts-culture/architecture-design','arts-culture/mythology-folklore']}}],
+  'prefer':{'nature:evergreen':1.5,'editorial:distinctive':0.5},'discovery':0.5,'exclude':{'matching':{'topic':['religion-spirituality']},'words':['horóscopo','cupom']}},
+ {'format':'feedmine.recipe','version':1,'name':'Ideas, slowly','languages':['en'],'lanes':[
+  {'name':'My favourites','share':35,'from':{'names':['Quanta Magazine','Aeon','99% Invisible']}},
+  {'name':'Ideas and history','share':40,'from':{'any':[{'topic':['education-knowledge/law-ideas','education-knowledge/history']},{'tags':['philosophy','essays']}]}},
+  {'name':'Design','share':25,'from':{'topic':['arts-culture/architecture-design']}}],
+  'prefer':{'nature:evergreen':1.5,'editorial:specialist':1},'discovery':0.4},
+ {'format':'feedmine.recipe','version':1,'name':'Climate and the Amazon','languages':['en','pt','es'],'lanes':[{'name':'Climate and the Amazon','share':100,'from':{'all':[{'about':['climate','clima','deforestation','desmatamento','deforestación']},{'about':['Amazon rainforest','Amazônia','Amazonía']}]}}]},
+ {'format':'feedmine.recipe','version':1,'name':'World news, fast','languages':['en'],'lanes':[
+  {'name':'World','share':60,'from':{'topic':['news-current-affairs/world-news'],'media':['text'],'maxAgeHours':24}},
+  {'name':'Economy','share':25,'from':{'topic':['news-current-affairs/economy-markets'],'maxAgeHours':48}},
+  {'name':'A French view','share':15,'languages':['fr'],'from':{'region':['countries/france'],'topic':['news-current-affairs'],'maxAgeHours':48}}],
+  'prefer':{'editorial:reference':1.5},'discovery':0.3}]
+schema['examples']=ex
+text=json.dumps(schema,ensure_ascii=False,indent=2)
+if '--check' in sys.argv[1:]:
+    if not os.path.exists(OUT) or open(OUT,encoding='utf-8').read()!=text:
+        sys.exit(f'{os.path.relpath(OUT,ROOT)} does not match the catalogue: run scripts/recipe_schema.py')
+else:
+    open(OUT,'w',encoding='utf-8').write(text)
+    print('bytes',len(text.encode()),'compact',len(json.dumps(schema,ensure_ascii=False,separators=(',',':'))),'topics',len(topicDefs),'countries',len(countries))

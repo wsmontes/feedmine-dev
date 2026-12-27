@@ -1,0 +1,78 @@
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+from scripts.recipe_check import problems
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = ROOT / "Packages/FeedRuntimeV2/Tests/FeedDomainTests/RecipeFixtures"
+SCHEMA = ROOT / "feedmine/Resources/recipe-1.schema.json"
+
+
+def fixtures(kind):
+    return {path.name: json.loads(path.read_text(encoding="utf-8")) for path in sorted((FIXTURES / kind).glob("*.json"))}
+
+
+def recipe(**lane):
+    return {"format": "feedmine.recipe", "version": 1, "name": "x",
+            "lanes": [{"name": "x", "share": 1, "from": {}, **lane}]}
+
+
+def nested(levels):
+    condition = {"media": ["video"]}
+    for _ in range(levels - 1):
+        condition = {"not": condition}
+    return condition
+
+
+class RecipeSchemaTests(unittest.TestCase):
+    def test_every_valid_fixture_is_accepted(self):
+        valid = fixtures("valid")
+        self.assertEqual(len(valid), 27)
+        for name, value in valid.items():
+            with self.subTest(name):
+                self.assertEqual(problems(value), [])
+
+    def test_every_refused_fixture_is_refused_where_it_says(self):
+        refused = fixtures("refused")
+        self.assertEqual(len(refused), 16)
+        for name, value in refused.items():
+            with self.subTest(name):
+                self.assertEqual(sorted(value), ["at", "recipe"])
+                found = problems(value["recipe"])
+                self.assertTrue(any(p.startswith(value["at"]) for p in found), found)
+
+    def test_the_limits_themselves_are_accepted(self):
+        self.assertEqual(problems(recipe(**{"from": nested(5)})), [])
+        addresses = [f"https://example.com/{i}" for i in range(500)]
+        self.assertEqual(problems(recipe(**{"from": {"sources": addresses}})), [])
+
+    def test_the_depth_limit_also_holds_for_exclusions(self):
+        value = recipe()
+        value["exclude"] = {"matching": nested(6)}
+        self.assertTrue(problems(value)[0].startswith("exclude.matching.not.not.not.not.not: "))
+
+    def test_absurd_nesting_is_refused_without_crashing(self):
+        self.assertTrue(problems(recipe(**{"from": nested(5000)})))
+
+    def test_a_repeated_value_is_refused(self):
+        found = problems(recipe(**{"from": {"media": ["video", "video"]}}))
+        self.assertTrue(found[0].startswith("lanes[0].from.media: "), found)
+
+    def test_true_is_not_version_one(self):
+        self.assertTrue(problems({**recipe(), "version": True})[0].startswith("version: "))
+
+    def test_schema_matches_the_catalogue(self):
+        run = subprocess.run([sys.executable, str(ROOT / "scripts/recipe_schema.py"), "--check"],
+                             cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_compact_schema_fits_a_chat(self):
+        schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+        self.assertLess(len(json.dumps(schema, ensure_ascii=False, separators=(",", ":"))), 60_000)
+
+
+if __name__ == "__main__":
+    unittest.main()

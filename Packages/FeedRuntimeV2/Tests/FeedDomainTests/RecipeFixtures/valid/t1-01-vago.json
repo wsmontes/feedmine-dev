@@ -1,0 +1,61 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Café da manhã",
+  "languages": ["pt"],
+  "lanes": [
+    {
+      "name": "Notícias do dia",
+      "share": 30,
+      "from": {
+        "topic": ["news-current-affairs"],
+        "region": ["countries/brazil"],
+        "media": ["text"],
+        "maxAgeHours": 24
+      },
+      "exclude": {
+        "words": ["homicídio", "assassinato", "assassinado", "assassinada", "estupro", "chacina", "feminicídio"]
+      }
+    },
+    {
+      "name": "Ciência e natureza",
+      "share": 30,
+      "from": {
+        "topic": [
+          "technology-science/earth-life-sciences",
+          "technology-science/space-astronomy",
+          "nature-animals/wildlife-nature"
+        ],
+        "media": ["text"]
+      }
+    },
+    {
+      "name": "Cultura e história",
+      "share": 30,
+      "from": {
+        "topic": [
+          "arts-culture/books-literature",
+          "arts-culture/culture-heritage",
+          "arts-culture/visual-arts",
+          "education-knowledge/history"
+        ],
+        "media": ["text"]
+      }
+    },
+    {
+      "name": "Uma surpresa",
+      "share": 10,
+      "from": {
+        "topic": ["travel-transport/travel", "food-drink/cooking-recipes"],
+        "media": ["text"]
+      }
+    }
+  ],
+  "prefer": {
+    "nature:evergreen": 1,
+    "editorial:reference": 0.5
+  },
+  "exclude": {
+    "words": ["horóscopo", "cupom"]
+  }
+}

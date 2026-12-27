@@ -1,0 +1,28 @@
+{
+  "at": "lanes",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "Manhã sem barulho",
+    "languages": [
+      "pt",
+      "en"
+    ],
+    "prefer": {
+      "nature:evergreen": 1.5,
+      "editorial:distinctive": 0.5
+    },
+    "discovery": 0.5,
+    "exclude": {
+      "matching": {
+        "topic": [
+          "religion-spirituality"
+        ]
+      },
+      "words": [
+        "horóscopo",
+        "cupom"
+      ]
+    }
+  }
+}

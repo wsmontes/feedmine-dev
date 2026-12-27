@@ -1,0 +1,55 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Ideas, slowly",
+  "languages": [
+    "en"
+  ],
+  "lanes": [
+    {
+      "name": "My favourites",
+      "share": 35,
+      "from": {
+        "names": [
+          "Quanta Magazine",
+          "Aeon",
+          "99% Invisible"
+        ]
+      }
+    },
+    {
+      "name": "Ideas and history",
+      "share": 40,
+      "from": {
+        "any": [
+          {
+            "topic": [
+              "education-knowledge/law-ideas",
+              "education-knowledge/history"
+            ]
+          },
+          {
+            "tags": [
+              "philosophy",
+              "essays"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Design",
+      "share": 25,
+      "from": {
+        "topic": [
+          "arts-culture/architecture-design"
+        ]
+      }
+    }
+  ],
+  "prefer": {
+    "nature:evergreen": 1.5,
+    "editorial:specialist": 1
+  },
+  "discovery": 0.4
+}

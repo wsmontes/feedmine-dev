@@ -1,0 +1,125 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Só xadrez",
+  "languages": [
+    "pt",
+    "en"
+  ],
+  "lanes": [
+    {
+      "name": "Magnus Carlsen",
+      "share": 20,
+      "from": {
+        "any": [
+          {
+            "about": [
+              "Magnus Carlsen"
+            ]
+          },
+          {
+            "all": [
+              {
+                "about": [
+                  "Carlsen"
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "tags": [
+                      "chess"
+                    ]
+                  },
+                  {
+                    "about": [
+                      "chess",
+                      "xadrez",
+                      "FIDE"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Torneios e partidas",
+      "share": 50,
+      "from": {
+        "all": [
+          {
+            "any": [
+              {
+                "tags": [
+                  "chess"
+                ]
+              },
+              {
+                "about": [
+                  "chess",
+                  "xadrez",
+                  "FIDE"
+                ]
+              }
+            ]
+          },
+          {
+            "about": [
+              "tournament",
+              "tournaments",
+              "torneio",
+              "torneios",
+              "championship",
+              "campeonato",
+              "Olympiad",
+              "Olimpíada",
+              "Candidates",
+              "Candidatos",
+              "game",
+              "games",
+              "partida",
+              "partidas",
+              "annotated",
+              "comentada",
+              "comentadas"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Mais xadrez",
+      "share": 30,
+      "from": {
+        "any": [
+          {
+            "tags": [
+              "chess"
+            ]
+          },
+          {
+            "about": [
+              "chess",
+              "xadrez",
+              "FIDE"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "prefer": {
+    "editorial:specialist": 1.5
+  },
+  "exclude": {
+    "words": [
+      "camisa xadrez",
+      "saia xadrez",
+      "estampa xadrez",
+      "tecido xadrez"
+    ]
+  }
+}

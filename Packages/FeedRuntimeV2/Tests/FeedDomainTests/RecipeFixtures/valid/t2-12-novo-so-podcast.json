@@ -1,0 +1,46 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Drive: comedy and science",
+  "languages": ["en"],
+  "lanes": [
+    {
+      "name": "Radiolab and Hidden Brain",
+      "share": 10,
+      "from": {
+        "names": ["Radiolab", "Hidden Brain"],
+        "media": ["audio"]
+      }
+    },
+    {
+      "name": "Comedy",
+      "share": 45,
+      "from": {
+        "any": [
+          {"topic": ["entertainment/comedy-performance"]},
+          {"tags": ["comedy", "humor"]}
+        ],
+        "media": ["audio"]
+      }
+    },
+    {
+      "name": "Science",
+      "share": 45,
+      "from": {
+        "any": [
+          {"topic": ["technology-science/earth-life-sciences", "technology-science/space-astronomy"]},
+          {"tags": ["science"]}
+        ],
+        "media": ["audio"]
+      }
+    }
+  ],
+  "exclude": {
+    "matching": {
+      "any": [
+        {"topic": ["entertainment/true-crime-mystery"]},
+        {"tags": ["true crime"]}
+      ]
+    }
+  }
+}

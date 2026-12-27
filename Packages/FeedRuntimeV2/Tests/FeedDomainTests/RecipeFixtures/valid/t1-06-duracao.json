@@ -1,0 +1,27 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "História em espanhol",
+  "languages": ["es"],
+  "lanes": [
+    {
+      "name": "Mitologia",
+      "share": 20,
+      "from": {
+        "media": ["audio"],
+        "any": [
+          { "topic": ["arts-culture/mythology-folklore"] },
+          { "about": ["mitología", "mitologías", "mitos y leyendas", "mitológico", "mitológica"] }
+        ]
+      }
+    },
+    {
+      "name": "História",
+      "share": 80,
+      "from": {
+        "topic": ["education-knowledge/history"],
+        "media": ["audio"]
+      }
+    }
+  ]
+}
