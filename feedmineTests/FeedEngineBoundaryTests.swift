@@ -363,26 +363,71 @@ final class CatalogUpdateServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.paths.currentURL.path))
     }
 
-    /// An app that starts to read the topic finds a catalogue that is up to date and does not have it.
+    /// An app that starts to read the topic finds a synced catalogue, newer than its own, that does not have it.
     func testACurrentCatalogueWithoutTopicsIsStagedAgainOnce() async throws {
+        let fixture = try await CatalogUpdateFixture.make(
+            bundledFiles: ["Feeds/topic.opml": Self.opml(title: "Original", url: "https://example.com/original.xml", topic: "Food")],
+            bundledRevision: 2
+        )
+        defer { fixture.cleanup() }
+        try fixture.writeRemote(
+            files: ["Feeds/topic.opml": Self.opml(title: "Newer", url: "https://example.com/newer.xml", topic: "Sports")],
+            revision: 3, sourceCount: 1
+        )
+        let service = CatalogUpdateService(
+            paths: fixture.paths, remoteRootURL: fixture.remoteURL, transport: LocalCatalogUpdateTransport()
+        )
+        _ = try await service.updateIfAvailable()
+        let synced = try XCTUnwrap(fixture.paths.activeSnapshot()).catalogURL
+        XCTAssertNotEqual(synced, fixture.paths.bundledCatalogURL)
+        try await DatabaseQueue(path: synced.path).write { try $0.execute(sql: "ALTER TABLE catalog_source DROP COLUMN topic") }
+
+        let first = try await service.updateIfAvailable()
+        XCTAssertEqual(first, .updated(fromRevision: 3, toRevision: 3, changedFiles: 0, deletedFiles: 0))
+        XCTAssertEqual(try OPMLParser.loadCatalog(at: synced).sources.map(\.topic), ["sports"])
+        let second = try await service.updateIfAvailable()
+        XCTAssertEqual(second, .current(revision: 3))
+    }
+
+    /// An app update can bring the revision its reader had already synced. Its own copy has what this version reads,
+    /// at once and without the network.
+    func testTheCatalogueInTheAppWinsOverASyncedOneOfTheSameRevision() async throws {
         let fixture = try await CatalogUpdateFixture.make(
             bundledFiles: ["Feeds/topic.opml": Self.opml(title: "Original", url: "https://example.com/original.xml", topic: "Sports")],
             bundledRevision: 3
         )
         defer { fixture.cleanup() }
         try fixture.copyBundledManifestAndFilesToRemote()
-        let bundled = try XCTUnwrap(fixture.paths.activeSnapshot()).catalogURL
-        try await DatabaseQueue(path: bundled.path).write { try $0.execute(sql: "ALTER TABLE catalog_source DROP COLUMN topic") }
-        let service = CatalogUpdateService(
-            paths: fixture.paths, remoteRootURL: fixture.remoteURL, transport: LocalCatalogUpdateTransport()
+        let bundled = try XCTUnwrap(fixture.paths.bundledCatalogURL)
+        try FileManager.default.createDirectory(at: fixture.paths.managedRootURL, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: fixture.remoteURL, to: fixture.paths.currentURL)
+        let synced = fixture.paths.currentURL.appendingPathComponent("catalog.sqlite")
+        try FileManager.default.copyItem(at: bundled, to: synced)
+        try await DatabaseQueue(path: synced.path).write { try $0.execute(sql: "ALTER TABLE catalog_source DROP COLUMN topic") }
+        let alone = CatalogRuntimePaths(
+            managedRootURL: fixture.paths.managedRootURL, bundledFeedsURL: nil, bundledCatalogURL: nil,
+            bundledManifestURL: nil, publicKeyHex: fixture.paths.publicKeyHex
         )
+        XCTAssertEqual(alone.activeSnapshot()?.catalogURL, synced, "the synced one is valid")
 
-        let first = try await service.updateIfAvailable()
-        XCTAssertEqual(first, .updated(fromRevision: 3, toRevision: 3, changedFiles: 0, deletedFiles: 0))
-        let active = try XCTUnwrap(fixture.paths.activeSnapshot())
-        XCTAssertEqual(try OPMLParser.loadCatalog(at: active.catalogURL).sources.map(\.topic), ["sports"])
-        let second = try await service.updateIfAvailable()
-        XCTAssertEqual(second, .current(revision: 3))
+        XCTAssertEqual(fixture.paths.activeSnapshot()?.catalogURL, bundled)
+        let outcome = try await CatalogUpdateService(
+            paths: fixture.paths, remoteRootURL: fixture.remoteURL, transport: LocalCatalogUpdateTransport()
+        ).updateIfAvailable()
+        XCTAssertEqual(outcome, .current(revision: 3))
+    }
+
+    /// The feed on screen is emptied and filled again only for a catalogue with other sources.
+    @MainActor
+    func testTheSameRevisionBuiltAgainDoesNotReloadTheFeed() async throws {
+        let store = try FeedStore(inMemory: true)
+        let loader = FeedLoader(store: store)
+        store.registry.sources = [FeedSource(title: "Mine", url: "https://mine.example/feed", category: "News")]
+
+        await loader.catalogUpdateEnded(.updated(fromRevision: 3, toRevision: 3, changedFiles: 0, deletedFiles: 0))
+        XCTAssertEqual(store.registry.sources.map(\.title), ["Mine"])
+        await loader.catalogUpdateEnded(.updated(fromRevision: 3, toRevision: 4, changedFiles: 1, deletedFiles: 0))
+        XCTAssertGreaterThan(store.registry.sources.count, 70_000)
     }
 
     func testManifestRejectsPathTraversal() {

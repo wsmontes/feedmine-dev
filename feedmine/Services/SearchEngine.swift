@@ -422,8 +422,7 @@ final class SearchEngine {
         )
         let joinedName = expression.joinedName.map(SearchExpression.normalized)
         let results: [SourceSearchResult] = (try? await catalogDB.read { db in
-            // A catalogue built by an earlier version has no topics yet.
-            let topic = try db.columns(in: "catalog_source").contains { $0.name == "topic" } ? "s.topic" : "NULL"
+            let topic = try SQLiteCatalogCompiler.hasTopics(db) ? "s.topic" : "NULL"
             let rows = try Row.fetchAll(db, sql: """
                 SELECT
                     s.id, s.title, s.request_url, s.site_url, s.display_host,

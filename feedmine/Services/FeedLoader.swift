@@ -691,23 +691,27 @@ final class FeedLoader {
         catalogUpdateTask = Task(priority: .background) { [weak self] in
             guard let self else { return }
             do {
-                let outcome = try await CatalogUpdateService.shared.updateIfAvailable()
-                switch outcome {
-                case .current(let revision):
-                    FeedMetrics.event("CatalogUpdate.current", "revision=\(revision)")
-                case .updated(let from, let to, let changed, let deleted):
-                    FeedMetrics.event(
-                        "CatalogUpdate.activated",
-                        "from=\(from) to=\(to) changed=\(changed) deleted=\(deleted)"
-                    )
-                    await store.reloadActiveCatalogAfterUpdate()
-                }
+                await catalogUpdateEnded(try await CatalogUpdateService.shared.updateIfAvailable())
             } catch {
                 // The previous local snapshot stays active for every failure:
                 // offline, bad manifest, checksum mismatch, or compile error.
                 Log.feed.error("Catalog update kept local snapshot: \(error.localizedDescription)")
             }
             catalogUpdateTask = nil
+        }
+    }
+
+    func catalogUpdateEnded(_ outcome: CatalogUpdateOutcome) async {
+        switch outcome {
+        case .current(let revision):
+            FeedMetrics.event("CatalogUpdate.current", "revision=\(revision)")
+        case .updated(let from, let to, let changed, let deleted):
+            FeedMetrics.event(
+                "CatalogUpdate.activated",
+                "from=\(from) to=\(to) changed=\(changed) deleted=\(deleted)"
+            )
+            // Reloading empties the feed on screen. With the same sources, the next launch reads it soon enough.
+            if from != to { await store.reloadActiveCatalogAfterUpdate() }
         }
     }
 

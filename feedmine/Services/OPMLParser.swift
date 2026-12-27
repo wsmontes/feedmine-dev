@@ -81,7 +81,7 @@ struct OPMLParser {
             let columns = Set(try db.columns(in: "catalog_source").map(\.name))
             let contacts = ["contact_email", "contact_name", "contact_source", "contact_type"]
                 .map { columns.contains($0) ? $0 : "NULL" }.joined(separator: ", ")
-            let topicColumn = columns.contains("topic") ? "topic" : "NULL"
+            let topicColumn = try SQLiteCatalogCompiler.hasTopics(db) ? "topic" : "NULL"
             let rows = try Row.fetchCursor(db, sql: """
                 SELECT id, key, title, declared_url, media_kind, language, description, tags, nature, activity,
                        quality_score, default_enabled, \(contacts), site_url, \(topicColumn)

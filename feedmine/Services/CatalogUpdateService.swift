@@ -233,7 +233,8 @@ struct CatalogRuntimePaths: Sendable {
 
         switch (bundled, local) {
         case let (bundle?, local?):
-            return local.manifest.revision >= bundle.manifest.revision ? local : bundle
+            // The same revision says the same in both, and the one in the app was built by this version of it.
+            return local.manifest.revision > bundle.manifest.revision ? local : bundle
         case let (bundle?, nil):
             return bundle
         case let (nil, local?):
@@ -316,6 +317,7 @@ struct URLSessionCatalogUpdateTransport: CatalogUpdateTransport {
 
 enum CatalogUpdateOutcome: Equatable, Sendable {
     case current(revision: Int)
+    /// From a revision to itself when only the database was built again, with the same sources.
     case updated(fromRevision: Int, toRevision: Int, changedFiles: Int, deletedFiles: Int)
 }
 
@@ -398,8 +400,9 @@ actor CatalogUpdateService {
             guard remote.files == active.manifest.files else {
                 throw CatalogUpdateError.revisionCollision(remote.revision)
             }
-            // One that an earlier version of the app built is staged again, to be given its topics.
-            guard SQLiteCatalogCompiler.lacksTopics(at: active.catalogURL) else {
+            // A synced one that an earlier version of the app built is staged again, to be given its topics.
+            guard active.catalogURL != paths.bundledCatalogURL,
+                  SQLiteCatalogCompiler.lacksTopics(at: active.catalogURL) else {
                 return .current(revision: remote.revision)
             }
         }

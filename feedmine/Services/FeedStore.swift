@@ -1453,8 +1453,7 @@ final class FeedStore {
                 )
                 let sourceCandidateLimit = max(5_000, candidateLimit * 4)
                 let rows = try catalog.read { db in
-                    // A catalogue built by an earlier version has no topics yet.
-                    let topic = try db.columns(in: "catalog_source").contains { $0.name == "topic" } ? "s.topic" : "NULL"
+                    let topic = try SQLiteCatalogCompiler.hasTopics(db) ? "s.topic" : "NULL"
                     return try Row.fetchAll(db, sql: """
                         WITH source_candidates AS (
                             SELECT *

@@ -69,7 +69,7 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
         for column in ["contact_email", "contact_name", "contact_source", "contact_type"] where !present.contains(column) {
             try db.execute(sql: "ALTER TABLE catalog_source ADD COLUMN \(column) TEXT")
         }
-        if !present.contains("topic") { try addTopics(from: scanner, db: db) }
+        if try !hasTopics(db) { try addTopics(from: scanner, db: db) }
 
         var parents: [Int64: Int64] = [:]
         var nodes: [Int64: (key: String, name: String, kind: Int, language: String?, sourceCount: Int)] = [:]
@@ -210,14 +210,16 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
         )
     }
 
-    /// Whether a database was built before sources carried their topic. One that cannot be read is not said to be.
+    /// A catalogue built by an earlier version of the app has no column for the topic.
+    static func hasTopics(_ db: Database) throws -> Bool {
+        try db.columns(in: "catalog_source").contains { $0.name == "topic" }
+    }
+
+    /// The same of a file. One that cannot be read is not said to lack them.
     static func lacksTopics(at url: URL) -> Bool {
         var configuration = Configuration()
         configuration.readonly = true
-        let columns = try? DatabaseQueue(path: url.path, configuration: configuration).read { db in
-            try db.columns(in: "catalog_source").map(\.name)
-        }
-        return columns.map { !$0.contains("topic") } ?? false
+        return (try? DatabaseQueue(path: url.path, configuration: configuration).read { try !hasTopics($0) }) ?? false
     }
 
     /// Files that did not change say it too, so all of them are read. Nothing else of a source is written again.
