@@ -20,12 +20,20 @@ KNOWN = {"type", "additionalProperties", "required", "properties", "patternPrope
          "maxItems", "uniqueItems", "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum",
          "maxProperties", "minProperties", "const", "enum", "pattern", "format", "oneOf", "$ref", "title",
          "description", "examples", "default", "$schema", "$id", "$defs"}
+# "format": "uri" for the addresses of feeds: with a host and no spaces. RecipeReader.swift has the same expression.
+ADDRESS = (r"""^https?://([^\s\x00-\x20/?#@]*@)?(\[[0-9A-Fa-f:.]+\]|[^\s\x00-\x20/?#@:\[\]<>"%{}|\\^`]+)"""
+           r"""(:[0-9]*)?([/?#][^\s\x00-\x20]*)?$""")
 TYPES = {"object": dict, "array": list, "string": str, "integer": int, "number": (int, float)}
 
 
 def is_a(value, kind):
     # Python counts true and false as integers; JSON does not.
     return isinstance(value, TYPES[kind]) and not isinstance(value, bool)
+
+
+def matches(pattern, text):
+    # In a schema "$" is the end of the text; in Python it also matches before a final line break.
+    return re.search(re.sub(r"\$$", r"\\Z", pattern), text)
 
 
 def join(path, key):
@@ -54,8 +62,10 @@ def check(value, schema, path):
     if isinstance(value, str):
         if not schema.get("minLength", 0) <= len(value) <= schema.get("maxLength", len(value)):
             say("too short or too long")
-        if "pattern" in schema and not re.search(schema["pattern"], value):
+        if "pattern" in schema and not matches(schema["pattern"], value):
             say(f"{value!r} is not written as expected")
+        elif schema.get("format") == "uri" and not matches(ADDRESS, value):
+            say(f"{value!r} is not a complete address")
     if is_a(value, "number"):
         if (not schema.get("minimum", value) <= value <= schema.get("maximum", value)
                 or "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]):
@@ -75,7 +85,7 @@ def check(value, schema, path):
             say("too few or too many fields")
         for key, item in value.items():
             rules = [schema["properties"][key]] if key in schema.get("properties", {}) else []
-            rules += [rule for pattern, rule in schema.get("patternProperties", {}).items() if re.search(pattern, key)]
+            rules += [rule for pattern, rule in schema.get("patternProperties", {}).items() if matches(pattern, key)]
             for rule in rules:
                 found += check(item, rule, join(path, key))
             if not rules and schema.get("additionalProperties") is False:
@@ -110,6 +120,9 @@ def conditions(recipe):
 
 
 def problems(recipe):
+    # A newer format may hold anything, so its other fields are not judged, not even how deep they nest.
+    if isinstance(recipe, dict) and is_a(recipe.get("version"), "integer") and recipe["version"] > 1:
+        return ["version: this recipe is from a newer version of FeedMine"]
     addresses = 0
     over = []
     for condition, path, level in conditions(recipe):
@@ -121,9 +134,6 @@ def problems(recipe):
             addresses += len(sources)
             if addresses > MAX_ADDRESSES and not over:
                 over = [f"{path}.sources: more than {MAX_ADDRESSES} addresses in the recipe"]
-    # A newer format may hold anything, so its other fields are not judged.
-    if isinstance(recipe, dict) and is_a(recipe.get("version"), "integer") and recipe["version"] > 1:
-        return ["version: this recipe is from a newer version of FeedMine"]
     return check(recipe, SCHEMA, "") + over
 
 

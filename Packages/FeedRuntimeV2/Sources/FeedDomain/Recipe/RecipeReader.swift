@@ -1,0 +1,378 @@
+import Foundation
+
+/// Reads a recipe and says everything that is wrong with it.
+///
+/// The JSON is walked by hand because `Codable` ignores unknown fields and stops at the first error, and a rule
+/// that is ignored in silence is the one thing a recipe must never have. `scripts/recipe_check.py` applies the
+/// same rules with the schema alone.
+public enum RecipeReader {
+    static let maximumBytes = 1 << 20
+    static let maximumLanes = 50
+    static let maximumAddresses = 500
+    static let maximumDepth = 5
+    /// Beyond this nobody reads the report, and a hostile file could make it as long as it likes.
+    static let maximumProblems = 100
+
+    /// - Parameter isStored: the recipe is already the reader's own. A topic or region that has since left the
+    ///   catalogue is then kept, and its lane is empty, rather than losing the whole feed.
+    /// - Throws: `RecipeProblems`.
+    public static func read(_ data: Data, vocabulary: RecipeVocabulary, isStored: Bool = false) throws -> FeedRecipe {
+        // What the app wrote itself may have grown past the limit by its line breaks, and must still open.
+        guard isStored || data.count <= maximumBytes else {
+            throw RecipeProblems(all: [RecipeProblem(path: "", message: "the file is larger than 1 MB")])
+        }
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            let detail = (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String
+            let message = "this is not valid JSON" + (detail.map { ". \($0)" } ?? "")
+            throw RecipeProblems(all: [RecipeProblem(path: "", message: message)])
+        }
+        guard let object = parsed as? NSDictionary else {
+            throw RecipeProblems(all: [RecipeProblem(path: "", message: "a recipe is one JSON object, { }")])
+        }
+        // A newer format may hold anything, so nothing else in it is judged.
+        if let version = number(object["version"]), version >= Double(FeedRecipe.version + 1) {
+            throw RecipeProblems(all: [
+                RecipeProblem(path: "version", message: "this recipe is from a newer version of FeedMine"),
+            ])
+        }
+        var walk = Walk(vocabulary: vocabulary, isStored: isStored)
+        let recipe = walk.recipe(object)
+        guard walk.problems.isEmpty else { throw RecipeProblems(all: walk.problems) }
+        return recipe
+    }
+
+    /// JSON tells true from 1, `NSNumber` does not.
+    fileprivate static func number(_ value: Any?) -> Double? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number.doubleValue
+    }
+}
+
+/// What it returns is only good when `problems` is empty.
+///
+/// Objects stay `NSDictionary`: turning one into a Swift dictionary stops the app when two keys differ only in how
+/// an accent is encoded.
+private struct Walk {
+    let vocabulary: RecipeVocabulary
+    let isStored: Bool
+    private(set) var problems: [RecipeProblem] = []
+    private var addresses = 0
+    private var saidTooManyAddresses = false
+
+    init(vocabulary: RecipeVocabulary, isStored: Bool) {
+        self.vocabulary = vocabulary
+        self.isStored = isStored
+    }
+
+    // MARK: - The document
+
+    mutating func recipe(_ object: NSDictionary) -> FeedRecipe {
+        if let format = object["format"] {
+            if format as? String != FeedRecipe.format { say("format", "must be \"\(FeedRecipe.format)\"") }
+        } else {
+            say("format", "missing; it must be \"\(FeedRecipe.format)\"")
+        }
+        if let version = object["version"] {
+            if RecipeReader.number(version) != Double(FeedRecipe.version) {
+                say("version", "must be the number \(FeedRecipe.version)")
+            }
+        } else {
+            say("version", "missing; it must be \(FeedRecipe.version)")
+        }
+        let name = name(object, "", most: 80)
+        let languages = values(object, "languages", "", .language, most: 30)
+        let lanes = items(object, "lanes", "", most: RecipeReader.maximumLanes, isRequired: true)
+            .map { lane($0.value, $0.path) }
+        let recipe = FeedRecipe(
+            name: name, languages: languages, lanes: lanes, prefer: prefer(object, ""),
+            discovery: discovery(object, ""), exclude: exclude(object, "")
+        )
+        checkFields(object, "", ["format", "version", "name", "languages", "lanes", "prefer", "discovery", "exclude"])
+        return recipe
+    }
+
+    private mutating func lane(_ value: Any, _ path: String) -> FeedRecipe.Lane {
+        var lane = FeedRecipe.Lane(name: "", share: 0)
+        guard let object = object(value, path) else { return lane }
+        lane.name = name(object, path, most: 60)
+        let sharePath = join(path, "share")
+        if let value = object["share"] {
+            if let share = RecipeReader.number(value) {
+                lane.share = share
+                if !(share > 0 && share <= 1000) { say(sharePath, "must be more than 0 and at most 1000") }
+            } else {
+                say(sharePath, "must be a number")
+            }
+        } else {
+            say(sharePath, "missing; it is the size of the lane, a number")
+        }
+        if let from = object["from"] {
+            lane.from = condition(from, join(path, "from"), level: 1)
+        } else {
+            say(join(path, "from"), "missing; use {} to accept everything")
+        }
+        lane.languages = values(object, "languages", path, .language, most: 30)
+        lane.exclude = exclude(object, path)
+        lane.prefer = prefer(object, path)
+        lane.discovery = discovery(object, path)
+        checkFields(object, path, ["name", "share", "from", "languages", "exclude", "prefer", "discovery"])
+        return lane
+    }
+
+    private mutating func condition(_ value: Any, _ path: String, level: Int) -> FeedRecipe.Condition {
+        var condition = FeedRecipe.Condition()
+        guard let object = object(value, path) else { return condition }
+        guard level <= RecipeReader.maximumDepth else {
+            say(path, "conditions nest more than \(RecipeReader.maximumDepth) levels")
+            return condition
+        }
+        condition.names = texts(object, "names", path, most: 200, longest: 120)
+        condition.topic = values(object, "topic", path, .topic, most: 50)
+        condition.tags = texts(object, "tags", path, most: 50, longest: 80)
+        condition.region = values(object, "region", path, .region, most: 50)
+        condition.language = values(object, "language", path, .language, most: 50)
+        condition.media = values(object, "media", path, .media, most: 50)
+        condition.nature = values(object, "nature", path, .nature, most: 50)
+        condition.activity = values(object, "activity", path, .activity, most: 50)
+        condition.minQuality = integer(object, "minQuality", path, 0...100)
+        condition.sources = sources(object, path)
+        condition.about = texts(object, "about", path, most: 200, longest: 80)
+        condition.maxAgeHours = integer(object, "maxAgeHours", path, 1...8760)
+        // `not` before the lists: the addresses are counted in the order of recipe_check.py.
+        condition.not = object["not"].map { self.condition($0, join(path, "not"), level: level + 1) }
+        condition.all = items(object, "all", path, most: 20).map { self.condition($0.value, $0.path, level: level + 1) }
+        condition.any = items(object, "any", path, most: 20).map { self.condition($0.value, $0.path, level: level + 1) }
+        checkFields(object, path, [
+            "names", "topic", "tags", "region", "language", "media", "nature", "activity", "minQuality", "sources",
+            "about", "maxAgeHours", "all", "any", "not",
+        ])
+        return condition
+    }
+
+    private mutating func exclude(_ owner: NSDictionary, _ path: String) -> FeedRecipe.Exclusion {
+        let path = join(path, "exclude")
+        guard let value = owner["exclude"], let object = object(value, path) else { return FeedRecipe.Exclusion() }
+        if object.count == 0 { say(path, "is empty; leave it out, or give it \"matching\" or \"words\"") }
+        let matching = object["matching"].map { condition($0, join(path, "matching"), level: 1) }
+        let words = texts(object, "words", path, most: 200, longest: 80)
+        checkFields(object, path, ["matching", "words"])
+        return FeedRecipe.Exclusion(matching: matching, words: words)
+    }
+
+    private mutating func prefer(_ owner: NSDictionary, _ path: String) -> [String: Double] {
+        let path = join(path, "prefer")
+        guard let value = owner["prefer"], let object = object(value, path) else { return [:] }
+        if object.count > 100 { say(path, "has \(object.count) entries; the most is 100") }
+        let vocabulary = vocabulary
+        var weights: [String: Double] = [:]
+        for key in keys(object) {
+            let place = join(path, key)
+            guard vocabulary.accepts(preference: key) else {
+                say(place, Self.preferenceAdvice(key, vocabulary))
+                continue
+            }
+            guard let weight = RecipeReader.number(object[key]), (-3...3).contains(weight) else {
+                say(place, "must be a number from -3 to 3")
+                continue
+            }
+            // No weight and a weight of zero are the same recipe.
+            if weight != 0 { weights[key] = weight }
+        }
+        return weights
+    }
+
+    private mutating func sources(_ owner: NSDictionary, _ path: String) -> [String] {
+        let place = join(path, "sources")
+        let count = (owner["sources"] as? NSArray)?.count ?? 0
+        addresses += count
+        if addresses > RecipeReader.maximumAddresses, !saidTooManyAddresses {
+            saidTooManyAddresses = true
+            // A list that is too long by itself says so already.
+            if count <= RecipeReader.maximumAddresses {
+                say(place, "more than \(RecipeReader.maximumAddresses) addresses in the recipe")
+            }
+        }
+        return texts(owner, "sources", path, most: RecipeReader.maximumAddresses) { value in
+            RecipeVocabulary.matches(value, Self.address)
+                ? nil : "\(quoted(value)) is not a complete http:// or https:// address"
+        }
+    }
+
+    /// With a host and no spaces. The same expression is in recipe_check.py.
+    private static let address = ##"^https?://([^\s\x00-\x20/?#@]*@)?(\[[0-9A-Fa-f:.]+\]|[^\s\x00-\x20/?#@:\[\]<>"%{}|\\^`]+)(:[0-9]*)?([/?#][^\s\x00-\x20]*)?$"##
+
+    // MARK: - Fields
+
+    private mutating func name(_ owner: NSDictionary, _ path: String, most: Int) -> String {
+        let place = join(path, "name")
+        guard let value = owner["name"] else {
+            say(place, "missing")
+            return ""
+        }
+        guard let name = value as? String else {
+            say(place, "must be text")
+            return ""
+        }
+        if !(1...most).contains(name.unicodeScalars.count) { say(place, "must have 1 to \(most) characters") }
+        return name
+    }
+
+    private mutating func discovery(_ owner: NSDictionary, _ path: String) -> Double? {
+        guard let value = owner["discovery"] else { return nil }
+        guard let discovery = RecipeReader.number(value), (0...1).contains(discovery) else {
+            say(join(path, "discovery"), "must be a number from 0 to 1")
+            return nil
+        }
+        return discovery
+    }
+
+    private mutating func integer(
+        _ owner: NSDictionary, _ key: String, _ path: String, _ range: ClosedRange<Int>
+    ) -> Int? {
+        guard let value = owner[key] else { return nil }
+        guard let number = RecipeReader.number(value), let whole = Int(exactly: number), range.contains(whole) else {
+            say(join(path, key), "must be a whole number from \(range.lowerBound) to \(range.upperBound)")
+            return nil
+        }
+        return whole
+    }
+
+    /// Free text.
+    private mutating func texts(
+        _ owner: NSDictionary, _ key: String, _ path: String, most: Int, longest: Int
+    ) -> [String] {
+        texts(owner, key, path, most: most) { value in
+            (2...longest).contains(value.unicodeScalars.count)
+                ? nil : "\(quoted(value)) must have 2 to \(longest) characters"
+        }
+    }
+
+    /// Values from the schema.
+    private mutating func values(
+        _ owner: NSDictionary, _ key: String, _ path: String, _ field: RecipeVocabulary.Field, most: Int
+    ) -> [String] {
+        // Only these two follow the catalogue; the others are part of the format.
+        let mayBeGone = isStored && (field == .topic || field == .region)
+        return texts(owner, key, path, most: most) { [vocabulary] value in
+            mayBeGone || vocabulary.accepts(value, for: field) ? nil : Self.advice(value, field, vocabulary)
+        }
+    }
+
+    /// - Parameter problem: what is wrong with one value, nil when nothing is.
+    private mutating func texts(
+        _ owner: NSDictionary, _ key: String, _ path: String, most: Int, problem: (String) -> String?
+    ) -> [String] {
+        var values: [String] = []
+        // Bytes, not `String`: Swift takes two encodings of an accent for one text, the schema does not.
+        var seen: Set<[UInt8]> = []
+        var saidRepeated = false
+        for item in items(owner, key, path, most: most) {
+            guard !isFull else { break }
+            guard let value = item.value as? String else {
+                say(item.path, "must be text")
+                continue
+            }
+            if let problem = problem(value) { say(item.path, problem) }
+            if !seen.insert(Array(value.utf8)).inserted, !saidRepeated {
+                saidRepeated = true
+                say(join(path, key), "\(quoted(value)) is repeated")
+            }
+            values.append(value)
+        }
+        return values
+    }
+
+    private mutating func items(
+        _ owner: NSDictionary, _ key: String, _ path: String, most: Int, isRequired: Bool = false
+    ) -> [(value: Any, path: String)] {
+        let place = join(path, key)
+        guard let value = owner[key] else {
+            if isRequired { say(place, "missing") }
+            return []
+        }
+        guard let list = value as? NSArray else {
+            say(place, "must be a list, [ ]")
+            return []
+        }
+        if list.count == 0 { say(place, isRequired ? "needs at least one" : "is empty; leave it out") }
+        if list.count > most { say(place, "has \(list.count) items; the most is \(most)") }
+        return list.enumerated().map { ($0.element, "\(place)[\($0.offset)]") }
+    }
+
+    private mutating func object(_ value: Any, _ path: String) -> NSDictionary? {
+        if let object = value as? NSDictionary { return object }
+        say(path, "must be an object, { }")
+        return nil
+    }
+
+    private mutating func checkFields(_ object: NSDictionary, _ path: String, _ known: [String]) {
+        for key in keys(object) where !known.contains(key) {
+            // "topics" or "Topic" for "topic"; anything further away gets the whole list.
+            let folded = key.lowercased()
+            let close = known.first { folded == $0.lowercased() || folded == $0.lowercased() + "s" || folded + "s" == $0 }
+            say(join(path, key), "unknown field. " + (close.map { "Did you mean \"\($0)\"?" }
+                ?? "The fields here are \(known.joined(separator: ", "))"))
+        }
+    }
+
+    // MARK: - Words
+
+    private var isFull: Bool { problems.count >= RecipeReader.maximumProblems }
+
+    private mutating func say(_ path: String, _ message: @autoclosure () -> String) {
+        guard !isFull else { return }
+        problems.append(RecipeProblem(path: path, message: message()))
+    }
+
+    private static func advice(
+        _ value: String, _ field: RecipeVocabulary.Field, _ vocabulary: RecipeVocabulary
+    ) -> String {
+        let all = vocabulary.values(of: field)
+        if all.isEmpty {
+            let base = String(value.lowercased().prefix { $0 != "-" && $0 != "_" })
+            let example = base != value && vocabulary.accepts(base, for: field) ? base : nil
+            return "\(quoted(value)) is not a \(field.rawValue) code. "
+                + (example.map { "Did you mean \"\($0)\"?" } ?? "Write it as in \"en\" or \"pt\", without the country")
+        }
+        let unknown = "\(quoted(value)) is not a known \(field.rawValue). "
+        if all.count <= 10 { return unknown + "Use \(listed(all))" }
+        let close = vocabulary.closest(to: value, in: field)
+        return unknown + (close.isEmpty
+            ? "Use one of the values listed in the schema under \"\(field.rawValue)\"" : "Did you mean \(listed(close))?")
+    }
+
+    private static func preferenceAdvice(_ key: String, _ vocabulary: RecipeVocabulary) -> String {
+        let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
+        if parts.count == 2, let field = RecipeVocabulary.Field(rawValue: parts[0]) {
+            let close = vocabulary.closest(to: parts[1], in: field).map { "\(field.rawValue):\($0)" }
+                .filter(vocabulary.accepts(preference:))
+            if !close.isEmpty { return "unknown preference. Did you mean \(listed(close))?" }
+        }
+        return "unknown preference. Keys are written \"topic:sports\", \"media:video\", \"nature:evergreen\", "
+            + "\"region:global\" or \"editorial:reference\", with the values listed in the schema"
+    }
+
+    private static func listed(_ values: [String]) -> String {
+        let quoted = values.map { "\"\($0)\"" }
+        guard let last = quoted.last, quoted.count > 1 else { return quoted.first ?? "" }
+        return quoted.dropLast().joined(separator: ", ") + " or " + last
+    }
+}
+
+/// Sorted, so that the same file always gives the same report.
+private func keys(_ object: NSDictionary) -> [String] {
+    object.allKeys.compactMap { $0 as? String }.sorted()
+}
+
+private func join(_ path: String, _ key: String) -> String {
+    path.isEmpty ? shortened(key) : "\(path).\(shortened(key))"
+}
+
+private func quoted(_ value: String) -> String { "\"\(shortened(value))\"" }
+
+private func shortened(_ value: String) -> String {
+    value.unicodeScalars.count > 60 ? String(String.UnicodeScalarView(value.unicodeScalars.prefix(60))) + "…" : value
+}

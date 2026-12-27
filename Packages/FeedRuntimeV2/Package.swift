@@ -73,7 +73,8 @@ let package = Package(
         .testTarget(
             name: "FeedDomainTests",
             dependencies: ["FeedDomain"],
-            path: "Tests/FeedDomainTests"
+            path: "Tests/FeedDomainTests",
+            resources: [.copy("RecipeFixtures")]
         ),
         .testTarget(
             name: "FeedStorageTests",

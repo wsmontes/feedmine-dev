@@ -64,6 +64,25 @@ class RecipeSchemaTests(unittest.TestCase):
     def test_true_is_not_version_one(self):
         self.assertTrue(problems({**recipe(), "version": True})[0].startswith("version: "))
 
+    def test_a_newer_version_is_the_only_problem(self):
+        newer = ["version: this recipe is from a newer version of FeedMine"]
+        self.assertEqual(problems({**recipe(), "version": 2}), newer)
+        self.assertEqual(problems({**recipe(**{"from": nested(6)}), "version": 2, "mood": "calm"}), newer)
+
+    def test_patterns_cover_the_whole_text(self):
+        self.assertTrue(problems({**recipe(), "languages": ["pt\n"]})[0].startswith("languages[0]: "))
+        self.assertTrue(problems({**recipe(), "prefer": {"media:video\n": 1}})[0].startswith("prefer.media:video"))
+
+    def test_an_address_is_a_real_one(self):
+        for address in ["http://", "https://a b", "https://a.com/x y", "https:///feed", "https://a.com/\n",
+                        "https://?q=1", "https://:80/", "ftp://a.com", "https://user@/x"]:
+            with self.subTest(address):
+                found = problems(recipe(**{"from": {"sources": [address]}}))
+                self.assertTrue(found and found[0].startswith("lanes[0].from.sources[0]: "), found)
+        good = ["http://a.com", "https://a.com:8080/feed.xml?a=1&b=c#d", "https://user:pw@a.com/", "https://[::1]/x",
+                "https://münchen.de/ação"]
+        self.assertEqual(problems(recipe(**{"from": {"sources": good}})), [])
+
     def test_schema_matches_the_catalogue(self):
         run = subprocess.run([sys.executable, str(ROOT / "scripts/recipe_schema.py"), "--check"],
                              cwd=ROOT, capture_output=True, text=True)
