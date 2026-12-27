@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 struct RecipeEntry: Identifiable {
     enum Start {
-        case file(URL), paste, edit(FeedRecipe)
+        case file(URL), paste, edit(FeedRecipe), answer(String), create, mix
     }
     let id = UUID()
     let start: Start
@@ -22,6 +22,14 @@ struct RecipeActions: View {
             Label("Paste recipe", systemImage: "doc.on.clipboard")
         }
         .accessibilityIdentifier("recipe-paste")
+        Button { loader.incomingRecipe = RecipeEntry(.create) } label: {
+            Label("Create with AI", systemImage: "sparkles")
+        }
+        .accessibilityIdentifier("recipe-create-ai")
+        Button { loader.incomingRecipe = RecipeEntry(.mix) } label: {
+            Label("Mix feeds", systemImage: "slider.horizontal.3")
+        }
+        .accessibilityIdentifier("recipe-mix")
         if let recipe = loader.activeRecipe {
             Button { loader.incomingRecipe = RecipeEntry(.edit(recipe)) } label: {
                 Label("Edit JSON as a copy", systemImage: "curlybraces")
@@ -37,7 +45,11 @@ struct RecipeSheet: ViewModifier {
         @Bindable var model = loader
         content.sheet(item: $model.incomingRecipe) { entry in
             NavigationStack {
-                RecipeTextView(start: entry.start)
+                switch entry.start {
+                case .create: CreateWithAIView()
+                case .mix: CombineRecipesView()
+                default: RecipeTextView(start: entry.start)
+                }
             }
             .id(entry.id)
         }
@@ -111,7 +123,8 @@ struct RecipeTextView: View {
             guard !started else { return }
             started = true
             switch start {
-            case .paste: break
+            case .paste, .create, .mix: break
+            case .answer(let text): receive(text)
             case .edit(let recipe): replace(recipe.text, automatically: false)
             case .file(let url):
                 reading = true
