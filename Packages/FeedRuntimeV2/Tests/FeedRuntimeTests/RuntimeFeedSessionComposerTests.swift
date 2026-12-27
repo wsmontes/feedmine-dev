@@ -1,7 +1,9 @@
 import XCTest
 import FeedDomain
-import FeedRuntime
+import GRDB
 import FeedStorage
+
+@testable import FeedRuntime
 
 /// The composition path end to end on a real database: plan → select → sequence → media → publish →
 /// read back, and the replenishment that keeps a feed going when the edition the reader is already on
@@ -1064,5 +1066,464 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
             XCTFail("the composition must be refused")
         } catch is RuleUndecidable {}
         XCTAssertNil(try repository.activeEdition(for: resolved.context))
+    }
+
+    // MARK: - A feed made by a recipe
+
+    /// One lane and what is stored of it.
+    private struct LaneFixture {
+        var name: String
+        var share: Double
+        var sources = 12
+        var stories = 12
+        /// Its catalogue is too large to be read by source: only the walk down the supply finds its stories.
+        var isBroad = false
+    }
+
+    /// The lane of each source, whatever the lane is called now.
+    private var laneOfSource: [SourceID: Int] = [:]
+
+    private func laneSource(_ lane: Int, _ source: Int) -> String { "catalog:lane\(lane)-\(source)" }
+
+    /// Stores the stories of the lanes, the last lane on top of the supply.
+    private func admitLanes(_ lanes: [LaneFixture]) throws {
+        for (lane, fixture) in lanes.enumerated() {
+            for source in 0..<fixture.sources {
+                let id = try insertSource(laneSource(lane, source))
+                laneOfSource[id] = lane
+                try admitItems(fixture.stories, prefix: "lane\(lane)-\(source)", source: id)
+            }
+        }
+    }
+
+    private func compiled(_ lanes: [LaneFixture]) throws -> CompiledRecipe {
+        CompiledRecipe(
+            FeedRecipe(name: "x", lanes: lanes.enumerated().map {
+                .init(name: $1.name, share: $1.share, from: .init(topic: ["topic\($0)"]))
+            }),
+            sources: lanes.enumerated().flatMap { lane, fixture in
+                (0..<(fixture.isBroad ? LaneDemand.narrowLimit + 1 : fixture.sources)).map {
+                    RecipeSource(
+                        key: laneSource(lane, $0), title: "\(lane) \($0)", region: "global", media: "text",
+                        topic: "topic\(lane)"
+                    )
+                }
+            }
+        )
+    }
+
+    /// The plan of a feed made by a recipe. Another `edit` is another revision of the same feed.
+    private func recipePlan(edit: String = "a", budget: SelectionBudget = .initial) throws -> FeedCompositionPlan {
+        let projections = projections(catalogKeys: [])
+        return compositionPlan(try resolver.resolve(
+            try makePlan(budget: budget, applySeen: false, presetIdentity: "recipe-\(edit)"), projections: projections
+        ), projections: projections)
+    }
+
+    /// How many stories the recipe was asked the lane of.
+    private final class Judgements: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func add() { lock.withLock { count += 1 } }
+        func take() -> Int { lock.withLock { defer { count = 0 }; return count } }
+    }
+
+    private func recipeComposer(
+        _ box: ComposerPlanBox, _ recipe: CompiledRecipe, acquisition: (any FeedCompositionAcquiring)? = nil,
+        media: (any FeedCompositionMediaPreparing)? = nil, reserve: FeedReserve? = nil, openingCards: Int? = nil,
+        judgements: Judgements? = nil
+    ) -> RuntimeFeedSessionComposer {
+        let now = clockDate
+        return RuntimeFeedSessionComposer(
+            database: database, repository: repository, plans: FeedPlanSource { _ in box.current() },
+            coordinator: PublicationCoordinator(repository: repository, clock: clock), acquisition: acquisition,
+            media: media, reserve: reserve,
+            recipe: { plan in
+                guard plan.presetIdentity.hasPrefix("recipe") else { return nil }
+                return (recipe, { candidate in
+                    judgements?.add()
+                    return recipe.lane(of: RecipeStory(
+                        sourceKey: candidate.sourceKey.catalogIdentity, text: candidate.filterText,
+                        publishedAt: candidate.sortDate, now: now, language: { nil }
+                    ))
+                })
+            },
+            openingCards: openingCards
+        )
+    }
+
+    private func lanes(of cards: [PublishedCardRecord]) throws -> [Int] {
+        try cards.map { try XCTUnwrap(laneOfSource[try XCTUnwrap($0.payload.origin.sourceID)]) }
+    }
+
+    /// The turns of lanes that never lack a source, page by page, from what was published alone.
+    private func turns(_ shares: [Double], after published: [Int] = [], pages: [Int]) -> [Int] {
+        let all = Set(shares.indices)
+        var log = published
+        for page in pages {
+            var turns = RecipeTurns(shares: shares, published: log)
+            for _ in 0..<page { log.append(turns.next(stocked: all, free: all)!) }
+        }
+        return Array(log.dropFirst(published.count))
+    }
+
+    private func storedColumn(_ column: String) throws -> [String?] {
+        try database.read {
+            try Optional<String>.fetchAll($0, sql: "SELECT \(column) FROM published_card ORDER BY publication_card_id")
+        }
+    }
+
+    private let four = [
+        LaneFixture(name: "News", share: 45), LaneFixture(name: "Science", share: 30),
+        LaneFixture(name: "Food", share: 15), LaneFixture(name: "Cinema", share: 10),
+    ]
+
+    func testTheLaneOfEachCardIsStored() async throws {
+        try admitLanes(four)
+        let plan = try recipePlan()
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(four), openingCards: 5)
+        var cards = try await composer.compose(context: plan.plan.context, reason: .cold, at: clockDate).cards
+        XCTAssertEqual(cards.count, 5)
+        // The rest of the page goes out by another way, and remembers its lanes too.
+        cards += try await composer.compose(context: plan.plan.context, reason: .replenishment, at: clockDate).cards
+        XCTAssertEqual(cards.count, 15)
+        let names = try lanes(of: cards).map { four[$0].name }
+        XCTAssertEqual(try storedColumn("lane"), names)
+        XCTAssertEqual(try storedColumn("kind"), Array(repeating: "text", count: 15))
+        XCTAssertEqual(try repository.publishedLanes(for: plan.plan.context, limit: 6), Array(names.suffix(6)))
+    }
+
+    /// A new composer for every page, on the same database.
+    func testTheSharesGoOnAfterARelaunch() async throws {
+        try admitLanes(four)
+        let plan = try recipePlan()
+        let recipe = try compiled(four)
+        var published: [Int] = []
+        for page in 0..<5 {
+            published += try lanes(of: await recipeComposer(ComposerPlanBox(plan), recipe).compose(
+                context: plan.plan.context, reason: page == 0 ? .cold : .replenishment, at: clockDate
+            ).cards)
+        }
+        XCTAssertEqual(published.count, 120)
+        XCTAssertEqual(published, turns(recipe.lanes.map(\.share), pages: [24, 24, 24, 24, 24]))
+        for start in 0...20 {
+            for lane in four.indices {
+                let count = published[start..<(start + 100)].count { $0 == lane }
+                XCTAssertEqual(Double(count), four[lane].share, accuracy: 5)
+            }
+        }
+    }
+
+    /// Editing the recipe is another revision of the same feed: the turns go on from what was published.
+    func testTheTurnsGoOnAfterTheRecipeIsEdited() async throws {
+        try admitLanes(four)
+        let box = ComposerPlanBox(try recipePlan())
+        let context = try XCTUnwrap(box.current()).plan.context
+        // Seven cards, so that the turns stop in the middle of a round.
+        box.store(try recipePlan(budget: try makeBudget(cardLimit: 7, poolLimit: 96, providerQuota: 8)))
+        let first = try lanes(of: await recipeComposer(box, try compiled(four))
+            .compose(context: context, reason: .cold, at: clockDate).cards)
+        var edited = four
+        edited[0].share = 40
+        edited[3].share = 15
+        let recipe = try compiled(edited)
+        box.store(try recipePlan(edit: "b"))
+        let second = try lanes(of: await recipeComposer(box, recipe)
+            .compose(context: context, reason: .refresh, at: clockDate).cards)
+        let shares = recipe.lanes.map(\.share)
+        XCTAssertEqual(second, turns(shares, after: first, pages: [24]))
+        XCTAssertNotEqual(second, turns(shares, pages: [24]), "as a feed that starts over would have it")
+    }
+
+    func testALaneRenamedByTheReaderIsForgotten() async throws {
+        let two = [LaneFixture(name: "News", share: 50), LaneFixture(name: "Science", share: 50)]
+        try admitLanes(two)
+        let box = ComposerPlanBox(try recipePlan())
+        let context = try XCTUnwrap(box.current()).plan.context
+        let first = try lanes(of: await recipeComposer(box, try compiled(two))
+            .compose(context: context, reason: .cold, at: clockDate).cards)
+        var renamed = two
+        renamed[0].name = "World"
+        box.store(try recipePlan(edit: "b"))
+        let second = try lanes(of: await recipeComposer(box, try compiled(renamed))
+            .compose(context: context, reason: .refresh, at: clockDate).cards)
+        XCTAssertEqual(second, turns([0.5, 0.5], after: first.filter { $0 == 1 }, pages: [24]))
+        XCTAssertEqual(second.count { $0 == 0 }, 12, accuracy: 2)
+    }
+
+    /// Cards published without a recipe, as all were before the lane was stored.
+    func testCardsWithoutALaneCountForNothing() async throws {
+        try admitLanes(four)
+        let projections = projections(catalogKeys: [])
+        let box = ComposerPlanBox(compositionPlan(
+            try resolver.resolve(try makePlan(applySeen: false), projections: projections), projections: projections
+        ))
+        let context = try XCTUnwrap(box.current()).plan.context
+        let recipe = try compiled(four)
+        let before = try await recipeComposer(box, recipe).compose(context: context, reason: .cold, at: clockDate).cards
+        XCTAssertEqual(before.count, 24)
+        XCTAssertEqual(try storedColumn("lane"), Array(repeating: nil, count: 24))
+        XCTAssertEqual(try repository.publishedLanes(for: context, limit: 100), [])
+        box.store(try recipePlan())
+        let after = try await recipeComposer(box, recipe)
+            .compose(context: context, reason: .refresh, at: clockDate).cards
+        XCTAssertEqual(try lanes(of: after), turns(recipe.lanes.map(\.share), pages: [24]))
+    }
+
+    /// The reader's filters are answered without the network, by the recipe and not by the reserve.
+    func testAPageFromWhatIsStoredFollowsTheRecipe() async throws {
+        let reserved = try insertSource("https://www.youtube.com/feeds/1")
+        try admitItems(5, prefix: "reserve", source: reserved)
+        try admitLanes(four)
+        let box = ComposerPlanBox(try recipePlan())
+        let context = try XCTUnwrap(box.current()).plan.context
+        let catalogue = CountingCatalogue()
+        let recipe = try compiled(four)
+        let composer = recipeComposer(
+            box, recipe, acquisition: catalogue,
+            reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/")
+        )
+        let first = try lanes(of: await composer.compose(context: context, reason: .cold, at: clockDate).cards)
+        box.store(try recipePlan(edit: "b"))
+        let page = try await composer.compose(context: context, reason: .refresh, at: clockDate)
+        let asked = await catalogue.asked
+        XCTAssertEqual(asked, [.cold], "nobody waited for the network")
+        XCTAssertEqual(try lanes(of: page.cards), turns(recipe.lanes.map(\.share), after: first, pages: [24]))
+        XCTAssertTrue(page.supplyRemains)
+    }
+
+    func testAnotherPresetComposesAsBefore() async throws {
+        try admitLanes(four)
+        let projections = projections(catalogKeys: [])
+        let plan = compositionPlan(
+            try resolver.resolve(try makePlan(applySeen: false), projections: projections), projections: projections
+        )
+        let pool = try engine.draft(
+            plan: plan.plan, projections: projections, seed: plan.seed, newestFirst: true, in: database
+        )
+        let expected = SourceRotation(
+            lastShown: [:], previousKind: nil, previousSource: nil, kind: SourceRotation.declaredKind
+        ).arrange(pool.choices, limit: 24, moreSourcesMayCome: false)
+        let page = try await recipeComposer(ComposerPlanBox(plan), try compiled(four))
+            .compose(context: plan.plan.context, reason: .cold, at: clockDate)
+        XCTAssertEqual(
+            page.cards.map(\.payload.origin.originRecordID),
+            sequencer.sequence(draft: pool.offering(expected), plan: plan.plan).cards.map(\.choice.originRecordID)
+        )
+        XCTAssertFalse(page.supplyRemains)
+        XCTAssertEqual(try storedColumn("lane") + storedColumn("kind"), Array(repeating: nil, count: 48))
+    }
+
+    /// Three cards of one kind end a page, and another launch makes the next one.
+    func testARunOfOneKindIsSeenAcrossPagesAndLaunches() async throws {
+        var lane = LaneFixture(name: "All", share: 1, sources: 30, stories: 2)
+        try admitLanes([lane])
+        let audio = try insertSource(laneSource(0, 30))
+        lane.sources = 31
+        let plan = try recipePlan(budget: try makeBudget(cardLimit: 3, poolLimit: 96, providerQuota: 8))
+        let recipe = try compiled([lane])
+        _ = try await recipeComposer(ComposerPlanBox(plan), recipe)
+            .compose(context: plan.plan.context, reason: .cold, at: clockDate)
+        // Months old, so that only its kind can bring it.
+        try admitItems(
+            1, prefix: "audio", source: audio, mediaRoles: [.audio],
+            authoredAt: { _ in SelectionInstant.offset(-300 * 86_400) }
+        )
+        let next = try await recipeComposer(ComposerPlanBox(plan), recipe)
+            .compose(context: plan.plan.context, reason: .replenishment, at: clockDate).cards
+        XCTAssertEqual(next.first?.payload.origin.sourceID, audio)
+    }
+
+    /// A page reads fifty rows of the supply at a time.
+    private func smallWindows(cardLimit: Int = 12) throws -> SelectionBudget {
+        try SelectionBudget(
+            cardLimit: cardLimit, oversampleFactor: 2, poolLimit: 24, scanRowsPerStep: 50, maxScanSteps: 1,
+            providerQuota: 8, diversityTarget: 2
+        )
+    }
+
+    /// Hundreds of newer stories of the other lanes stand on top of it, and more keep coming.
+    func testALaneFarDownTheSupplyStillArrives() async throws {
+        let lanes = [
+            LaneFixture(name: "Deep", share: 25, stories: 5, isBroad: true),
+            LaneFixture(name: "News", share: 50, sources: 40, stories: 10, isBroad: true),
+            LaneFixture(name: "Few", share: 25, sources: 6, stories: 20),
+        ]
+        try admitLanes(lanes)
+        let late = try insertSource("catalog:lane1-40")
+        laneOfSource[late] = 1
+        let plan = try recipePlan(budget: try smallWindows())
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+        var pages: [[Int]] = []
+        for page in 0..<10 {
+            let composition = try await composer.compose(
+                context: plan.plan.context, reason: page == 0 ? .cold : .replenishment, at: clockDate
+            )
+            pages.append(try self.lanes(of: composition.cards))
+            XCTAssertTrue(composition.supplyRemains)
+            try admitItems(1, prefix: "late\(page)", source: late)
+        }
+        let first = try XCTUnwrap(pages.firstIndex { $0.contains(0) })
+        XCTAssertLessThanOrEqual(first, 4, "150 rows further down at each page")
+        for page in pages[first...] {
+            XCTAssertEqual(Double(page.count { $0 == 0 }), 3, accuracy: 1, "and once it is found it keeps its share")
+        }
+    }
+
+    /// One source with more stories than the lane wants stands on the others, and a lane of few sources has nothing more
+    /// to give: neither means that there are no other voices further down.
+    func testALaneOfOneVoiceIsLookedForFurtherDown() async throws {
+        let lanes = [
+            LaneFixture(name: "Wide", share: 90, sources: 20, stories: 2, isBroad: true),
+            LaneFixture(name: "Few", share: 10, sources: 1, stories: 1),
+        ]
+        try admitLanes(lanes)
+        try admitItems(60, prefix: "nobody", source: try insertSource("catalog:nobody"))
+        let loud = try insertSource(laneSource(0, 20))
+        laneOfSource[loud] = 0
+        try admitItems(23, prefix: "loud", source: loud)
+        let plan = try recipePlan(budget: try smallWindows())
+        let page = try await recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+            .compose(context: plan.plan.context, reason: .cold, at: clockDate).cards
+        XCTAssertEqual(Set(page.map(\.payload.origin.sourceID)).count, 12)
+    }
+
+    /// The pool is full of the first window, so what is found under it takes the place of some of that and does not
+    /// make it larger. Both are still there for the pages that follow.
+    func testWhatAFullPoolLeavesOutIsShownLater() async throws {
+        let lanes = [LaneFixture(name: "Wide", share: 100, sources: 60, stories: 2, isBroad: true)]
+        try admitLanes(lanes)
+        let loud = try insertSource(laneSource(0, 60))
+        laneOfSource[loud] = 0
+        try admitItems(60, prefix: "loud", source: loud)
+        let plan = try recipePlan(budget: try smallWindows())
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+        var pages: [[PublishedCardRecord]] = []
+        while pages.count < 60 {
+            let page = try await composer.compose(
+                context: plan.plan.context, reason: pages.isEmpty ? .cold : .replenishment, at: clockDate
+            )
+            if page.cards.isEmpty, !page.supplyRemains { break }
+            pages.append(page.cards)
+        }
+        XCTAssertEqual(Set(pages.joined().map(\.payload.origin.originRecordID)).count, 180)
+        XCTAssertEqual(pages.joined().count, 180)
+        for page in pages.prefix(5) {
+            XCTAssertEqual(Set(page.map(\.payload.origin.sourceID)).count, 12, "each card from another source")
+        }
+        let quiet = pages.joined().prefix(130).count { $0.payload.origin.sourceID != loud }
+        XCTAssertGreaterThanOrEqual(quiet, 110, "and none of them waits for the loud one to end")
+    }
+
+    /// Pictures got ready for a page nobody asked for yet: what was found for it is still there for the page itself.
+    func testAPagePreparedAheadLeavesWhatItFoundWhereItWas() async throws {
+        let lanes = [
+            LaneFixture(name: "Deep", share: 50, sources: 2, stories: 2, isBroad: true),
+            LaneFixture(name: "News", share: 50, sources: 20, stories: 5, isBroad: true),
+        ]
+        try admitLanes(lanes)
+        let box = ComposerPlanBox(try recipePlan(budget: try smallWindows()))
+        let context = try XCTUnwrap(box.current()).plan.context
+        let media = MediaCalls()
+        let composer = recipeComposer(box, try compiled(lanes), media: media, openingCards: 12)
+        _ = try await composer.compose(context: context, reason: .cold, at: clockDate)
+        let other = try recipePlan(edit: "b", budget: try smallWindows())
+        await composer.prepareAhead(other, admitting: nil, at: clockDate)
+        box.store(other)
+        let page = try await composer.compose(context: context, reason: .refresh, at: clockDate).cards
+        XCTAssertEqual(try self.lanes(of: page).count { $0 == 0 }, 4)
+        let (ahead, asked) = await (media.ahead, media.asked)
+        XCTAssertEqual(ahead, [try XCTUnwrap(asked.last)])
+    }
+
+    /// Two lanes down the supply, one of them never found: looking for it neither hides the other nor goes on forever.
+    func testALaneThatIsAlwaysEmptyNeitherHoldsAPageNorIsLookedForForever() async throws {
+        let lanes = [
+            LaneFixture(name: "Never", share: 30, sources: 0, isBroad: true),
+            LaneFixture(name: "Deep", share: 20, stories: 5, isBroad: true),
+            LaneFixture(name: "News", share: 50, sources: 40, stories: 10, isBroad: true),
+        ]
+        try admitLanes(lanes)
+        let plan = try recipePlan(budget: try smallWindows())
+        let judgements = Judgements()
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes), judgements: judgements)
+        var published: [Int] = [], pages = 0, judged: [Int] = []
+        while true {
+            let page = try await composer.compose(
+                context: plan.plan.context, reason: pages == 0 ? .cold : .replenishment, at: clockDate
+            )
+            pages += 1
+            judged.append(judgements.take())
+            published += try self.lanes(of: page.cards)
+            if page.cards.isEmpty, !page.supplyRemains { break }
+            guard pages < 80 else { return XCTFail("it never ends") }
+        }
+        XCTAssertEqual(published.count, 460, "everything there is was shown")
+        XCTAssertLessThanOrEqual(try XCTUnwrap(judged.max()), 200, "four windows a page at most")
+        XCTAssertLessThan(try XCTUnwrap(published.firstIndex(of: 1)), 60)
+    }
+
+    /// A lane found a little at a time, over several windows: what a page finds and does not use is found again, and
+    /// looking for the other lane does not take the windows this one needs.
+    func testNoStoryOfASparseLaneIsLeftBehind() async throws {
+        let lanes = [
+            LaneFixture(name: "Sparse", share: 40, sources: 30, stories: 0, isBroad: true),
+            LaneFixture(name: "News", share: 60, sources: 30, stories: 0, isBroad: true),
+        ]
+        try admitLanes(lanes)
+        let ids = Dictionary(uniqueKeysWithValues: laneOfSource.keys.sorted { $0.rawValue < $1.rawValue }.enumerated().map { ($0, $1) })
+        for round in 0..<30 {
+            try admitItems(round % 2 == 0 ? 8 : 2, prefix: "sparse\(round)", source: try XCTUnwrap(ids[round]))
+            for source in 0..<10 {
+                try admitItems(3, prefix: "news\(round)-\(source)", source: try XCTUnwrap(ids[30 + source * 3 + round % 3]))
+            }
+        }
+        let plan = try recipePlan(budget: try smallWindows())
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+        var published: [Int] = []
+        for page in 0..<110 {
+            let composition = try await composer.compose(
+                context: plan.plan.context, reason: page == 0 ? .cold : .replenishment, at: clockDate
+            )
+            published += try self.lanes(of: composition.cards)
+            if composition.cards.isEmpty, !composition.supplyRemains { break }
+        }
+        XCTAssertEqual(published.count { $0 == 0 }, 150)
+        XCTAssertEqual(published.count { $0 == 1 }, 900)
+        for start in 0...200 {
+            XCTAssertEqual(Double(published[start..<(start + 100)].count { $0 == 0 }), 40, accuracy: 5)
+        }
+    }
+
+    /// The page ends where one source would follow itself. The next one goes on with it, for nobody else is left.
+    func testAShortPageIsNotTheEndOfTheFeed() async throws {
+        let lanes = [
+            LaneFixture(name: "Much", share: 50, sources: 1, stories: 10),
+            LaneFixture(name: "Little", share: 50, sources: 1, stories: 2),
+        ]
+        try admitLanes(lanes)
+        let plan = try recipePlan()
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+        let first = try await composer.compose(context: plan.plan.context, reason: .cold, at: clockDate)
+        XCTAssertLessThan(first.cards.count, 12)
+        XCTAssertFalse(first.cards.isEmpty)
+        XCTAssertTrue(first.supplyRemains)
+        let second = try await composer.compose(context: plan.plan.context, reason: .replenishment, at: clockDate)
+        XCTAssertEqual(first.cards.count + second.cards.count, 12)
+        let third = try await composer.compose(context: plan.plan.context, reason: .replenishment, at: clockDate)
+        XCTAssertTrue(third.cards.isEmpty)
+        XCTAssertFalse(third.supplyRemains, "and this is")
+    }
+
+    /// A lane of one source keeps its places in the page, whatever the provider quota is.
+    func testTheQuotaDoesNotMoveTheTurnsOfALaneOfOneSource() async throws {
+        let lanes = [
+            LaneFixture(name: "One", share: 50, sources: 1, stories: 30), LaneFixture(name: "Many", share: 50),
+        ]
+        try admitLanes(lanes)
+        let plan = try recipePlan(budget: try makeBudget(cardLimit: 24, poolLimit: 96, providerQuota: 3))
+        let page = try await recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+            .compose(context: plan.plan.context, reason: .cold, at: clockDate).cards
+        XCTAssertEqual(try self.lanes(of: page), turns([0.5, 0.5], pages: [24]))
     }
 }

@@ -16,7 +16,7 @@ struct RecipeRotation: Sendable {
     let kind: @Sendable (SupplyCandidate) -> String
 
     /// How many cards of one kind may follow each other while there is another.
-    private static let sameKind = 3
+    static let sameKind = 3
 
     /// What one lane has of one source.
     private struct Shelf {

@@ -165,6 +165,15 @@ public enum RuntimeMigrations {
         MigrationStep(identifier: "v9_supply_by_source") { database in
             try database.execute(sql: "CREATE INDEX ix_selection_supply_source ON selection_supply (source_id)")
         },
+
+        // Whose turn it was at each card of a feed made by a recipe, and what kind of content it brought, so that
+        // the shares and the kinds go on after a relaunch. The cards of before, and of other feeds, say neither.
+        MigrationStep(identifier: "v10_published_lane") { database in
+            try database.execute(sql: """
+                ALTER TABLE published_card ADD COLUMN lane TEXT;
+                ALTER TABLE published_card ADD COLUMN kind TEXT;
+                """)
+        },
     ]
 
     // MARK: - v2: identity, acquisition, canonical and the selection projection

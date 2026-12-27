@@ -96,9 +96,18 @@ public struct PublishedAssetRefRecord: Hashable, Sendable {
 public struct CardInsertRecord: Hashable, Sendable {
     public let frozen: PublishedCardPayload.Frozen
     public let assetReferences: [PublishedAssetRefRecord]
+    /// The recipe's lane whose turn the card took, and the kind of its content. They only decide what comes after it,
+    /// so they are no part of what the reader sees nor of its digest.
+    public let lane: String?
+    public let kind: String?
 
-    public init(frozen: PublishedCardPayload.Frozen, assetReferences: [PublishedAssetRefRecord]) {
+    public init(
+        frozen: PublishedCardPayload.Frozen, assetReferences: [PublishedAssetRefRecord], lane: String? = nil,
+        kind: String? = nil
+    ) {
         self.frozen = frozen
+        self.lane = lane
+        self.kind = kind
         self.assetReferences = assetReferences.sorted { lhs, rhs in
             lhs.slot.rawValue == rhs.slot.rawValue
                 ? lhs.contentDigest < rhs.contentDigest
@@ -730,6 +739,40 @@ public struct PublicationRepository: Sendable {
         }
     }
 
+    /// The lanes of the last `limit` cards of a context, oldest first, whatever revision they were made under: a
+    /// recipe that was edited goes on from where it was. A card without a lane is left out.
+    public func publishedLanes(for context: ContextKey, limit: Int) throws -> [String] {
+        try lastValues(of: "lane", for: context, limit: limit)
+    }
+
+    /// The kinds of content of the last cards, in the same way.
+    public func publishedKinds(for context: ContextKey, limit: Int) throws -> [String] {
+        try lastValues(of: "kind", for: context, limit: limit)
+    }
+
+    private func lastValues(of column: String, for context: ContextKey, limit: Int) throws -> [String] {
+        let keys = Self.storedContextKeys(for: context)
+        let values = try database.read { db in
+            try Optional<String>.fetchAll(
+                db, sql: Self.lastValuesSQL(column), arguments: [keys[0], keys[keys.count - 1], max(0, limit)]
+            )
+        }
+        return values.reversed().compactMap { $0 }
+    }
+
+    /// The editions first, the newest one first, and then the cards of each by their window index: nothing is
+    /// sorted, and no card older than the limit is read.
+    static func lastValuesSQL(_ column: String) -> String {
+        """
+        SELECT card.\(column)
+        FROM feed_edition AS edition
+        CROSS JOIN published_card AS card ON card.edition_id = edition.edition_id
+        WHERE edition.context_key IN (?, ?) AND edition.state IN ('active', 'superseded')
+        ORDER BY edition.edition_id DESC, card.absolute_ordinal DESC
+        LIMIT ?
+        """
+    }
+
     public func card(_ cardID: PublicationCardID) throws -> PublishedCardRecord? {
         try database.read { db in
             let rows = try Row.fetchAll(
@@ -1120,8 +1163,8 @@ public struct PublicationRepository: Sendable {
                     primary_text, published_at_ms, published_at_kind, observation_at_ms,
                     primary_action_kind, primary_action_reference, interaction_summary,
                     render_contract_version, render_kind, render_media_slot, render_aspect_ratio,
-                    payload_digest, publication_schema_version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    payload_digest, publication_schema_version, lane, kind
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, arguments: [
                 payload.editionID.rawValue,
                 segmentID.rawValue,
@@ -1146,6 +1189,8 @@ public struct PublicationRepository: Sendable {
                 payload.renderContract.aspectRatio,
                 payload.frozenDigest(),
                 payload.publicationSchemaVersion,
+                card.lane,
+                card.kind,
             ])
             let cardID = try PublicationCardID(db.lastInsertedRowID)
             cardIDs.append(cardID)

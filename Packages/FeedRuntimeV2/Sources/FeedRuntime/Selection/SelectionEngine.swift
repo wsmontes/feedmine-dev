@@ -342,8 +342,10 @@ public struct SelectionEngine: Sendable {
         walk.spentLanes = Set(short.filter { lane in
             lanes.narrow[lane].map { isAllRead || $0.isEmpty || walk.spentLanes.contains(lane) } ?? false
         })
-        // Every other lane is full, so what a page misses is what these do not have.
+        // Every other lane is full, so what a page misses is what these do not have. A lane of many sources with too
+        // few of them may still have others further down.
         let onlySpentAreShort = !short.isEmpty && short.allSatisfy(walk.spentLanes.contains)
+            && !lanes.keys.indices.contains { lanes.narrow[$0] == nil && walk.lacksVoices($0, of: lanes, in: budget) }
         walk.exhausted = (walk.exhausted || onlySpentAreShort) && walk.material < poolLimit
         if walk.exhausted { walk.scanBudgetReached = false }
         return walk

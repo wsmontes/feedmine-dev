@@ -21,10 +21,13 @@ public struct EditorialSequencer: Sendable {
     ///   - draft: the pool, already ranked by `SelectionOrderKey`.
     ///   - history: the published occurrences the plan may look back at, oldest first. The repetition
     ///     window is the last `repetitionPolicy.window` entries of that array.
+    ///   - isArranged: the draft is in the order of a recipe, which already spaces its sources out. The provider
+    ///     quota would send the turns of a lane of few sources to the end of the page.
     public func sequence(
         draft: SelectionDraft,
         plan: ResolvedFeedPlan,
-        history: PublishedHistory = .empty
+        history: PublishedHistory = .empty,
+        isArranged: Bool = false
     ) -> EditorialSequence {
         let budget = plan.budget
         let repetition = plan.repetitionPolicy
@@ -80,7 +83,7 @@ public struct EditorialSequencer: Sendable {
                 clustersCollapsed += 1
                 continue
             }
-            if quotaUsed[choice.candidate.quotaKey, default: 0] >= budget.providerQuota {
+            if !isArranged, quotaUsed[choice.candidate.quotaKey, default: 0] >= budget.providerQuota {
                 deferredByQuota.append(choice)
                 continue
             }

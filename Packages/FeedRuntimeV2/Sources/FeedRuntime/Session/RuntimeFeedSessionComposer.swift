@@ -186,6 +186,7 @@ private actor CompositionLedger {
     private var edition: [String: EditionID] = [:]
     private var windows: [String: Window] = [:]
     private var lastKinds: [EditionID: String] = [:]
+    private var depths: [String: [Int: Int64]] = [:]
 
     func record(context: String, supplyGeneration: UInt64, editionID: EditionID) {
         generation[context] = supplyGeneration
@@ -199,6 +200,13 @@ private actor CompositionLedger {
     func lastSupplyGeneration(context: String) -> UInt64? { generation[context] }
     func record(lastKind: String, of edition: EditionID) { lastKinds[edition] = lastKind }
     func lastKind(of edition: EditionID) -> String? { lastKinds[edition] }
+    func record(context: String, depths: [Int: Int64]) {
+        self.depths[context, default: [:]].merge(depths) { _, new in new }
+    }
+    func forgetDepths(context: String) { depths[context] = nil }
+    /// How far down the supply each lane of a recipe was looked for, below the window everyone reads. New supply
+    /// arrives above it, so it stands when that window goes back to the top.
+    func depths(context: String) -> [Int: Int64] { depths[context] ?? [:] }
     func lastEdition(context: String) -> EditionID? { edition[context] }
     func lastWindow(context: String) -> Window? { windows[context] }
 }
@@ -298,6 +306,72 @@ public struct FeedReserve: Sendable {
     }
 }
 
+/// A recipe at work: what it asks of the pool, and whose turn each story takes.
+private struct RecipeAtWork: Sendable {
+    let recipe: CompiledRecipe
+    let demand: LaneDemand
+    private let index: [String: Int]
+
+    init(_ recipe: CompiledRecipe, poolLimit: Int, lane: @escaping @Sendable (SupplyCandidate) -> Int?) {
+        self.recipe = recipe
+        demand = LaneDemand(recipe, poolLimit: poolLimit, lane: lane)
+        index = Dictionary(uniqueKeysWithValues: demand.keys.enumerated().map { ($1, $0) })
+    }
+
+    func lane(of choice: SelectionChoice) -> Int? { choice.lane.flatMap { index[$0] } }
+
+    /// The lanes of published cards. One the reader took out or renamed since then is nobody's.
+    func lanes(named names: [String]) -> [Int] { names.compactMap { index[$0] } }
+
+    /// What a lane lacks for its turns of a page, as parts of them.
+    struct Need {
+        let stories: Double
+        /// A source rests between its cards, however many stories it has.
+        let voices: Double
+    }
+
+    /// The lanes in need that only a walk down the supply finds.
+    func needs(in draft: SelectionDraft, cards: Int) -> [Int: Need] {
+        var stories: [Int: Int] = [:]
+        var voices: [Int: Set<EditorialSourceKey>] = [:]
+        for choice in draft.choices {
+            guard let lane = lane(of: choice) else { continue }
+            stories[lane, default: 0] += 1
+            voices[lane, default: []].insert(choice.candidate.sourceKey)
+        }
+        return demand.keys.indices.reduce(into: [:]) { needs, lane in
+            let turns = recipe.lanes[lane].share * Double(cards)
+            guard demand.narrow[lane] == nil, Double(voices[lane]?.count ?? 0) < turns else { return }
+            needs[lane] = Need(
+                stories: max(0, 1 - Double(stories[lane, default: 0]) / turns),
+                voices: 1 - Double(voices[lane]?.count ?? 0) / turns
+            )
+        }
+    }
+
+    /// The same, taking new stories of these lanes and no others, and noting them.
+    func demand(of lanes: Set<Int>, noting found: StoriesFound) -> LaneDemand {
+        LaneDemand(
+            lane: { [lane = demand.lane] candidate in
+                guard let mine = lane(candidate), lanes.contains(mine) else { return nil }
+                found.add(candidate.originRecordID, to: mine)
+                return mine
+            },
+            keys: demand.keys, wanted: demand.wanted, narrow: demand.narrow
+        )
+    }
+}
+
+/// What the search for each lane met. The pool does not tell: when it is full, some of what was found, or of what was
+/// there before, is left out of it.
+private final class StoriesFound: @unchecked Sendable {
+    private let lock = NSLock()
+    private var found: [Int: Set<OriginRecordID>] = [:]
+
+    func add(_ story: OriginRecordID, to lane: Int) { lock.withLock { _ = found[lane, default: []].insert(story) } }
+    func stories(of lane: Int) -> Set<OriginRecordID> { lock.withLock { found[lane] ?? [] } }
+}
+
 public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let database: RuntimeDatabase
     private let repository: PublicationRepository
@@ -310,6 +384,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let kind: @Sendable (SupplyCandidate) -> String
     private let reserve: FeedReserve?
     private let lanes: @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane?
+    /// The recipe of a plan and the lane it gives a story. `nil` for a feed that has none.
+    private let recipe: @Sendable (FeedPlan) -> (CompiledRecipe, @Sendable (SupplyCandidate) -> Int?)?
     private let coordinator: PublicationCoordinator
     private let supply: SelectionSupplyRepository
     private let ledger = CompositionLedger()
@@ -333,6 +409,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         kind: (@Sendable (SupplyCandidate) -> String)? = nil,
         reserve: FeedReserve? = nil,
         lanes: @escaping @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane? = { _ in { _ in nil } },
+        recipe: @escaping @Sendable (FeedPlan) -> (CompiledRecipe, @Sendable (SupplyCandidate) -> Int?)? = { _ in nil },
         openingCards: Int? = nil,
         observe: (@Sendable (FeedCompositionEvent) -> Void)? = nil
     ) {
@@ -348,6 +425,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         self.kind = kind ?? SourceRotation.declaredKind
         self.reserve = reserve
         self.lanes = lanes
+        self.recipe = recipe
         self.openingCards = openingCards
         self.supply = SelectionSupplyRepository()
         self.observe = observe
@@ -493,10 +571,22 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //    The walk starts at the supply admitted last. When a window holds nothing to offer it opens the
         //    next one, a bounded number of times, so a supply that really has run out answers empty.
         let isFeed = input.plan.subjectSelection == nil
-        let past = try local?.past ?? readerPast(of: input.plan, context: context, in: opened.edition.editionID)
-        var (draft, windowCursor) = try local.map { ($0.pool, $0.cursor) } ?? select(
-            input, past: past, admitting: admits, from: usableWindow?.cursor
-        )
+        let recipe = recipeAtWork(for: input.plan)
+        let past = try local?.past
+            ?? readerPast(of: input.plan, context: context, in: opened.edition.editionID, under: recipe)
+        let selected: Selected
+        if let local {
+            selected = local.selected
+        } else {
+            if !Self.continuesTheContext(reason) {
+                await ledger.forgetDepths(context: ledgerKey(context, input.plan.editorialRevision))
+            }
+            selected = try await select(
+                input, past: past, under: recipe, admitting: admits, from: usableWindow?.cursor
+            )
+        }
+        var draft = selected.draft
+        let windowCursor = selected.cursor
 
         // 5. Sequence against what this context already published, so the repetition window is real
         //    and a refresh does not recur the page the reader is looking at (ADR-007 D13).
@@ -518,6 +608,12 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let poolIsEmpty = draft.choices.isEmpty
         if let local {
             draft = draft.offering(local.page)
+        } else if let recipe {
+            draft = draft.offering(arrange(
+                draft.choices, by: recipe, for: input, past: past,
+                previousSource: reason == .replenishment ? past.lastShown.max { $0.value < $1.value }?.key : nil,
+                at: at
+            ))
         } else if isFeed {
             let reserved = try reserved(input, past: past, admitting: admits, besides: draft.choices)
             draft = draft.offering(SourceRotation(
@@ -533,14 +629,28 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
                 moreSourcesMayCome: supplyRemains
             ))
         }
-        let sequence = sequencer.sequence(draft: draft, plan: input.plan, history: past.history)
+        let sequence = sequencer.sequence(
+            draft: draft, plan: input.plan, history: past.history, isArranged: recipe != nil
+        )
+        // A recipe ends the page where one source would follow itself, and a lane may have stories further down than
+        // this composition went. Neither is the end of the feed; a pool of which nothing could be published is.
+        let poolRemains = recipe != nil && (poolIsEmpty || !sequence.cards.isEmpty)
+            && (selected.stoppedEarly || draft.choices.count < selected.draft.choices.count)
         if let last = sequence.cards.last {
             await ledger.record(lastKind: kind(last.choice.candidate), of: editionID)
+        }
+        // Only here: what a page that was got ready, or was too small, found is still to be shown.
+        if !selected.searches.isEmpty {
+            let shown = Set(sequence.cards.map(\.choice.originRecordID))
+            await ledger.record(
+                context: ledgerKey(context, input.plan.editorialRevision),
+                depths: Dictionary(uniqueKeysWithValues: selected.searches.map { ($0.lane, $0.depth(after: shown)) })
+            )
         }
         await ledger.record(
             context: ledgerKey(context, input.plan.editorialRevision),
             window: CompositionLedger.Window(
-                cursor: poolIsEmpty || draft.choices.isEmpty ? (draft.readReport.nextCursor ?? windowCursor) : windowCursor,
+                cursor: poolIsEmpty || draft.choices.isEmpty ? (selected.next ?? windowCursor) : windowCursor,
                 generation: supplyGeneration
             )
         )
@@ -561,7 +671,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             sequence: parts[0],
             token: token,
             media: mediaPlans,
-            activation: opened.activation
+            activation: opened.activation,
+            kind: kind
         ))
         if reason != .replenishment {
             await remainder.replace(with: prepare(Array(parts.dropFirst()), of: editionID, at: at))
@@ -607,18 +718,22 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         return FeedSessionComposition(
             edition: edition,
             cards: cards,
-            supplyRemains: supplyRemains || parts.count > 1
+            supplyRemains: supplyRemains || poolRemains || parts.count > 1
         )
     }
 
     /// Gets ready the pictures of the cards a page under this plan would open with, from what is stored. It publishes
     /// nothing, and a page that comes out different has only lost the pictures it does not share.
-    public func prepareAhead(_ input: FeedCompositionPlan, admitting rule: FeedEligibilitySource.Rule?) async {
+    public func prepareAhead(
+        _ input: FeedCompositionPlan, admitting rule: FeedEligibilitySource.Rule?, at: Date = Date()
+    ) async {
         guard let openingCards, let media,
-              let local = localPage(for: input, context: input.plan.context, admitting: rule), !Task.isCancelled
+              let local = await localPage(for: input, context: input.plan.context, admitting: rule, at: at),
+              !Task.isCancelled
         else { return }
         let page = sequencer.sequence(
-            draft: local.pool.offering(local.page), plan: input.plan, history: local.past.history
+            draft: local.selected.draft.offering(local.page), plan: input.plan, history: local.past.history,
+            isArranged: recipeAtWork(for: input.plan) != nil
         )
         await media.prepareAhead(for: page.parts(opening: openingCards)[0])
     }
@@ -680,7 +795,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             sequence: part.sequence,
             token: token,
             media: pictures,
-            activation: opened.activation
+            activation: opened.activation,
+            kind: kind
         ))
         switch outcome {
         case .published, .nothingToPublish: break
@@ -736,9 +852,11 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         guard let acquisition else { return (nil, nil) }
         let plan = input.plan
         let active = reason == .refresh ? try? repository.activeEdition(for: context) : nil
-        let localPage = { active == nil ? nil : self.localPage(for: input, context: context, admitting: admits) }
+        let localPage = {
+            active == nil ? nil : await self.localPage(for: input, context: context, admitting: admits, at: at)
+        }
         let isOtherView = active.map { $0.editorialRevision != plan.editorialRevision } ?? false
-        if isOtherView, let page = localPage() { return (nil, page) }
+        if isOtherView, let page = await localPage() { return (nil, page) }
 
         await errand.start(for: plan.editorialRevision, news: reason == .refresh) {
             await acquisition.acquire(for: plan, reason: reason, at: at)
@@ -746,11 +864,11 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let started = ContinuousClock.now
         var lookedAt = isOtherView ? try? supply.supplyGeneration(in: database) : nil
         while !Task.isCancelled {
-            if let summary = await errand.collect() { return (summary, localPage()) }
+            if let summary = await errand.collect() { return (summary, await localPage()) }
             if active != nil, isOtherView || ContinuousClock.now - started > Self.patienceForNews,
                let generation = try? supply.supplyGeneration(in: database), generation != lookedAt {
                 lookedAt = generation
-                if let page = localPage() { return (nil, page) }
+                if let page = await localPage() { return (nil, page) }
             }
             try? await Task.sleep(for: Self.glance)
         }
@@ -763,10 +881,19 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         var dealtWith: Set<OriginRecordID> = []
         var history = PublishedHistory.empty
         var lastShown: [EditorialSourceKey: Int64] = [:]
+        /// The lanes and the kinds of the last cards of this feed, oldest first, when a recipe makes it. They belong to
+        /// the context: neither a relaunch nor an edit of the recipe starts them over.
+        var lanes: [Int] = []
+        var kinds: [String] = []
+    }
+
+    private func recipeAtWork(for plan: ResolvedFeedPlan) -> RecipeAtWork? {
+        guard plan.subjectSelection == nil, let (compiled, lane) = recipe(plan.plan) else { return nil }
+        return RecipeAtWork(compiled, poolLimit: plan.budget.poolLimit, lane: lane)
     }
 
     private func readerPast(
-        of plan: ResolvedFeedPlan, context: ContextKey, in edition: EditionID?
+        of plan: ResolvedFeedPlan, context: ContextKey, in edition: EditionID?, under recipe: RecipeAtWork?
     ) throws -> ReaderPast {
         let isFeed = plan.subjectSelection == nil
         do {
@@ -783,6 +910,12 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
                 )
                 past.lastShown = try repository.lastShownSources()
             }
+            if let recipe {
+                past.lanes = recipe.lanes(
+                    named: try repository.publishedLanes(for: context, limit: RecipeTurns.memory)
+                )
+                past.kinds = try repository.publishedKinds(for: context, limit: RecipeRotation.sameKind)
+            }
             return past
         } catch {
             // Composing without them would show the reader what they have already seen.
@@ -791,12 +924,23 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     }
 
     /// The pool a page is made of, and the window it was read from.
+    private struct Selected {
+        let draft: SelectionDraft
+        let cursor: Int64?
+        /// Where the window under it starts.
+        let next: Int64?
+        var searches: [LaneSearch] = []
+        /// A lane short of choices may have more further down than this composition went.
+        var stoppedEarly = false
+    }
+
     private func select(
         _ input: FeedCompositionPlan,
         past: ReaderPast,
+        under recipe: RecipeAtWork?,
         admitting admits: FeedEligibilitySource.Rule?,
         from cursor: Int64?
-    ) throws -> (draft: SelectionDraft, cursor: Int64?) {
+    ) async throws -> Selected {
         let recent = Set(
             past.history.occurrences.suffix(input.plan.repetitionPolicy.window).map(\.originRevisionID)
         )
@@ -806,30 +950,114 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
                 && !recent.contains(candidate.originRevisionID)
                 && admits?(candidate) ?? true
         }
-        var cursor = cursor
-        var advances = 0
-        while true {
-            let draft: SelectionDraft
+        func read(
+            from cursor: Int64?, _ lanes: LaneDemand?, addingTo earlier: SelectionDraft? = nil
+        ) throws -> SelectionDraft {
             do {
-                draft = try engine.draft(
+                return try engine.draft(
                     plan: input.plan,
                     projections: input.projections,
                     seed: input.seed,
                     from: cursor,
                     newestFirst: true,
+                    lanes: lanes,
+                    addingTo: earlier,
                     admitting: offers,
                     in: database
                 )
             } catch let error as SelectionError {
                 throw FeedSessionComposerError.revisionNotReproducible("\(error)")
             }
-            guard draft.choices.isEmpty, advances < Self.maximumWindowAdvances,
-                  let next = draft.readReport.nextCursor,
-                  next < (cursor ?? Int64.max)
-            else { return (draft, cursor) }
+        }
+        var cursor = cursor
+        var advances = 0
+        var draft = try read(from: cursor, recipe?.demand)
+        while draft.choices.isEmpty, advances < Self.maximumWindowAdvances,
+              let next = draft.readReport.nextCursor, next < (cursor ?? Int64.max) {
             cursor = next
             advances += 1
+            draft = try read(from: cursor, recipe?.demand, addingTo: recipe == nil ? nil : draft)
         }
+        let end = draft.readReport.nextCursor
+        guard let recipe, !draft.supplyExhausted, let end else {
+            return Selected(draft: draft, cursor: cursor, next: end)
+        }
+
+        // One lane can keep the pool from being empty for as long as another has next to nothing in this window, so a
+        // lane that could not take its turns of a page is looked for further down, by itself. The search goes on from
+        // page to page, so an empty lane costs one reading of the supply and not one a page.
+        let cards = input.plan.budget.cardLimit
+        let depths = await ledger.depths(context: ledgerKey(input.plan.context, input.plan.editorialRevision))
+        /// Where each of them goes on from.
+        var reached: [Int: Int64] = [:]
+        let found = StoriesFound()
+        for lane in recipe.needs(in: draft, cards: cards).keys { reached[lane] = min(depths[lane] ?? end, end) }
+        var reads: [Int: Int] = [:]
+        var short: [Int] = []
+        while true {
+            // Stories come before voices, for the shares hang on them. Then each has its turn before one is looked for
+            // twice, or the first would leave no window for the others. Then the one that lacks most.
+            short = recipe.needs(in: draft, cards: cards)
+                .map { lane, need in
+                    (
+                        lane: lane, from: reached[lane, default: Self.bottom],
+                        order: (need.stories > 0 ? 0 : 1, reads[lane, default: 0], -need.stories, -need.voices, lane)
+                    )
+                }
+                .filter { $0.from > Self.bottom }
+                .sorted { $0.order < $1.order }
+                .map(\.lane)
+            guard let start = short.first.flatMap({ reached[$0] }), advances < Self.maximumWindowAdvances
+            else { break }
+            advances += 1
+            let lanes = Set(short.filter { reached[$0] == start })
+            draft = try read(from: start, recipe.demand(of: lanes, noting: found), addingTo: draft)
+            let next = draft.supplyExhausted ? nil : draft.readReport.nextCursor.flatMap { $0 < start ? $0 : nil }
+            for lane in lanes {
+                reached[lane] = next ?? Self.bottom
+                reads[lane, default: 0] += 1
+            }
+        }
+        let needs = recipe.needs(in: draft, cards: cards)
+        let searches = reached.map { lane, reached in
+            LaneSearch(
+                lane: lane, reached: reached, found: found.stories(of: lane),
+                isShort: needs[lane].map { $0.stories > 0 } ?? false
+            )
+        }
+        return Selected(draft: draft, cursor: cursor, next: end, searches: searches, stoppedEarly: !short.isEmpty)
+    }
+
+    /// How a lane was looked for below the window everyone reads.
+    private struct LaneSearch {
+        let lane: Int
+        let reached: Int64
+        let found: Set<OriginRecordID>
+        /// Too few stories for the turns of a page.
+        let isShort: Bool
+
+        /// Where the next page looks for it: at the newest story that was found and not shown. A lane that is short
+        /// uses all it got, and one it left would hold the search back.
+        func depth(after page: Set<OriginRecordID>) -> Int64 {
+            guard !isShort, let left = found.subtracting(page).map(\.rawValue).max() else { return reached }
+            return max(reached, left + 1)
+        }
+    }
+
+    /// Below every row of the supply.
+    private static let bottom: Int64 = 0
+
+    /// The page a recipe makes of a pool.
+    private func arrange(
+        _ choices: [SelectionChoice], by recipe: RecipeAtWork, for input: FeedCompositionPlan, past: ReaderPast,
+        previousSource: EditorialSourceKey?, at now: Date
+    ) -> [SelectionChoice] {
+        RecipeRotation(
+            recipe: recipe.recipe, seed: input.seed, lastShown: past.lastShown, previousSource: previousSource,
+            published: past.lanes, kind: kind
+        ).arrange(
+            choices, lane: recipe.lane, limit: input.plan.budget.cardLimit, at: now, previousKinds: past.kinds
+        )
     }
 
     /// What the page takes from the reserve: posts the pool did not reach, one source at a time, when the pool
@@ -877,8 +1105,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     /// A page made of what is stored.
     private struct LocalPage {
         let past: ReaderPast
-        let pool: SelectionDraft
-        let cursor: Int64?
+        let selected: Selected
         let page: [SelectionChoice]
     }
 
@@ -887,20 +1114,30 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private func localPage(
         for input: FeedCompositionPlan,
         context: ContextKey,
-        admitting admits: FeedEligibilitySource.Rule?
-    ) -> LocalPage? {
+        admitting admits: FeedEligibilitySource.Rule?,
+        at now: Date
+    ) async -> LocalPage? {
+        let recipe = recipeAtWork(for: input.plan)
         guard input.plan.subjectSelection == nil,
-              let past = try? readerPast(of: input.plan, context: context, in: nil),
-              let (pool, cursor) = try? select(input, past: past, admitting: admits, from: nil),
-              let reserved = try? reserved(input, past: past, admitting: admits, besides: pool.choices)
+              let past = try? readerPast(of: input.plan, context: context, in: nil, under: recipe),
+              let selected = try? await select(input, past: past, under: recipe, admitting: admits, from: nil)
         else { return nil }
-        let page = SourceRotation(
-            lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind,
-            reserved: Set(reserved.map(\.candidate.sourceKey)), lane: lanes(input.plan.plan)
-        ).arrange(pool.choices + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true, settlesForOthers: false)
+        let pool = selected.draft.choices
+        let page: [SelectionChoice]
+        if let recipe {
+            page = arrange(pool, by: recipe, for: input, past: past, previousSource: nil, at: now)
+        } else {
+            guard let reserved = try? reserved(input, past: past, admitting: admits, besides: pool) else { return nil }
+            page = SourceRotation(
+                lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind,
+                reserved: Set(reserved.map(\.candidate.sourceKey)), lane: lanes(input.plan.plan)
+            ).arrange(
+                pool + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true, settlesForOthers: false
+            )
+        }
         // Fewer than this is what the rotation gives when every source here was just shown.
         guard page.count > SourceRotation.returning else { return nil }
-        return LocalPage(past: past, pool: pool, cursor: cursor, page: page)
+        return LocalPage(past: past, selected: selected, page: page)
     }
 
     /// The ledger's key: a context **and** the editorial revision it composes under.

@@ -292,6 +292,7 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
             RuntimeMigrations.knownMigrationIdentifiers.filter {
                 ![
                     "v6_retention_schema", "v7_user_list_membership", "v8_search_indexes", "v9_supply_by_source",
+                    "v10_published_lane",
                 ].contains($0)
             },
             "the fixture really is the shipped set, and it has neither the retention nor the list-membership migration"
@@ -368,7 +369,7 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
         // The upgrade: the same location, this build's migrator.
         let upgraded = try RuntimeDatabase(location: location)
         let applied = try upgraded.read {
-            try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier")
+            try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations ORDER BY rowid")
         }
         XCTAssertEqual(applied, RuntimeMigrations.knownMigrationIdentifiers, "only the missing migration ran")
         XCTAssertEqual(

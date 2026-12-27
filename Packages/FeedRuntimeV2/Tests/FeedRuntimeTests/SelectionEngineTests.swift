@@ -968,6 +968,27 @@ final class SelectionEngineTests: SelectionTestCase {
         XCTAssertEqual(perLane(draft), ["lane-0": 12], "its place goes to the others")
     }
 
+    /// Enough stories of one source are not the end of a lane whose other sources are further down.
+    func testASupplyWithMoreVoicesBelowIsNotExhausted() throws {
+        try admitItems(1, prefix: "few", source: try insertSource("few"))
+        for name in ["a", "b", "c"] { try admitItems(2, prefix: name, source: try insertSource(name)) }
+        try admitItems(1_000, prefix: "cover", source: try insertSource("cover"))
+        try admitItems(10, prefix: "loud", source: try insertSource("loud"))
+        let budget = try makeBudget(cardLimit: 4, poolLimit: 8, providerQuota: 8)
+        let lanes = demand([["loud", "a", "b", "c"], ["few"]], wanted: [8, 4], narrow: [1])
+
+        let first = try draft(lanes: lanes, budget: budget)
+        XCTAssertEqual(perLane(first), ["lane-0": 10, "lane-1": 1])
+        XCTAssertEqual(first.readReport.spentLanes, ["lane-1"])
+        XCTAssertFalse(first.supplyExhausted)
+        let second = try draft(
+            lanes: lanes, budget: budget, from: first.readReport.nextCursor, addingTo: first
+        )
+        XCTAssertEqual(Set(second.choices.map(\.candidate.sourceKey.catalogIdentity)), ["loud", "a", "b", "c", "few"])
+        XCTAssertEqual(perLane(second), ["lane-0": 11, "lane-1": 1], "the pool was full: some of the loud one gave way")
+        XCTAssertFalse(Set(first.choices.map(\.stableKey)).isSubset(of: Set(second.choices.map(\.stableKey))))
+    }
+
     func testAFullPoolDoesNotDropALane() throws {
         let old = try insertSource("old")
         let new = try insertSource("new")

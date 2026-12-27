@@ -113,6 +113,63 @@ final class PublicationRepositoryTests: RuntimeV2TestCase {
         )
     }
 
+    // MARK: - Lanes
+
+    /// What was published is what a recipe goes on from: every revision of one context, the newest cards, in order.
+    func testTheLanesOfAContextAreReadAcrossRevisionsOldestFirst() throws {
+        let first = try publishEdition(cardCount: 3)
+        let repository = repositories()
+        XCTAssertEqual(try repository.publishedLanes(for: first.context, limit: 10), [], "no card says its lane")
+        func set(_ lanes: [String?], from card: Int) throws {
+            try database.write { db in
+                for (index, lane) in lanes.enumerated() {
+                    try db.execute(
+                        sql: "UPDATE published_card SET lane = ?, kind = 'k' || ? WHERE publication_card_id = ?",
+                        arguments: [lane, lane, first.receipt.cardIDs[card + index].rawValue]
+                    )
+                }
+            }
+        }
+        try set(["a", nil, "c"], from: 0)
+        XCTAssertEqual(try repository.publishedLanes(for: first.context, limit: 10), ["a", "c"])
+        XCTAssertEqual(try repository.publishedKinds(for: first.context, limit: 10), ["ka", "kc"])
+        XCTAssertEqual(try repository.publishedLanes(for: first.context, limit: 2), ["c"], "a card without one counts")
+        let other = try ContextKey(surface: .main, scopeKey: "another", planIdentity: "MainFeedPlan")
+        XCTAssertEqual(try repository.publishedLanes(for: other, limit: 10), [])
+    }
+
+    /// No sort, and no walk through the cards of everyone else.
+    func testTheLanesAreReadByTheIndexOfTheWindow() throws {
+        let context = try publishEdition().context
+        let plan = try database.read { db in
+            try Row.fetchAll(
+                db, sql: "EXPLAIN QUERY PLAN " + PublicationRepository.lastValuesSQL("lane"),
+                arguments: [context.canonicalSerialization, context.canonicalSerialization, 1_000]
+            ).map { $0["detail"] as String }
+        }
+        XCTAssertTrue(plan.contains { $0.contains("SEARCH card") && $0.contains("edition_id=?") }, "\(plan)")
+        XCTAssertFalse(plan.contains { $0.contains("TEMP B-TREE") || $0.contains("SCAN card") }, "\(plan)")
+    }
+
+    /// The lane is not part of what was frozen: cards written before it exists restore as they were.
+    func testCardsFromBeforeTheMigrationHaveNoLane() throws {
+        let published = try publishEdition(cardCount: 3)
+        let before = try repositories().cards(in: published.edition.editionID)
+        let location = database.location
+        try database.write { db in
+            try db.execute(sql: """
+                ALTER TABLE published_card DROP COLUMN lane;
+                ALTER TABLE published_card DROP COLUMN kind;
+                DELETE FROM grdb_migrations WHERE identifier = 'v10_published_lane';
+                """)
+        }
+        let upgraded = PublicationRepository(database: try RuntimeDatabase(location: location))
+        XCTAssertEqual(try upgraded.publishedLanes(for: published.context, limit: 10), [])
+        let after = try upgraded.cards(in: published.edition.editionID)
+        XCTAssertEqual(after.map(\.payloadDigest), before.map(\.payloadDigest))
+        XCTAssertEqual(after.map { $0.payload.frozenDigest() }, before.map(\.payloadDigest))
+    }
+
     // MARK: - Recordings
 
     /// A card plays the recording its own revision declared, and a card with none answers nothing.

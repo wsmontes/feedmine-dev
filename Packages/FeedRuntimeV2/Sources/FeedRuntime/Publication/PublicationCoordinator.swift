@@ -117,14 +117,18 @@ public struct PublicationRequest: Sendable {
     /// How the committed segment relates to the visible edition. `nil` follows the edition's state:
     /// `activate` for a draft, `append` for an active edition.
     public let activation: SegmentActivation?
+    /// Names the kind of content of a card, which is remembered beside its lane when a recipe chose it.
+    public let kind: (@Sendable (SupplyCandidate) -> String)?
 
     public init(
         plan: ResolvedFeedPlan,
         sequence: EditorialSequence,
         token: PublicationToken? = nil,
         media: [PublishedCardMediaPlan] = [],
-        activation: SegmentActivation? = nil
+        activation: SegmentActivation? = nil,
+        kind: (@Sendable (SupplyCandidate) -> String)? = nil
     ) {
+        self.kind = kind
         self.plan = plan
         self.sequence = sequence
         self.token = token
@@ -481,7 +485,9 @@ public struct PublicationCoordinator: Sendable {
                 edition: edition,
                 absoluteOrdinal: token.tail.nextAbsoluteOrdinal + offset,
                 segmentOrdinal: token.tail.nextSegmentOrdinal,
-                editorialRevision: token.editorialRevision
+                editorialRevision: token.editorialRevision,
+                lane: card.choice.lane,
+                kind: card.choice.lane == nil ? nil : request.kind?(card.choice.candidate)
             )
             cards.append(composed.card)
             for asset in composed.assets {
@@ -535,7 +541,9 @@ public struct PublicationCoordinator: Sendable {
         edition: EditionSnapshot,
         absoluteOrdinal: Int,
         segmentOrdinal: Int,
-        editorialRevision: EditorialRevision
+        editorialRevision: EditorialRevision,
+        lane: String?,
+        kind: String?
     ) async throws -> ComposedCard {
         var primary: PublishedMediaRef?
         var mediaReferences: [PublishedAssetReference] = []
@@ -664,7 +672,7 @@ public struct PublicationCoordinator: Sendable {
             publicationSchemaVersion: edition.publicationSchemaVersion
         )
         return ComposedCard(
-            card: CardInsertRecord(frozen: frozen, assetReferences: assetReferences),
+            card: CardInsertRecord(frozen: frozen, assetReferences: assetReferences, lane: lane, kind: kind),
             assets: committed,
             preparations: preparations
         )
