@@ -131,6 +131,34 @@ final class FeedRecipeDefinitionTests: XCTestCase {
         }
     }
 
+    /// One list for all would give each lane the languages of the others.
+    func testTheLanguagesOfSeveralLanesAreNotMixed() {
+        var recipe = FeedRecipe(name: "A", languages: ["en"], lanes: [
+            .init(name: "A", share: 1, languages: ["pt"]), .init(name: "B", share: 1),
+        ])
+        let before = recipe
+        XCTAssertFalse(recipe.canSetLanguages)
+        XCTAssertEqual(recipe.allLanguages, ["en", "pt"])
+        recipe.setLanguages(["en", "fr", "pt"])
+        XCTAssertEqual(recipe, before)
+    }
+
+    func testAnEditKeepsWhatWasLearnedMeanwhile() {
+        func recipe(_ prefer: [String: Double], _ lane: [String: Double] = [:]) -> FeedRecipe {
+            FeedRecipe(name: "A", lanes: [.init(name: "A", share: 100, prefer: lane)], prefer: prefer)
+        }
+        let loaded = recipe(["topic:sports": 1, "topic:food-drink": 1, "media:video": 1], ["media:audio": 1])
+        let stored = recipe(["topic:sports": 1.2, "topic:food-drink": 1.2, "media:video": 1.2, "media:text": 0.1], ["media:audio": 0.9])
+        var edited = loaded
+        edited.name = "B"
+        edited.prefer["topic:sports"] = -1
+        edited.prefer["media:video"] = nil
+        let merged = edited.keepingLearned(in: stored, since: loaded)
+        XCTAssertEqual(merged.name, "B")
+        XCTAssertEqual(merged.prefer, ["topic:sports": -1, "topic:food-drink": 1.2, "media:text": 0.1])
+        XCTAssertEqual(merged.lanes[0].prefer, ["media:audio": 0.9])
+    }
+
     // MARK: - Taking a recipe out
 
     func testTheFileIsNamedAfterTheFeed() throws {
@@ -160,6 +188,12 @@ final class FeedRecipeDefinitionTests: XCTestCase {
         recipe.lanes[0].from.sources.append("https://b.example/feed?key=1")
         recipe.exclude.matching = .init(not: .init(any: [.init(sources: ["https://unknown.example/feed"])]))
         XCTAssertEqual(store.addedAddresses(in: recipe), 2)
+        // The catalogue's source, by an address that is not the catalogue's.
+        let withKey = "https://a.example/feed?token=1"
+        XCTAssertNotNil(store.registry.source(forURL: withKey))
+        recipe.lanes[0].from.sources = [withKey]
+        recipe.exclude.matching = .init()
+        XCTAssertEqual(store.addedAddresses(in: recipe), 1)
 
         XCTAssertEqual(RecipeExport.notes(leftOut: [], added: 0), [])
         XCTAssertEqual(RecipeExport.notes(leftOut: [.sources(3)], added: 2).count, 2)

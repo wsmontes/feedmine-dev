@@ -444,12 +444,13 @@ final class CuratedPreferenceEngineTests: XCTestCase {
         recipe.name = "Open Mix Updated"
         recipe.discovery = 0.4
         recipe.prefer[CuratedTopic.musicAudio.featureKey] = -1.5
-        try await store.update(id: id, recipe: recipe, adjustsFromOpens: false, history: history)
+        try await store.update(id: id, from: created.recipe, to: recipe, adjustsFromOpens: false)
         let updatedRow = try await store.curatedFeed(id: id)
         let updated = try XCTUnwrap(updatedRow)
         XCTAssertEqual(updated.name, "Open Mix Updated")
         XCTAssertEqual(updated.recipe, recipe)
         XCTAssertFalse(updated.adjustsFromOpens)
+        XCTAssertEqual(updated.history, history)
         XCTAssertNotEqual(updated.recipe, created.recipe, "Recipe must reflect the update, not the stale value")
     }
 

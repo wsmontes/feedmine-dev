@@ -22,6 +22,8 @@ enum RecipeConversion {
         static let terms = 100
     }
 
+    static let mostPreferences = Limit.preferences
+
     // MARK: - Curated feeds
 
     /// - Parameter mediaTypes: the formats the reader left on in the composer. One that is off stays off, whatever
@@ -68,6 +70,28 @@ enum RecipeConversion {
     static func scale(for weights: [String: Double]) -> Double {
         let most = weights.values.map(abs).max() ?? 0
         return most > 3 ? 3 / most : 1
+    }
+
+    /// The part of an old weight that no opening nor comparison gave. Nil when there is none to speak of.
+    /// - Parameter composer: the level chosen when the feed was made, which older versions often forgot.
+    static func askedByHand(
+        _ key: String, in profile: CuratedProfileDefinition, composer: PreferenceLevel?
+    ) -> Double? {
+        let weight = profile.weight(for: key), count = max(0, profile.evidenceCounts[key, default: 0])
+        guard count > 0 else { return abs(weight) < 0.005 ? nil : weight }
+        // At the limit the openings have covered the choice.
+        if abs(weight) >= 3, let composer, composer != .neutral { return composer.profileWeight }
+
+        let seen = profile.evidence.filter { $0.affectedKeys.contains(key) }
+        let answers = seen.filter { $0.outcome != .opened }
+        let steps = 0.055 * Double(max(0, count - answers.count))
+            + answers.reduce(0) { $0 + $1.weightChanges[key, default: 0] }
+        let byHand = weight - min(3, max(-3, steps))
+        // Only the latest 80 are kept, and the oldest answers do not say how much they changed.
+        let isAllKnown = seen.count >= count && answers.allSatisfy { $0.weightChanges[key] != nil }
+        guard abs(byHand) > (isAllKnown ? 0.05 : 0.5) else { return nil }
+        // A number set after some openings replaced them, so the part can come out larger than what was asked.
+        return byHand * weight > 0 && abs(weight) < abs(byHand) ? weight : max(-3, min(3, byHand))
     }
 
     private static func formatsOff(in profile: CuratedProfileDefinition, _ on: Set<MediaType>?) -> [String] {

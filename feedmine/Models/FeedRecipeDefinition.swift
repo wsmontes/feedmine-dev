@@ -209,13 +209,13 @@ extension FeedRecipe {
         return each.contains([]) ? [] : Array(Set(each.flatMap { $0 })).sorted()
     }
 
+    /// With several lanes each may have languages of its own, and one list would mix them.
+    var canSetLanguages: Bool { lanes.count == 1 }
+
     mutating func setLanguages(_ wanted: [String]) {
+        guard canSetLanguages else { return }
         let wanted = Array(Set(wanted.filter { OPMLParser.recipeVocabulary?.accepts($0, for: .language) ?? true })).sorted()
         languages = wanted.count > Self.mostLanguages ? [] : wanted
-        guard lanes.count == 1 else {
-            languages = Array(wanted.prefix(Self.mostLanguages))
-            return
-        }
         lanes[0].languages = []
         if lanes[0].from.statedLanguages != nil {
             if lanes[0].from.language.isEmpty { lanes[0].from.any = [] }
@@ -250,6 +250,23 @@ extension FeedRecipe {
         if lanes.count == 1 { lanes[0].prefer[key] = nil }
         prefer[key] = RecipeConversion.weight(weight)
         prefer = RecipeConversion.strongest(prefer, keeping: [key])
+    }
+
+    /// This recipe, with the weights that `stored` has now wherever the reader left the ones of `loaded` as they were.
+    func keepingLearned(in stored: FeedRecipe, since loaded: FeedRecipe) -> FeedRecipe {
+        func merged(_ mine: [String: Double], _ now: [String: Double], _ before: [String: Double]) -> [String: Double] {
+            let touched = Set(mine.keys).union(before.keys).filter { mine[$0] != before[$0] }
+            var weights = now
+            for key in touched { weights[key] = mine[key] }
+            return RecipeConversion.strongest(weights, keeping: touched)
+        }
+        var recipe = self
+        recipe.prefer = merged(prefer, stored.prefer, loaded.prefer)
+        guard lanes.count == stored.lanes.count, lanes.count == loaded.lanes.count else { return recipe }
+        for lane in lanes.indices {
+            recipe.lanes[lane].prefer = merged(lanes[lane].prefer, stored.lanes[lane].prefer, loaded.lanes[lane].prefer)
+        }
+        return recipe
     }
 
     /// The formats the only lane keeps out. Nil when its condition asks for anything else, besides languages.

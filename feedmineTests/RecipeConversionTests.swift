@@ -444,10 +444,10 @@ final class RecipeConversionTests: XCTestCase {
 
         recipe.prefer["media:audio"] = -1.5
         recipe.prefer["topic:sports"] = 1
-        let before = history.scale
         (recipe, history) = RecipeLearning.opened(food, title: "", recipe: recipe, history: history)
-        // "Global" was at 3 and grew, so all shrink a little, from the numbers the reader wrote.
-        let shrink = history.scale / before
+        // "Global" was at 3 and grew, so all shrink a little, from the numbers the reader wrote. The scale is only
+        // that: what it was before the edit is forgotten.
+        let shrink = history.scale
         XCTAssertGreaterThan(shrink, 0.9)
         XCTAssertEqual(try XCTUnwrap(recipe.prefer["media:audio"]), -1.5 * shrink, accuracy: 0.0051)
         XCTAssertEqual(try XCTUnwrap(recipe.prefer["topic:sports"]), shrink, accuracy: 0.0051)
@@ -466,6 +466,23 @@ final class RecipeConversionTests: XCTestCase {
         func f(_ n: Double) -> Double { 0.055 * n * (1 + 3 * (1 - exp(-n / 3.5))) }
         XCTAssertEqual(try XCTUnwrap(recipe.prefer["topic:food-drink"]), f(count + 1) - f(count), accuracy: 0.0051)
         XCTAssertEqual(history.scale, 1)
+    }
+
+    /// Many openings, then the strongest weights lowered: the feed must still follow what is opened next.
+    func testAnEditedFeedAdaptsAgain() throws {
+        let sports = source(1, topic: "sports", media: .text), food = source(2, topic: "food-drink", media: .video)
+        var recipe = FeedRecipe(name: "A", lanes: [.init(name: "A", share: 100)]), history = OpenHistory()
+        for _ in 0..<300 { (recipe, history) = RecipeLearning.opened(sports, title: "", recipe: recipe, history: history) }
+        XCTAssertLessThan(history.scale, 0.1)
+        // Left as it is, the scale stays.
+        let scale = history.scale
+        (recipe, history) = RecipeLearning.opened(sports, title: "", recipe: recipe, history: history)
+        XCTAssertLessThanOrEqual(history.scale, scale)
+
+        for key in recipe.prefer.keys { recipe.prefer[key] = 0.5 }
+        (recipe, history) = RecipeLearning.opened(food, title: "", recipe: recipe, history: history)
+        XCTAssertEqual(history.scale, 1)
+        XCTAssertEqual(try XCTUnwrap(recipe.prefer["topic:food-drink"]), 0.055 * (1 + 3 * (1 - exp(-1 / 3.5))), accuracy: 0.0051)
     }
 
     func testAnOldFeedGoesOnLearningFromWhereItWas() throws {

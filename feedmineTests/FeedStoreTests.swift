@@ -3245,7 +3245,7 @@ final class FeedStoreTests: XCTestCase {
         let id = try await store.create(good)
         do {
             try await store.update(
-                id: id, recipe: FeedRecipe(name: "Manhã", lanes: []), adjustsFromOpens: false, history: OpenHistory()
+                id: id, from: good, to: FeedRecipe(name: "Manhã", lanes: []), adjustsFromOpens: false
             )
             XCTFail("a feed without lanes cannot be read")
         } catch {}
@@ -3360,6 +3360,90 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertNil(broken?["open_recipe"] as String?)
     }
 
+    /// The record of the Composer may be gone, and the Inspector never kept one.
+    func testAChoiceAboutGeneralInterestsSurvives() async throws {
+        let general = CuratedTopic.generalInterests.featureKey
+        let item = FeedItem(
+            id: "1", sourceTitle: "S", sourceURL: "https://s.example/feed", category: "Other", title: "T", excerpt: "",
+            url: "https://s.example/1", imageURL: nil, publishedAt: .now, region: "global", language: "en"
+        )
+        let source = FeedSource(
+            title: "S", url: "https://s.example/feed", category: "Other", region: "global", topic: "general-interests"
+        )
+        func opened(_ times: Int, from weight: Double) -> CuratedProfileDefinition {
+            (0..<times).reduce(CuratedProfileDefinition(languages: ["en"], weights: [general: weight])) { profile, _ in
+                CuratedPreferenceEngine.applyingExplicitOpen(item: item, source: source, to: profile)
+            }
+        }
+        func answered(_ change: Double, recorded: Bool) -> CuratedProfileDefinition {
+            CuratedProfileDefinition(
+                weights: [general: change], evidenceCounts: [general: 1],
+                evidence: [CuratedEvidence(
+                    leftTitle: "", leftSource: "", rightTitle: "", rightSource: "", outcome: .left,
+                    affectedKeys: [general], weightChanges: recorded ? [general: change] : [:]
+                )]
+            )
+        }
+        let rows = try [
+            ("Wiped", opened(10, from: -1.5)), ("Outweighed", opened(40, from: -1.5)), ("Inspector", opened(0, from: 0.4)),
+            ("Learned", opened(10, from: 0)), ("Learned long", opened(100, from: 0)),
+            ("Answered", answered(0.38, recorded: true)), ("Answered before", answered(0.38, recorded: false)),
+        ].map { (name: $0.0, definition: try json($0.1), recipe: String?.none) }
+        let feeds = try await CuratedFeedStore(db: upgraded(rows).db).allCuratedFeeds()
+        XCTAssertEqual(feeds.count, rows.count)
+        let weights = Dictionary(uniqueKeysWithValues: feeds.map { ($0.name, $0.recipe.prefer[general]) })
+        XCTAssertLessThan(try XCTUnwrap(weights["Wiped"] ?? nil), -0.75)
+        XCTAssertLessThan(try XCTUnwrap(weights["Outweighed"] ?? nil), -0.75)
+        XCTAssertEqual(weights["Inspector"], 0.4)
+        for name in ["Learned", "Learned long", "Answered", "Answered before"] {
+            XCTAssertEqual(weights[name], .some(nil), name)
+        }
+
+        // The choice is not taken for an edit made since.
+        let outweighed = try XCTUnwrap(feeds.first { $0.name == "Outweighed" })
+        XCTAssertLessThan(outweighed.history.scale, 1)
+        let (recipe, history) = RecipeLearning.opened(
+            source, title: "", recipe: outweighed.recipe, history: outweighed.history
+        )
+        XCTAssertLessThanOrEqual(history.scale, outweighed.history.scale)
+        XCTAssertLessThan(recipe.prefer[general, default: 0], -0.75)
+    }
+
+    /// The Inspector may be open while the feed learns.
+    func testAnEditDoesNotUndoWhatTheFeedLearnedMeanwhile() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+        let (store, open) = try makeFeedStore()
+        let loaded = try await store.createCuratedFeed(
+            FeedRecipeDefinition.neutral(languages: ["en"]).recipe(named: "Mine"), adjustsFromOpens: true
+        )
+        await open(loaded.id)
+        let current = try await store.curatedFeed(id: loaded.id)
+        let learned = try XCTUnwrap(current)
+
+        var edited = loaded.recipe
+        edited.setPreference("topic:food-drink", 2)
+        let saved = try await store.updateCuratedFeed(
+            id: loaded.id, from: loaded.recipe, to: edited, adjustsFromOpens: true
+        )
+        XCTAssertEqual(saved.history, learned.history)
+        XCTAssertGreaterThan(learned.recipe.prefer["topic:sports", default: 0], 0)
+        XCTAssertEqual(saved.recipe.prefer, learned.recipe.prefer.merging(["topic:food-drink": 2]) { $1 })
+    }
+
+    func testTheBackupSaysWhichFeedsAreNotInIt() async throws {
+        let store = try FeedStore(inMemory: true)
+        try await store.userRepo.db.write {
+            try $0.execute(sql: """
+                INSERT INTO curated_feed (name, definition_json, created_at, updated_at) VALUES ('Broken', 'x', 1, 1)
+                """)
+        }
+        let loader = FeedLoader(store: store)
+        let (recipes, missing) = try await loader.recipesForBackup()
+        XCTAssertEqual(recipes, [])
+        XCTAssertEqual(missing, ["Broken"])
+    }
+
     /// An older version run after this one makes feeds without a recipe, and this one opens them.
     func testAFeedMadeByAnOlderVersionAfterwardsIsRead() async throws {
         let state = try UserStateStore(inMemory: true)
@@ -3385,8 +3469,9 @@ final class FeedStoreTests: XCTestCase {
         let loader = FeedLoader(store: store)
         let feed = try await store.createCuratedFeed(FeedRecipeDefinition.neutral(languages: ["en"]).recipe(named: "Mine"))
         _ = try await store.createSmartFeed(name: "Whales", query: "whale", includeSources: false, includeContents: true)
-        let recipes = try await loader.recipesForBackup()
+        let (recipes, missing) = try await loader.recipesForBackup()
         XCTAssertEqual(recipes.map(\.name), ["Mine", "Whales"])
+        XCTAssertEqual(missing, [])
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

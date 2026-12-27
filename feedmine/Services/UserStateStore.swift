@@ -1187,18 +1187,39 @@ final class CuratedFeedStore {
         }
     }
 
-    func update(id: Int64, recipe: FeedRecipe, adjustsFromOpens: Bool, history: OpenHistory) async throws {
-        let text = try Self.checkedText(of: recipe)
-        let history = try Self.json(history)
+    /// Saves what the reader changed since `loaded`. What openings taught the feed meanwhile stays.
+    func update(id: Int64, from loaded: FeedRecipe, to edited: FeedRecipe, adjustsFromOpens: Bool) async throws {
         try await db.write { db in
-            try db.execute(sql: """
-                UPDATE curated_feed
-                SET name = ?, open_recipe = ?, adjusts_from_opens = ?, history_json = ?, updated_at = ?
-                WHERE id = ?
-                """, arguments: [
-                    recipe.name, text, adjustsFromOpens, history, Int(Date().timeIntervalSince1970), id,
-                ])
+            guard let stored = try Self.rows(db, id: id).first.flatMap(Self.feed(from:)) else {
+                throw CuratedFeedError.missingFeed
+            }
+            try Self.write(
+                edited.keepingLearned(in: stored.recipe, since: loaded), stored.history, adjusts: adjustsFromOpens, id: id, db
+            )
         }
+    }
+
+    /// Reads and writes in one go, away from the main actor, so neither an edit nor another opening is lost between
+    /// the two.
+    func learn(id: Int64, opening source: FeedSource, title: String) async throws {
+        try await db.write { db in
+            guard let feed = try Self.rows(db, id: id).first.flatMap(Self.feed(from:)), feed.adjustsFromOpens else { return }
+            let (recipe, history) = RecipeLearning.opened(source, title: title, recipe: feed.recipe, history: feed.history)
+            guard recipe != feed.recipe || history != feed.history else { return }
+            try Self.write(recipe, history, adjusts: true, id: id, db)
+        }
+    }
+
+    nonisolated private static func write(
+        _ recipe: FeedRecipe, _ history: OpenHistory, adjusts: Bool, id: Int64, _ db: Database
+    ) throws {
+        try db.execute(sql: """
+            UPDATE curated_feed
+            SET name = ?, open_recipe = ?, adjusts_from_opens = ?, history_json = ?, updated_at = ?
+            WHERE id = ?
+            """, arguments: [
+                recipe.name, try checkedText(of: recipe), adjusts, try json(history), Int(Date().timeIntervalSince1970), id,
+            ])
     }
 
     func delete(id: Int64) async throws {
@@ -1226,6 +1247,9 @@ final class CuratedFeedStore {
 
     /// What the reader gets today is the definition alone: the Composer's choices were already in it when it was saved,
     /// and adding `recipe_json` again would count them twice.
+    ///
+    /// Read only while a feed has no `open_recipe`. An older version put back on the phone edits these old columns,
+    /// and the edits it makes to a feed already converted are not seen here: the open recipe is the one that counts.
     nonisolated private static func feedOfOlderVersion(
         _ row: Row
     ) -> (recipe: FeedRecipe, adjusts: Bool, history: OpenHistory)? {
@@ -1240,13 +1264,13 @@ final class CuratedFeedStore {
         var recipe = RecipeConversion.recipe(
             name: text(row, "name") ?? "", from: profile, vocabulary: vocabulary, mediaTypes: chosen?.mediaTypes
         )
-        let history = OpenHistory(from: profile, mediaTypes: chosen?.mediaTypes)
-        // Nothing learned speaks of general interests, but whoever asked for more or less of them in the Composer did.
+        var history = OpenHistory(from: profile, mediaTypes: chosen?.mediaTypes)
+        // Nothing learned speaks of general interests, but whoever asked for more or less of them did.
         let general = CuratedTopic.generalInterests.featureKey
-        if let level = chosen?.topicPreferences[general], level != .neutral {
-            recipe.setPreference(
-                general, profile.weight(for: general) * (1 + 3 * profile.confidence(for: general)) * history.scale
-            )
+        if let asked = RecipeConversion.askedByHand(general, in: profile, composer: chosen?.topicPreferences[general]) {
+            let weight = min(3, max(-3, asked * (1 + 3 * profile.confidence(for: general)) * history.scale))
+            recipe.setPreference(general, weight)
+            if !history.weights.isEmpty { history.weights[0][general] = weight }
         }
         return (recipe, profile.learningEnabled, history)
     }

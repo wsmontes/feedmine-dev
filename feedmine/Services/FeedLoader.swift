@@ -1014,13 +1014,18 @@ final class FeedLoader {
         try await store.exportedRecipe(smartFeedID: smartFeedID)
     }
 
-    /// Every feed the reader made, Smart Feeds too, for the backup.
-    func recipesForBackup() async throws -> [FeedRecipe] {
+    /// Every feed the reader made, Smart Feeds too, for the backup, and the names of those that cannot go in it.
+    func recipesForBackup() async throws -> (recipes: [FeedRecipe], missing: [String]) {
         var recipes = try await loadCuratedFeeds().map(\.recipe)
+        var missing = try await loadUnreadableFeeds().map(\.name)
         for smart in try await loadSmartFeeds() {
-            if let recipe = try? await exportedRecipe(smartFeedID: smart.id).recipe { recipes.append(recipe) }
+            do {
+                recipes.append(try await exportedRecipe(smartFeedID: smart.id).recipe)
+            } catch {
+                missing.append(smart.name)
+            }
         }
-        return recipes
+        return (recipes, missing)
     }
 
     /// The cards on hand that best match a recipe, as the feed draws them.
@@ -1171,11 +1176,9 @@ final class FeedLoader {
 
     @discardableResult
     func updateCuratedFeed(
-        id: Int64, recipe: FeedRecipe, adjustsFromOpens: Bool, history: OpenHistory
+        id: Int64, from loaded: FeedRecipe, to edited: FeedRecipe, adjustsFromOpens: Bool
     ) async throws -> CuratedFeed {
-        try await store.updateCuratedFeed(
-            id: id, recipe: recipe, adjustsFromOpens: adjustsFromOpens, history: history
-        )
+        try await store.updateCuratedFeed(id: id, from: loaded, to: edited, adjustsFromOpens: adjustsFromOpens)
     }
 
     func deleteCuratedFeed(id: Int64) async throws {

@@ -22,6 +22,8 @@ struct ExportView: View {
     @State private var isLoadingBookmarks = false
     /// The reader's feeds, for the backup. Nil while they are read: a backup without them must not leave.
     @State private var recipes: [FeedRecipe]?
+    /// Why the feeds the reader made are not in the backup, or which of them are not.
+    @State private var recipesNotice: String?
     @State private var preview: String = ""
     @State private var bookmarkedArticles: [FeedItem] = []
     /// Scope pickers group the whole catalog; cached instead of regrouped on every body pass.
@@ -130,6 +132,15 @@ struct ExportView: View {
                     }
                 }
 
+                if selectedFormat == .json, let recipesNotice {
+                    Section {
+                        Label(recipesNotice, systemImage: "exclamationmark.triangle")
+                        if recipes == nil {
+                            Button("Retry") { Task { await loadRecipes() } }
+                        }
+                    }
+                }
+
                 // MARK: - Preview
                 if !preview.isEmpty {
                     Section(quiet: "Preview") {
@@ -177,8 +188,7 @@ struct ExportView: View {
                 updatePreview()
             }
             .task {
-                recipes = (try? await loader.recipesForBackup()) ?? []
-                updatePreview()
+                await loadRecipes()
             }
             .onChange(of: selectedScope) { _, newScope in
                 if newScope == .bookmarks {
@@ -211,6 +221,20 @@ struct ExportView: View {
     }
 
     // MARK: - Actions
+
+    /// Until it succeeds there is no backup to take: one without the reader's feeds would pass for a whole one.
+    private func loadRecipes() async {
+        do {
+            let (found, missing) = try await loader.recipesForBackup()
+            recipes = found
+            recipesNotice = missing.isEmpty ? nil : String(
+                localized: "These feeds could not be read and are not in the backup: \(missing.formatted(.list(type: .and)))"
+            )
+        } catch {
+            recipesNotice = String(localized: "Your feeds could not be read, so the backup cannot be made now.")
+        }
+        updatePreview()
+    }
 
     /// Reads the bookmark composition for the selected box — every box when `selectedBookmarkListID`
     /// is nil — and rebuilds the preview from what was actually loaded. The caller blocks the export

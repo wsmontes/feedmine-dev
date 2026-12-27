@@ -147,24 +147,21 @@ struct CuratedFeedInspectorView: View {
 
     private var languageCard: some View {
         VStack(alignment: .leading, spacing: 13) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.22)) {
-                    showAllLanguages.toggle()
+            if recipe.canSetLanguages {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        showAllLanguages.toggle()
+                    }
+                } label: {
+                    languageHeader
                 }
-            } label: {
-                HStack {
-                    Label("Languages", systemImage: "character.book.closed.fill")
-                        .font(.headline)
-                    Spacer()
-                    Text("\(profile.languages.count)")
-                        .font(.subheadline)
-                        .foregroundStyle(.quiet)
-                    Image(systemName: showAllLanguages ? "chevron.up" : "chevron.down")
-                        .font(.caption)
-                        .foregroundStyle(.quiet)
-                }
+                .buttonStyle(.plain)
+            } else {
+                languageHeader
+                Text("Each lane of this feed has its own languages, so they cannot be changed here.")
+                    .font(.caption)
+                    .foregroundStyle(.quiet)
             }
-            .buttonStyle(.plain)
 
             if !profile.languages.isEmpty {
                 ScrollView(.horizontal) {
@@ -183,7 +180,7 @@ struct CuratedFeedInspectorView: View {
                 .scrollIndicators(.hidden)
             }
 
-            if showAllLanguages {
+            if showAllLanguages, recipe.canSetLanguages {
                 Divider()
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 130), spacing: 8)],
@@ -197,6 +194,22 @@ struct CuratedFeedInspectorView: View {
         }
         .padding(16)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var languageHeader: some View {
+        HStack {
+            Label("Languages", systemImage: "character.book.closed.fill")
+                .font(.headline)
+            Spacer()
+            Text("\(profile.languages.count)")
+                .font(.subheadline)
+                .foregroundStyle(.quiet)
+            if recipe.canSetLanguages {
+                Image(systemName: showAllLanguages ? "chevron.up" : "chevron.down")
+                    .font(.caption)
+                    .foregroundStyle(.quiet)
+            }
+        }
     }
 
     private func languageToggle(_ language: FeedLoader.LanguageInfo) -> some View {
@@ -415,7 +428,7 @@ struct CuratedFeedInspectorView: View {
         do {
             recipe.name = FeedRecipe.fitting(name, 80)
             updated = try await loader.updateCuratedFeed(
-                id: updated.id, recipe: recipe, adjustsFromOpens: adjustsFromOpens, history: updated.history
+                id: updated.id, from: updated.recipe, to: recipe, adjustsFromOpens: adjustsFromOpens
             )
             feed = updated
             loader.setActivePreset(.curatedFeed(

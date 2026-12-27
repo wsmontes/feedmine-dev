@@ -4692,22 +4692,14 @@ final class FeedStore {
     /// A curated feed that adjusts itself takes each opened post as a sign of what the reader likes.
     func learnCuratedPreference(from item: FeedItem) async {
         guard let curatedID = activePreset.curatedFeedID,
-              let source = registry.source(forURL: item.sourceURL),
-              let feed = try? await curatedFeedStore.curatedFeed(id: curatedID),
-              feed.adjustsFromOpens else {
+              let source = registry.source(forURL: item.sourceURL) else {
             return
         }
-        let (recipe, history) = RecipeLearning.opened(
-            source, title: item.title, recipe: feed.recipe, history: feed.history
-        )
-        guard recipe != feed.recipe || history != feed.history else { return }
         // Persist the updated recipe WITHOUT triggering a feed refresh.
         // updateCuratedFeed calls scheduleSourceEnablementRefresh which would
         // reload the feed while the user is reading — violating the rule that
         // opening content must never interfere with the feed.
-        try? await curatedFeedStore.update(
-            id: feed.id, recipe: recipe, adjustsFromOpens: feed.adjustsFromOpens, history: history
-        )
+        try? await curatedFeedStore.learn(id: curatedID, opening: source, title: item.title)
     }
 
     /// Bulk mark-as-read — single UPDATE with WHERE id IN (...) instead of
@@ -7324,9 +7316,9 @@ final class FeedStore {
     }
 
     func updateCuratedFeed(
-        id: Int64, recipe: FeedRecipe, adjustsFromOpens: Bool, history: OpenHistory
+        id: Int64, from loaded: FeedRecipe, to edited: FeedRecipe, adjustsFromOpens: Bool
     ) async throws -> CuratedFeed {
-        try await curatedFeedStore.update(id: id, recipe: recipe, adjustsFromOpens: adjustsFromOpens, history: history)
+        try await curatedFeedStore.update(id: id, from: loaded, to: edited, adjustsFromOpens: adjustsFromOpens)
         guard let feed = try await curatedFeedStore.curatedFeed(id: id) else {
             throw CuratedFeedError.missingFeed
         }
@@ -7360,9 +7352,13 @@ final class FeedStore {
         return feed.recipe
     }
 
-    /// How many addresses in the recipe are not the catalogue's.
+    /// How many addresses in the recipe are not the catalogue's. One that only leads to a source of it, written in
+    /// another way, may carry a private key in what is different.
     func addedAddresses(in recipe: FeedRecipe) -> Int {
-        RecipeExport.addresses(in: recipe).count { registry.source(forURL: $0)?.isReadersOwn ?? true }
+        RecipeExport.addresses(in: recipe).count { address in
+            guard let source = registry.source(forURL: address) else { return true }
+            return source.isReadersOwn || source.url != address
+        }
     }
 
     func exportedRecipe(

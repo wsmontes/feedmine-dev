@@ -52,19 +52,19 @@ enum RecipeLearning {
         var exact = written.enumerated().map { place, weights in
             unrounded(weights, history.weights.indices.contains(place) ? history.weights[place] : [:])
         }
-        // Nothing left of what was learned: the reader began again, and so does the scale.
-        let isAsLeft = exact.contains { $0.values.contains(where: \.isLearned) }
-        if !isAsLeft { next.scale = 1 }
+        // Changed by hand, the weights are no longer those the scale was for. Kept, it would leave a feed of many
+        // openings, whose strongest weights the reader lowered, almost deaf to the next ones.
+        if isEdited(written, since: history.weights) { next.scale = 1 }
 
         // The side of the world has no key of its own in a recipe: it leans on "global".
         let keys = signs.filter { !$0.hasPrefix("scope:") }.union(["region:global"])
         for key in keys {
             let step = learned(key, next.counts) - learned(key, history.counts)
-            exact[0][key, default: (0, true)].value += step * next.scale
+            exact[0][key, default: 0] += step * next.scale
         }
-        let shrink = exact.map { RecipeConversion.scale(for: $0.mapValues(\.value)) }.min() ?? 1
+        let shrink = exact.map { RecipeConversion.scale(for: $0) }.min() ?? 1
         next.scale *= shrink
-        next.weights = exact.map { $0.mapValues { $0.value * shrink } }
+        next.weights = exact.map { $0.mapValues { $0 * shrink } }
 
         /// What nothing has touched stays as it is written, however many decimals it has.
         func rewritten(_ place: Int, touched: Set<String>) -> [String: Double] {
@@ -87,16 +87,25 @@ enum RecipeLearning {
     }
 
     /// The weights as the recipe has them now, with the decimals that rounding took from those nobody changed since.
-    private static func unrounded(
-        _ written: [String: Double], _ known: [String: Double]
-    ) -> [String: (value: Double, isLearned: Bool)] {
-        var weights = written.mapValues { (value: $0, isLearned: false) }
-        for (key, value) in known {
-            // Too small to be written is not the same as taken out by hand.
-            let now = written[key, default: 0]
-            if now == value || now == RecipeConversion.weight(value) { weights[key] = (value, now != 0) }
+    private static func unrounded(_ written: [String: Double], _ known: [String: Double]) -> [String: Double] {
+        // Too small to be written is not the same as taken out by hand.
+        written.merging(known.filter { isSame(written[$0.key, default: 0], $0.value) }) { $1 }
+    }
+
+    private static func isSame(_ written: Double, _ known: Double) -> Bool {
+        written == known || written == RecipeConversion.weight(known)
+    }
+
+    private static func isEdited(_ written: [[String: Double]], since known: [[String: Double]]) -> Bool {
+        written.enumerated().contains { place, weights in
+            let known = known.indices.contains(place) ? known[place] : [:]
+            // A full list has dropped its weakest by itself.
+            let isFull = weights.count >= RecipeConversion.mostPreferences
+            return Set(weights.keys).union(known.keys).contains { key in
+                guard let now = weights[key] else { return !isFull && !isSame(0, known[key, default: 0]) }
+                return !isSame(now, known[key, default: 0])
+            }
         }
-        return weights
     }
 
     /// All that the openings so far have given a key.
