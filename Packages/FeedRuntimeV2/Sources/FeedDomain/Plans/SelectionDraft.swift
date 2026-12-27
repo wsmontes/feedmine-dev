@@ -333,9 +333,9 @@ public struct SelectionReadReport: Hashable, Sendable {
     public let poolLimit: Int
     public let pages: Int
     public let steps: Int
-    /// Rows of `selection_supply` inside the primary-key windows the walk consumed. Measured with a
-    /// range count over the same window the page query evaluated. What was read by source counts too, here
-    /// and in `pages`, and not in `steps`.
+    /// Rows of `selection_supply` the pages gave to be evaluated: those of the walk's windows and those read
+    /// by source, which count in `pages` too and not in `steps`. To choose the latter the index by source is
+    /// also looked at, a bounded number of entries for each source, and those are not counted here.
     public let examinedRows: Int
     public let stepWindowRows: [Int]
     public let supplyExhausted: Bool
@@ -348,6 +348,8 @@ public struct SelectionReadReport: Hashable, Sendable {
     /// It is the last `origin_record_id` the walk examined, in the supply's own key order — not an
     /// editorial rank and not a content key. `nil` when the walk read nothing at all.
     public let nextCursor: Int64?
+    /// The lanes of few sources, by key, that want more stories and have no other stored.
+    public let spentLanes: Set<String>
 
     public init(
         poolLimit: Int,
@@ -358,7 +360,8 @@ public struct SelectionReadReport: Hashable, Sendable {
         supplyExhausted: Bool,
         scanBudgetReached: Bool,
         queryPlan: [String],
-        nextCursor: Int64? = nil
+        nextCursor: Int64? = nil,
+        spentLanes: Set<String> = []
     ) {
         self.poolLimit = poolLimit
         self.pages = pages
@@ -369,6 +372,7 @@ public struct SelectionReadReport: Hashable, Sendable {
         self.scanBudgetReached = scanBudgetReached
         self.queryPlan = queryPlan
         self.nextCursor = nextCursor
+        self.spentLanes = spentLanes
     }
 }
 

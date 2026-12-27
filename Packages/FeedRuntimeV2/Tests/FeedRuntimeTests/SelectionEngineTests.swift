@@ -763,13 +763,15 @@ final class SelectionEngineTests: SelectionTestCase {
 
     private func draft(
         lanes: LaneDemand?, budget: SelectionBudget = .initial, from cursor: Int64? = nil,
+        addingTo earlier: SelectionDraft? = nil,
         admitting admits: FeedEligibilitySource.Rule? = nil
     ) throws -> SelectionDraft {
         let plan = try makePlan(budget: budget, applySeen: false)
         let projections = projections(catalogKeys: [])
         return try engine.draft(
             plan: try resolver.resolve(plan, projections: projections), projections: projections,
-            seed: Data("seed".utf8), from: cursor, newestFirst: true, lanes: lanes, admitting: admits, in: database
+            seed: Data("seed".utf8), from: cursor, newestFirst: true, lanes: lanes, addingTo: earlier,
+            admitting: admits, in: database
         )
     }
 
@@ -875,6 +877,83 @@ final class SelectionEngineTests: SelectionTestCase {
         XCTAssertEqual(Set(draft.choices.map(\.stableKey)).count, 36, "no story twice")
     }
 
+    /// Windows of 128, 256 and 512 rows, under a thousand older ones.
+    private func admitDeepSupply() throws -> SelectionBudget {
+        try admitItems(1_000, prefix: "deep", source: try insertSource("deep"))
+        return try makeBudget(cardLimit: 4, poolLimit: 8, providerQuota: 8)
+    }
+
+    func testFullLanesDoNotAskForAnotherWindow() throws {
+        let budget = try admitDeepSupply()
+        for name in ["a", "b", "c", "d", "few"] { try admitItems(10, prefix: name, source: try insertSource(name)) }
+
+        let broad = try draft(lanes: demand([["a", "b", "c", "d"], ["few"]], wanted: [8, 4], narrow: [1]), budget: budget)
+        XCTAssertEqual(broad.readReport.steps, 1)
+        XCTAssertEqual(broad.readReport.pages, 1)
+        let fewer = try draft(lanes: demand([["a"], ["few"]], wanted: [4, 4], narrow: [0, 1]), budget: budget)
+        XCTAssertEqual(fewer.readReport.steps, 1, "two sources are all there is, however few")
+        XCTAssertEqual(fewer.readReport.pages, 1)
+    }
+
+    func testAShortLaneOfManySourcesAsksForAnotherWindow() throws {
+        let budget = try makeBudget(cardLimit: 4, poolLimit: 8, providerQuota: 8)
+        try admitItems(1_000, prefix: "deep", source: try insertSource("deep"))
+        for name in ["a", "b"] { try admitItems(10, prefix: name, source: try insertSource(name)) }
+        try admitItems(200, prefix: "c", source: try insertSource("c"))
+
+        let short = try draft(lanes: demand([["c"], ["a", "b"]], wanted: [2, 4]), budget: budget)
+        XCTAssertEqual(short.readReport.steps, 2)
+        XCTAssertGreaterThanOrEqual(perLane(short)["lane-1"] ?? 0, 4)
+        let oneVoice = try draft(lanes: demand([["a", "b", "c"]], wanted: [6]), budget: budget)
+        XCTAssertEqual(oneVoice.readReport.steps, 2, "enough stories, all of one source")
+    }
+
+    func testAShortLaneOfFewSourcesAsksForNoOtherWindow() throws {
+        try admitItems(10, prefix: "few", source: try insertSource("few"))
+        let budget = try admitDeepSupply()
+        for name in ["a", "b", "c", "d"] { try admitItems(10, prefix: name, source: try insertSource(name)) }
+
+        let draft = try draft(lanes: demand([["a", "b", "c", "d"], ["few"]], wanted: [8, 4], narrow: [1]), budget: budget)
+
+        XCTAssertEqual(draft.readReport.steps, 1)
+        XCTAssertEqual(draft.readReport.pages, 2)
+        XCTAssertGreaterThanOrEqual(perLane(draft)["lane-1"] ?? 0, 4)
+    }
+
+    /// The composer goes on down the supply: what it has is kept, and the lanes of few sources are not read again.
+    func testADraftAddsToAnEarlierOne() throws {
+        try admitItems(2, prefix: "few", source: try insertSource("few"))
+        for name in ["a", "b", "c", "d"] { try admitItems(10, prefix: name, source: try insertSource(name)) }
+        let budget = try admitDeepSupply()
+        let lanes = demand([["a", "b", "c", "d"], ["few"]], wanted: [8, 4], narrow: [1])
+
+        let first = try draft(lanes: lanes, budget: budget)
+        XCTAssertEqual(perLane(first), ["lane-1": 2], "the other lane is below the three windows")
+        XCTAssertEqual(first.readReport.spentLanes, ["lane-1"])
+        XCTAssertFalse(first.supplyExhausted, "the other lane may have more")
+        let second = try draft(
+            lanes: lanes, budget: budget, from: first.readReport.nextCursor, addingTo: first
+        )
+
+        XCTAssertEqual(second.readReport.pages, second.readReport.steps, "nothing was read by source")
+        XCTAssertEqual(perLane(second)["lane-1"], 2)
+        XCTAssertGreaterThanOrEqual(perLane(second)["lane-0"] ?? 0, 8)
+        XCTAssertEqual(Set(second.choices.map(\.stableKey)).count, second.choices.count, "no story twice")
+        XCTAssertEqual(second.choices.filter { $0.lane == "lane-1" }, first.choices)
+    }
+
+    /// The short page of a recipe whose few sources have no more says so, and does not blame the reader's filters.
+    func testAPageShortOnlyOfSpentLanesIsExhausted() throws {
+        try admitItems(2, prefix: "few", source: try insertSource("few"))
+        let budget = try admitDeepSupply()
+
+        let draft = try draft(lanes: demand([["few"]], wanted: [8], narrow: [0]), budget: budget)
+
+        XCTAssertEqual(perLane(draft), ["lane-0": 2])
+        XCTAssertTrue(draft.supplyExhausted)
+        XCTAssertFalse(draft.readReport.scanBudgetReached)
+    }
+
     func testTheReadStaysBounded() throws {
         let large = try insertSource("large")
         try admitItems(1_000, prefix: "large", source: large)
@@ -976,6 +1055,7 @@ final class SelectionEngineTests: SelectionTestCase {
         XCTAssertEqual(draft.strictChoiceCount, 120)
         XCTAssertFalse(draft.supplyExhausted)
         XCTAssertEqual(draft.readReport.poolLimit, 30)
+        XCTAssertEqual(draft.readReport.spentLanes, [])
         XCTAssertEqual(draft.readReport.pages, 1)
         XCTAssertEqual(draft.readReport.nextCursor, try recordID("a-0"))
         XCTAssertFalse(String(decoding: draft.canonicalSerialization, as: UTF8.self).contains("lane"))

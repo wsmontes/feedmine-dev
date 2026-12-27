@@ -43,6 +43,8 @@ public struct SelectionEngine: Sendable {
     ///   - sourceKeyContains: reads only the posts of the sources whose key contains this.
     ///   - lanes: what each lane of a recipe wants of the pool. The pool is then only of stories that have a
     ///     lane, and as large as they all need.
+    ///   - earlier: a draft of this same composition that stopped above `cursor`. Its choices enter the pool, and
+    ///     its lanes of few sources, which were read then as far down as they go, are not read again.
     public func draft(
         plan: ResolvedFeedPlan,
         projections: PlanProjections,
@@ -51,6 +53,7 @@ public struct SelectionEngine: Sendable {
         newestFirst: Bool = false,
         sourceKeyContains: String? = nil,
         lanes: LaneDemand? = nil,
+        addingTo earlier: SelectionDraft? = nil,
         admitting admits: FeedEligibilitySource.Rule? = nil,
         in database: RuntimeDatabase
     ) throws -> SelectionDraft {
@@ -69,6 +72,7 @@ public struct SelectionEngine: Sendable {
             newestFirst: newestFirst,
             sourceKeyContains: sourceKeyContains,
             lanes: lanes,
+            addingTo: earlier,
             admitting: admits,
             in: database
         )
@@ -121,6 +125,8 @@ public struct SelectionEngine: Sendable {
         /// How many stories each lane has, and of which sources.
         var laneCounts: [Int] = []
         var laneSources: [Set<String>] = []
+        /// The narrow lanes with nothing more to read.
+        var spentLanes: Set<Int> = []
         /// What is already in, when a story may be read twice.
         var records: Set<OriginRecordID> = []
 
@@ -129,8 +135,52 @@ public struct SelectionEngine: Sendable {
         func isShort(_ lane: Int, of lanes: LaneDemand) -> Bool { laneCounts[lane] < lanes.wanted[lane] }
 
         /// A source never follows itself and rests between cards: a lane of one voice runs dry with stories left.
-        func lacksVoices(_ lane: Int, of lanes: LaneDemand) -> Bool {
-            laneSources[lane].count < min(lanes.wanted[lane], lanes.narrow[lane]?.count ?? 0)
+        /// One of many sources needs a voice for each card a page may give it. One of few is read by them, which
+        /// brings as many as there are.
+        func lacksVoices(_ lane: Int, of lanes: LaneDemand, in budget: SelectionBudget) -> Bool {
+            let wanted = lanes.wanted[lane]
+            let voices = lanes.narrow[lane].map { min(wanted, $0.count) }
+                ?? min(wanted, (wanted * budget.cardLimit + budget.poolLimit - 1) / budget.poolLimit)
+            return laneSources[lane].count < voices
+        }
+
+        mutating func keep(_ kept: Kept, isStrict: Bool) {
+            if let lane = kept.lane {
+                records.insert(kept.candidate.originRecordID)
+                laneCounts[lane] += 1
+                laneSources[lane].insert(kept.candidate.sourceKey.catalogIdentity)
+            }
+            if isStrict {
+                strict.append(kept)
+                quotaKeys.insert(kept.candidate.quotaKey)
+            } else {
+                soft.append(kept)
+            }
+        }
+
+        /// What an earlier draft of the same composition had.
+        mutating func keep(_ earlier: SelectionDraft, lanes: LaneDemand?) {
+            let index = Dictionary(uniqueKeysWithValues: (lanes?.keys ?? []).enumerated().map { ($1, $0) })
+            for choice in earlier.choices {
+                let lane = choice.lane.flatMap { index[$0] }
+                guard lanes == nil || lane != nil else { continue }
+                // The quota is counted again for the whole pool.
+                let relaxations = choice.relaxationReasons.filter { $0.kind != .providerQuota }
+                keep(
+                    Kept(
+                        candidate: choice.candidate, score: choice.score, orderKey: choice.orderKey,
+                        relaxations: relaxations, lane: lane
+                    ),
+                    isStrict: relaxations.isEmpty
+                )
+            }
+            spentLanes = Set(earlier.readReport.spentLanes.compactMap { index[$0] })
+            // Which verb joined them makes no difference to a cluster.
+            clusterEdges = earlier.clusters.flatMap { cluster in
+                cluster.members.dropFirst().map {
+                    SupplyClusterEdge(subject: $0, object: cluster.members[0], verb: .repostOf)
+                }
+            }
         }
     }
 
@@ -147,6 +197,7 @@ public struct SelectionEngine: Sendable {
         newestFirst: Bool = false,
         sourceKeyContains: String? = nil,
         lanes: LaneDemand? = nil,
+        addingTo earlier: SelectionDraft? = nil,
         admitting admits: FeedEligibilitySource.Rule? = nil,
         in database: RuntimeDatabase
     ) throws -> Walk {
@@ -157,6 +208,7 @@ public struct SelectionEngine: Sendable {
         var walk = Walk()
         walk.laneCounts = Array(repeating: 0, count: lanes?.keys.count ?? 0)
         walk.laneSources = Array(repeating: [], count: lanes?.keys.count ?? 0)
+        if let earlier { walk.keep(earlier, lanes: lanes) }
         var windowEnded = false
         var cursor: Int64? = start
         var resume: Int64? = start
@@ -194,12 +246,6 @@ public struct SelectionEngine: Sendable {
                     guard !walk.records.contains(candidate.originRecordID),
                           let mine = lanes.lane(candidate), lanes.keys.indices.contains(mine)
                     else { continue }
-                    walk.records.insert(candidate.originRecordID)
-                    walk.laneCounts[mine] += 1
-                    // Only the narrow ones are read for more voices.
-                    if lanes.narrow[mine] != nil {
-                        walk.laneSources[mine].insert(candidate.sourceKey.catalogIdentity)
-                    }
                     lane = mine
                 }
                 switch verdict {
@@ -207,11 +253,10 @@ public struct SelectionEngine: Sendable {
                     continue
                 case var .strict(kept):
                     kept.lane = lane
-                    walk.strict.append(kept)
-                    walk.quotaKeys.insert(kept.candidate.quotaKey)
+                    walk.keep(kept, isStrict: true)
                 case var .soft(kept):
                     kept.lane = lane
-                    walk.soft.append(kept)
+                    walk.keep(kept, isStrict: false)
                 }
             }
             return page
@@ -237,14 +282,15 @@ public struct SelectionEngine: Sendable {
             }
 
             if windowEnded { break }
-            guard walk.quotaKeys.count >= diversityTarget else { continue }
             if let lanes {
-                // A short lane of few sources is read by them below: more windows would only maybe find it.
+                // Only the lanes of many sources are worth another window. One of few is read by them below, and
+                // more windows would only maybe find it.
                 let isWorthWalking = lanes.keys.indices.contains {
-                    walk.isShort($0, of: lanes) && lanes.narrow[$0] == nil
+                    lanes.narrow[$0] == nil
+                        && (walk.isShort($0, of: lanes) || walk.lacksVoices($0, of: lanes, in: budget))
                 }
                 if !isWorthWalking { break }
-            } else if walk.material >= poolLimit {
+            } else if walk.material >= poolLimit && walk.quotaKeys.count >= diversityTarget {
                 break
             }
         }
@@ -254,18 +300,24 @@ public struct SelectionEngine: Sendable {
         walk.scanBudgetReached = !walk.exhausted && walk.steps >= budget.maxScanSteps
         walk.resumeCursor = resume
 
-        // A walk from the beginning to the end has already met every story there is.
-        guard let lanes, !(windowEnded && start == nil) else { return walk }
-        // The lanes still short, of stories or of voices, are read by their few sources, from where the walk stopped
-        // unless it did not start at the beginning. A round costs one window of the walk at most, shared among
-        // them, so fifty lanes examine no more rows than one.
+        guard let lanes else { return walk }
+        // The lanes still short, of stories or of voices, are read by their few sources, from where the walk
+        // stopped unless it did not start at the beginning. A round gives one window of the walk at most to be
+        // evaluated, shared among them, so fifty lanes give no more rows than one. The cost of choosing those
+        // rows does grow with the lanes, by a few index entries for each of their sources.
+        //
+        // The rounds end: a lane whose newest stories, hundreds of them, were all dealt with stays short in this
+        // draft though it has older ones. With fifty lanes that is some two hundred for each. Nothing remembers
+        // how far it got, so the next composition stops there too, until newer stories come.
         let top = start == nil ? resume : nil
-        var reads = SourceRead.all(for: lanes)
+        // A walk from the beginning to the end has already met every story there is.
+        let isAllRead = windowEnded && start == nil
+        var reads = isAllRead || earlier != nil ? [] : SourceRead.all(for: lanes)
         for round in 0..<budget.maxScanSteps {
             reads.removeAll { read in
                 read.hasEnded || !read.lanes.contains {
                     // One look at every source is all that voices are worth.
-                    walk.isShort($0, of: lanes) || (round == 0 && walk.lacksVoices($0, of: lanes))
+                    walk.isShort($0, of: lanes) || (round == 0 && walk.lacksVoices($0, of: lanes, in: budget))
                 }
             }
             if reads.isEmpty { break }
@@ -283,9 +335,17 @@ public struct SelectionEngine: Sendable {
                 )
                 reads[index].skipping += page.examinedRows
                 reads[index].hasEnded = page.exhausted
+                if page.exhausted { walk.spentLanes.formUnion(mine.lanes) }
             }
         }
-        walk.exhausted = walk.exhausted && walk.material < poolLimit
+        let short = lanes.keys.indices.filter { walk.isShort($0, of: lanes) }
+        walk.spentLanes = Set(short.filter { lane in
+            lanes.narrow[lane].map { isAllRead || $0.isEmpty || walk.spentLanes.contains(lane) } ?? false
+        })
+        // Every other lane is full, so what a page misses is what these do not have.
+        let onlySpentAreShort = !short.isEmpty && short.allSatisfy(walk.spentLanes.contains)
+        walk.exhausted = (walk.exhausted || onlySpentAreShort) && walk.material < poolLimit
+        if walk.exhausted { walk.scanBudgetReached = false }
         return walk
     }
 
@@ -536,7 +596,8 @@ public struct SelectionEngine: Sendable {
                 supplyExhausted: walk.exhausted,
                 scanBudgetReached: walk.scanBudgetReached,
                 queryPlan: walk.queryPlan,
-                nextCursor: walk.resumeCursor
+                nextCursor: walk.resumeCursor,
+                spentLanes: Set(walk.spentLanes.compactMap { lanes?.keys[$0] })
             ),
             strictChoiceCount: walk.strict.count,
             supplyExhausted: walk.exhausted
