@@ -83,15 +83,16 @@ private struct RecipeScan {
     }
 
     private struct Level {
-        enum Key { case format, definitions, other }
+        enum Key { case format, examples, other }
         enum Next { case firstKey, key, colon, firstValue, value, comma }
         let start: Int
         let cleanedStart: Int
         let isObject: Bool
+        /// Inside the `examples` or `$defs` of the schema, whose recipes nobody asked for.
+        let isExample: Bool
         var next: Next
         var key = Key.other
         var isRecipe = false
-        var isSchema = false
     }
 
     let text: [Unicode.Scalar]
@@ -107,7 +108,7 @@ private struct RecipeScan {
 
     private static let format = Array(FeedRecipe.format.unicodeScalars)
     private static let formatKey = Array("format".unicodeScalars)
-    private static let definitionsKey = Array("$defs".unicodeScalars)
+    private static let exampleKeys = ["examples", "$defs"].map { Array($0.unicodeScalars) }
 
     init(_ text: [Unicode.Scalar]) {
         self.text = text
@@ -133,6 +134,8 @@ private struct RecipeScan {
     /// From a brace to its pair. False, at the sign that does not belong, when this is not JSON.
     private mutating func walkObject() -> Bool {
         var levels: [Level] = []
+        // The request may be pasted back cut, and its schema then has no end.
+        defer { if let example = levels.first(where: \.isExample) { settle(from: example.start, to: braceInText ?? position) } }
         while position < text.count {
             let scalar = text[position]
             if let plain = Self.plain(scalar) {
@@ -146,7 +149,8 @@ private struct RecipeScan {
                 guard next == .value || next == .firstValue else { return false }
                 if !levels.isEmpty { levels[levels.count - 1].next = .comma }
                 let isObject = scalar == "{"
-                levels.append(Level(start: position, cleanedStart: cleaned.count, isObject: isObject,
+                let isExample = levels.last.map { $0.isExample || $0.isObject && $0.key == .examples } ?? false
+                levels.append(Level(start: position, cleanedStart: cleaned.count, isObject: isObject, isExample: isExample,
                                     next: isObject ? .firstKey : .firstValue))
                 take(scalar)
             case "}", "]":
@@ -174,8 +178,7 @@ private struct RecipeScan {
                 if next == .key || next == .firstKey {
                     levels[last].next = .colon
                     levels[last].key = content.elementsEqual(Self.formatKey) ? .format
-                        : content.elementsEqual(Self.definitionsKey) ? .definitions : .other
-                    if levels[last].key == .definitions { levels[last].isSchema = true }
+                        : Self.exampleKeys.contains { content.elementsEqual($0) } ? .examples : .other
                 } else {
                     levels[last].next = .comma
                     if levels[last].isObject, levels[last].key == .format, content.elementsEqual(Self.format) {
@@ -192,14 +195,18 @@ private struct RecipeScan {
         return false
     }
 
-    /// What is inside a recipe is part of it, and the recipes inside the schema are its examples.
+    /// What is inside a recipe is part of it.
     private mutating func close(_ level: Level) {
-        guard level.isRecipe || level.isSchema else { return }
-        while let last = recipes.last, last.start > level.start { recipes.removeLast() }
-        while let last = settled.last, last.lowerBound > level.start { settled.removeLast() }
-        settled.append(level.start..<position)
         guard level.isRecipe else { return }
+        while let last = recipes.last, last.start > level.start { recipes.removeLast() }
+        settle(from: level.start, to: position)
+        guard !level.isExample else { return }
         recipes.append(Block(start: level.start, end: position, cleaned: level.cleanedStart..<cleaned.count))
+    }
+
+    private mutating func settle(from start: Int, to end: Int) {
+        while let last = settled.last, last.lowerBound >= start { settled.removeLast() }
+        if start < end { settled.append(start..<end) }
     }
 
     // MARK: - Broken recipes

@@ -108,6 +108,31 @@ final class RecipeInboxTests: XCTestCase {
         XCTAssertEqual(try read(request + "\n" + recipe("answer")).name, "answer")
     }
 
+    /// Cut anywhere, the schema no longer shows that it is one by its end.
+    func testTheExamplesOfACutSchemaAreNotAnAnswer() throws {
+        let request = RecipeRequest.text(wish: "whales", startingFrom: [], schema: Self.schema)
+        let examples = try XCTUnwrap(request.range(of: "\"examples\":[{"))
+        let definitions = try XCTUnwrap(request.range(of: "\"$defs\":"))
+        var cuts = (1..<40).map { request.count * $0 / 40 } + [request.count - 200, request.count - 1]
+        let first = request.distance(from: request.startIndex, to: examples.lowerBound)
+        let last = request.distance(from: request.startIndex, to: definitions.upperBound)
+        cuts += stride(from: first, to: last, by: 97)
+        for cut in cuts {
+            let text = String(request.prefix(cut))
+            XCTAssertEqual(try problems(text).kind, .noRecipe, "\(cut)")
+            XCTAssertEqual(try? read(text + "\nHere it is:\n" + recipe("answer")).name, "answer", "\(cut)")
+        }
+    }
+
+    func testACutRequestStillHasItsCurrentRecipe() throws {
+        let request = RecipeRequest.text(wish: "whales", startingFrom: [try read(recipe("mine"))], schema: Self.schema)
+        for cut in [request.count, request.count - 200, request.count / 2] {
+            XCTAssertEqual(try read(String(request.prefix(cut))).name, "mine", "\(cut)")
+        }
+        let inside = try XCTUnwrap(request.range(of: "\"mine\"")).upperBound
+        XCTAssertEqual(try problems(String(request[..<inside])).kind, .cutAnswer)
+    }
+
     // MARK: - Signs that a keyboard or a web page changed
 
     func testReadsCurlyQuotes() throws {
@@ -284,6 +309,8 @@ final class RecipeInboxTests: XCTestCase {
         XCTAssertLessThan(compact.utf8.count, Self.schema.utf8.count)
         XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(compact.utf8)) as? NSDictionary,
                        try JSONSerialization.jsonObject(with: Data(Self.schema.utf8)) as? NSDictionary)
+        // Small enough for the message box of any AI.
+        XCTAssertLessThan(RecipeRequest.text(wish: "whales", startingFrom: [], schema: Self.schema).utf8.count, 60_000)
         // The manual comes before the rules it explains, and the values keep their order.
         let manual = try XCTUnwrap(compact.range(of: "HOW TO ANSWER")).lowerBound
         XCTAssertLessThan(manual, try XCTUnwrap(compact.range(of: "\"properties\":")).lowerBound)
