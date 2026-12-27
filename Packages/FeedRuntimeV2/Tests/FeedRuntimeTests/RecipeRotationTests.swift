@@ -273,10 +273,24 @@ final class RecipeRotationTests: SelectionTestCase {
         let sources = many(200, lane: 0) + many(30, lane: 0, media: "video")
         let page = try scroll([1], sources, cards: 24).map(\.media)
         for start in 0..<(page.count - 3) { XCTAssertEqual(Set(page[start..<start + 4]).count, 2, "\(page)") }
-        // The run goes on from one page to the next.
-        let log = try scroll([1], sources).map(\.media)
-        for start in 0..<(log.count - 3) { XCTAssertEqual(Set(log[start..<start + 4]).count, 2, "at \(start): \(log)") }
         XCTAssertFalse(try scroll([1], sources, cards: 24, prefer: ["media:video": -3]).contains { $0.media == "video" })
+    }
+
+    func testARunOfOneKindIsSeenAcrossPages() throws {
+        let recipe = CompiledRecipe(FeedRecipe(name: "x", lanes: [.init(name: "x", share: 1)]), sources: [])
+        let pool = try (many(50, lane: 0) + many(1, lane: 0, media: "video")).map { try choice($0, 0) }
+        func videosFirst(after previousKinds: [String]) -> Int {
+            (0..<20).filter { seed in
+                RecipeRotation(
+                    recipe: recipe, seed: Data([seed]), lastShown: [:], previousSource: nil, published: [],
+                    kind: SourceRotation.declaredKind
+                ).arrange(pool, lane: { _ in 0 }, limit: 1, at: SelectionInstant.epoch, previousKinds: previousKinds)[0]
+                    .candidate.mediaRoles == [.video]
+            }.count
+        }
+        XCTAssertEqual(videosFirst(after: ["video", "text", "text", "text"]), 20)
+        XCTAssertLessThan(videosFirst(after: ["text", "text"]), 5)
+        XCTAssertLessThan(videosFirst(after: ["text", "text", "video"]), 5)
     }
 
     func testPreferenceDoesNotMoveTheShares() throws {
