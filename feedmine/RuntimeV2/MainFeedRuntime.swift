@@ -793,6 +793,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 || (loader.source(forURL: url) != nil && Self.isOff(url, in: loader))
         }
         loader.clearRuntimeHistory = { Task { await full.clearHistory() } }
+        loader.recipeSupply = full.database
         loader.runtimePage = { [weak presentation] in presentation?.sections.flatMap(\.rows) ?? [] }
         sessionTask?.cancel()
         catalogueTask?.cancel()
@@ -1014,6 +1015,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         loader?.useCanonicalContentSearch(nil)
         loader?.clearRuntimeHistory = nil
         loader?.markBookmarksInRuntime = nil
+        loader?.recipeSupply = nil
         loader?.runtimePage = nil
         presentation.detach()
         refreshTask?.cancel()

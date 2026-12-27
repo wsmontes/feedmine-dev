@@ -1,4 +1,5 @@
 import FeedDomain
+import FeedStorage
 import Foundation
 import Observation
 
@@ -49,6 +50,9 @@ enum DeferredToggleState: Equatable {
 @Observable
 final class FeedLoader {
     private let store: FeedStore
+    var pickingRecipe = false
+    var incomingRecipe: RecipeEntry?
+    @ObservationIgnored var recipeSupply: RuntimeDatabase?
     private var pendingRegionToggleStates: [String: DeferredToggleState] = [:]
 
     // MARK: - UI State (from store)
