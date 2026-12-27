@@ -80,7 +80,7 @@ enum RecipeConversion {
         let weight = profile.weight(for: key), count = max(0, profile.evidenceCounts[key, default: 0])
         guard count > 0 else { return abs(weight) < 0.005 ? nil : weight }
         // At the limit the openings have covered the choice.
-        if abs(weight) >= 3, let composer, composer != .neutral { return composer.profileWeight }
+        if abs(weight) >= 3, let composer, composer.profileWeight * weight > 0 { return composer.profileWeight }
 
         let seen = profile.evidence.filter { $0.affectedKeys.contains(key) }
         let answers = seen.filter { $0.outcome != .opened }
@@ -90,8 +90,10 @@ enum RecipeConversion {
         // Only the latest 80 are kept, and the oldest answers do not say how much they changed.
         let isAllKnown = seen.count >= count && answers.allSatisfy { $0.weightChanges[key] != nil }
         guard abs(byHand) > (isAllKnown ? 0.05 : 0.5) else { return nil }
-        // A number set after some openings replaced them, so the part can come out larger than what was asked.
-        return byHand * weight > 0 && abs(weight) < abs(byHand) ? weight : max(-3, min(3, byHand))
+        // A number set after some openings replaced them and left their count, so what is inferred can be too large, or
+        // the opposite of what was asked. Only the side the weight is on is certain.
+        guard byHand * weight > 0 else { return nil }
+        return abs(weight) < abs(byHand) ? weight : byHand
     }
 
     private static func formatsOff(in profile: CuratedProfileDefinition, _ on: Set<MediaType>?) -> [String] {

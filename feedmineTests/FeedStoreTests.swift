@@ -3375,6 +3375,12 @@ final class FeedStoreTests: XCTestCase {
                 CuratedPreferenceEngine.applyingExplicitOpen(item: item, source: source, to: profile)
             }
         }
+        /// The Inspector replaces the weight and leaves the count.
+        func set(_ weight: Double, after times: Int) -> CuratedProfileDefinition {
+            var profile = opened(times, from: 0)
+            profile.weights[general] = weight
+            return profile
+        }
         func answered(_ change: Double, recorded: Bool) -> CuratedProfileDefinition {
             CuratedProfileDefinition(
                 weights: [general: change], evidenceCounts: [general: 1],
@@ -3386,6 +3392,7 @@ final class FeedStoreTests: XCTestCase {
         }
         let rows = try [
             ("Wiped", opened(10, from: -1.5)), ("Outweighed", opened(40, from: -1.5)), ("Inspector", opened(0, from: 0.4)),
+            ("More", opened(40, from: 1.5)), ("Set to 0 later", set(0, after: 10)), ("Set to 0.3 later", set(0.3, after: 10)),
             ("Learned", opened(10, from: 0)), ("Learned long", opened(100, from: 0)),
             ("Answered", answered(0.38, recorded: true)), ("Answered before", answered(0.38, recorded: false)),
         ].map { (name: $0.0, definition: try json($0.1), recipe: String?.none) }
@@ -3393,20 +3400,23 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(feeds.count, rows.count)
         let weights = Dictionary(uniqueKeysWithValues: feeds.map { ($0.name, $0.recipe.prefer[general]) })
         XCTAssertLessThan(try XCTUnwrap(weights["Wiped"] ?? nil), -0.75)
-        XCTAssertLessThan(try XCTUnwrap(weights["Outweighed"] ?? nil), -0.75)
+        XCTAssertGreaterThan(try XCTUnwrap(weights["More"] ?? nil), 0)
         XCTAssertEqual(weights["Inspector"], 0.4)
-        for name in ["Learned", "Learned long", "Answered", "Answered before"] {
+        // Asked for less and by now above zero, or set by hand after the openings: which of them cannot be told.
+        for name in [
+            "Learned", "Learned long", "Answered", "Answered before", "Outweighed", "Set to 0 later", "Set to 0.3 later",
+        ] {
             XCTAssertEqual(weights[name], .some(nil), name)
         }
 
         // The choice is not taken for an edit made since.
-        let outweighed = try XCTUnwrap(feeds.first { $0.name == "Outweighed" })
-        XCTAssertLessThan(outweighed.history.scale, 1)
+        let more = try XCTUnwrap(feeds.first { $0.name == "More" })
+        XCTAssertLessThan(more.history.scale, 1)
         let (recipe, history) = RecipeLearning.opened(
-            source, title: "", recipe: outweighed.recipe, history: outweighed.history
+            source, title: "", recipe: more.recipe, history: more.history
         )
-        XCTAssertLessThanOrEqual(history.scale, outweighed.history.scale)
-        XCTAssertLessThan(recipe.prefer[general, default: 0], -0.75)
+        XCTAssertLessThanOrEqual(history.scale, more.history.scale)
+        XCTAssertGreaterThan(recipe.prefer[general, default: 0], 0)
     }
 
     /// The Inspector may be open while the feed learns.
