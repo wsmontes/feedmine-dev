@@ -360,6 +360,10 @@ enum CuratedPreferenceEngine {
     }
 
     static func topic(for source: FeedSource) -> CuratedTopic? {
+        // The editors read the source. The words below only guess, for those the reader added.
+        if let filed = source.topic?.split(separator: "/").first.flatMap({ CuratedTopic(rawValue: String($0)) }) {
+            return filed
+        }
         if let exact = CuratedTopic.allCases.first(where: {
             source.category == $0.displayName || source.category == $0.rawValue
         }) {

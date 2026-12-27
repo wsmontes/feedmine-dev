@@ -2362,6 +2362,12 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertTrue(registry.isSourceEnabled(source.url), "Explicit user opt-in overrides the curated default")
     }
 
+    func testTheStarterSourcesCarryTheirTopic() async {
+        let sources = await FeedStore.activeStarterSources(language: "en", limit: 20)
+        XCTAssertFalse(sources.isEmpty)
+        XCTAssertFalse(sources.contains { $0.topic == nil })
+    }
+
     func testUnifiedSearchPrioritizesSourcesThenSavedThenOldLocalContent() async throws {
         let store = try FeedStore(inMemory: true)
         let catalogURL = FileManager.default.temporaryDirectory
@@ -2381,7 +2387,8 @@ final class FeedStoreTests: XCTestCase {
             nature: "evergreen",
             activity: "dormant",
             qualityScore: 88,
-            defaultEnabled: true
+            defaultEnabled: true,
+            topic: "technology-science/space-astronomy"
         )
         _ = try await SQLiteCatalogCompiler(
             input: .occurrences([occurrence]),
@@ -2419,6 +2426,7 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(results.savedItems.map(\.id), ["saved-astronomy"])
         XCTAssertEqual(results.localItems.map(\.id), ["local-astronomy"])
         XCTAssertEqual(results.sources.first?.nature, "evergreen")
+        XCTAssertEqual(results.sources.first?.sourceReference.feedSource.topic, "technology-science/space-astronomy")
     }
 
     func testSourceCollectionsAreManyToManyReferencesAndNeverMoveCatalogSources() async throws {

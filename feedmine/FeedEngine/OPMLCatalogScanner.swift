@@ -275,7 +275,8 @@ private final class CatalogOPMLDelegate: NSObject, XMLParserDelegate {
             contactEmail: attributeDict["feedmineContactEmail"],
             contactName: attributeDict["feedmineContactName"],
             contactSource: attributeDict["feedmineContactSource"],
-            contactType: attributeDict["feedmineContactType"]
+            contactType: attributeDict["feedmineContactType"],
+            topic: OPMLParser.topicPath(attributeDict["feedmineTopic"], attributeDict["feedmineSubcategory"])
         ))
         order += 1
     }

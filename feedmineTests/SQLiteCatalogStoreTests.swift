@@ -166,10 +166,12 @@ final class SQLiteCatalogStoreTests: XCTestCase {
         }
         let shared = "<outline title=\"Shared\" xmlUrl=\"https://shared.example/feed\"/>"
         try write("90_countries/brazil/brazil.opml", shared
-            + "<outline title=\"Conversa\" xmlUrl=\"https://anchor.fm/s/1/rss\" feedmineMediaKind=\"text\" category=\"a, b\"/>")
+            + "<outline title=\"Conversa\" xmlUrl=\"https://anchor.fm/s/1/rss\" feedmineMediaKind=\"text\" category=\"a, b\""
+            + " feedmineTopic=\"Technology &amp; Science\" feedmineSubcategory=\"Space &amp; Astronomy\"/>")
         try write("90_countries/chile/chile.opml", shared
             + "<outline title=\"Radio\" xmlUrl=\"https://radio.example/feed\" feedmineMediaKind=\"audio\" language=\"und\""
-            + " feedmineQualityScore=\"90\" feedmineDefaultEnabled=\"false\" feedmineContactName=\"Ana\" htmlUrl=\"https://radio.example\"/>")
+            + " feedmineQualityScore=\"90\" feedmineDefaultEnabled=\"false\" feedmineContactName=\"Ana\" htmlUrl=\"https://radio.example\""
+            + " feedmineTopic=\"Sports\" feedmineSubcategory=\"A Sport Added Later\"/>")
         let databaseURL = root.appendingPathComponent("catalog.sqlite")
         _ = try await SQLiteCatalogCompiler(input: .opmlRoot(feeds), databaseURL: databaseURL).compileFull()
 
@@ -179,8 +181,59 @@ final class SQLiteCatalogStoreTests: XCTestCase {
         XCTAssertEqual(read.sources.map(\.mediaKind), [.text, .audio, .audio], "\"text\" is only what nobody classified")
         XCTAssertEqual(read.sources.last?.contactName, "Ana")
         XCTAssertEqual(read.sources.last?.siteURL, "https://radio.example")
+        XCTAssertEqual(read.sources.map(\.topic), [nil, "technology-science/space-astronomy", "sports"])
         XCTAssertEqual(read.sharedCountrySourceURLs, ["https://shared.example/feed"])
         XCTAssertEqual(read.duplicateSourceCount, 1)
+    }
+
+    /// A reader who updates the app keeps the catalogue an earlier version built. It is read as it is, and the next
+    /// change to it brings the topics of every source, also of the files that did not change.
+    func testACatalogueWithoutTopicsIsGivenThem() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let feeds = root.appendingPathComponent("Feeds")
+        func write(_ name: String, _ sources: [(url: String, topic: String)]) throws {
+            let outlines = sources.map { "<outline title=\"T\" xmlUrl=\"\($0.url)\" feedmineTopic=\"\($0.topic)\"/>" }.joined()
+            let file = feeds.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "<opml version=\"2.0\"><body>\(outlines)</body></opml>".write(to: file, atomically: true, encoding: .utf8)
+        }
+        try write("01_A/a.opml", [("https://a.example/feed", "Sports")])
+        try write("02_B/b.opml", [("https://b.example/feed", "Food &amp; Drink")])
+        let old = root.appendingPathComponent("old.sqlite"), whole = root.appendingPathComponent("whole.sqlite")
+        _ = try await SQLiteCatalogCompiler(input: .opmlRoot(feeds), databaseURL: old).compileFull()
+        XCTAssertFalse(SQLiteCatalogCompiler.lacksTopics(at: old))
+        try await DatabaseQueue(path: old.path).write { try $0.execute(sql: "ALTER TABLE catalog_source DROP COLUMN topic") }
+        XCTAssertTrue(SQLiteCatalogCompiler.lacksTopics(at: old))
+        XCTAssertEqual(try OPMLParser.loadCatalog(at: old).sources.map(\.topic), [nil, nil])
+
+        try write("02_B/b.opml", [("https://b.example/feed", "Food &amp; Drink"), ("https://c.example/feed", "Entertainment")])
+        let report = try await SQLiteCatalogCompiler(input: .opmlRoot(feeds), databaseURL: old)
+            .compileIncremental(changes: [CatalogFileChange(relativePath: "02_B/b.opml", change: .modified)])
+
+        XCTAssertEqual(report.mode, .incremental)
+        XCTAssertEqual(try OPMLParser.loadCatalog(at: old).sources.map(\.topic), ["sports", "food-drink", "entertainment"])
+        _ = try await SQLiteCatalogCompiler(input: .opmlRoot(feeds), databaseURL: whole).compileFull()
+        XCTAssertEqual(try Self.contents(of: old), try Self.contents(of: whole))
+    }
+
+    /// What giving the real catalogue its topics costs in the background, once.
+    func testTheRealCatalogueIsGivenItsTopics() async throws {
+        let feeds = try XCTUnwrap(CatalogRuntime.activeFeedsURL()), shipped = try XCTUnwrap(CatalogRuntime.activeCatalogURL())
+        let database = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: database) }
+        try FileManager.default.copyItem(at: shipped, to: database)
+        try await DatabaseQueue(path: database.path).write { try $0.execute(sql: "ALTER TABLE catalog_source DROP COLUMN topic") }
+
+        let clock = ContinuousClock(), started = clock.now
+        let report = try await SQLiteCatalogCompiler(input: .opmlRoot(feeds), databaseURL: database).compileIncremental(changes: [])
+        print("CATALOG TOPICS \(clock.now - started) memory \(FeedMetrics.physicalFootprintMegabytes() ?? 0) MB")
+
+        XCTAssertEqual(report.mode, .incremental)
+        let given = try OPMLParser.loadCatalog(at: database).sources, expected = try OPMLParser.loadCatalog(at: shipped).sources
+        XCTAssertEqual(given.count, expected.count)
+        XCTAssertFalse(expected.contains { $0.topic == nil })
+        XCTAssertEqual(zip(given, expected).filter { $0 != $1 }.count, 0)
     }
 
     func testAnEmptyCatalogueIsRefused() async throws {

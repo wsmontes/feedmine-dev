@@ -1,3 +1,4 @@
+import FeedDomain
 import XCTest
 @testable import feedmine
 
@@ -17,6 +18,51 @@ final class CuratedPreferenceEngineTests: XCTestCase {
         _ = CuratedPreferenceEngine.sourceMultipliers(sources: sources, profile: CuratedProfileDefinition(languages: ["pt"]))
 
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(1.5))
+    }
+
+    func testTopicIsWrittenAsInTheSchema() {
+        XCTAssertEqual(OPMLParser.topicSlug("Technology & Science", "Space & Astronomy"), "technology-science/space-astronomy")
+        XCTAssertEqual(OPMLParser.topicSlug("Sports", "A Sport Added Later"), "sports", "what the schema cannot name")
+        XCTAssertEqual(OPMLParser.topicSlug("Sports", nil), "sports")
+        XCTAssertNil(OPMLParser.topicSlug(nil, nil))
+        XCTAssertNil(OPMLParser.topicSlug(" & ", "Football"))
+    }
+
+    func testTheCataloguesTopicWinsOverTheWords() {
+        let source = FeedSource(
+            title: "Science Weekly", url: "https://weekly.example/feed", category: "Science", topic: "sports/football"
+        )
+        XCTAssertEqual(CuratedPreferenceEngine.topic(for: source), .sports)
+        XCTAssertEqual(CuratedPreferenceEngine.topic(for: SourceReference(source: source).feedSource), .sports)
+    }
+
+    func testASourceWithoutTopicIsStillGuessed() {
+        let source = FeedSource(title: "Science Weekly", url: "https://weekly.example/feed", category: "Local")
+        XCTAssertNil(source.topic)
+        XCTAssertEqual(CuratedPreferenceEngine.topic(for: source), .technologyScience)
+    }
+
+    func testATopicTheAppDoesNotKnowIsGuessedToo() {
+        let source = FeedSource(
+            title: "Science Weekly", url: "https://weekly.example/feed", category: "Local", topic: "a-topic-added-later"
+        )
+        XCTAssertEqual(CuratedPreferenceEngine.topic(for: source), .technologyScience)
+    }
+
+    func testEveryBundledTopicIsInTheSchema() async throws {
+        let vocabulary = try XCTUnwrap(OPMLParser.recipeVocabulary)
+        let sources = await OPMLParser.fullParse(feedsURL: CatalogRuntime.activeFeedsURL()).sources
+        XCTAssertGreaterThan(sources.count, 70_000)
+        XCTAssertFalse(sources.contains { $0.topic == nil })
+        let topics = Set(sources.compactMap(\.topic))
+        XCTAssertEqual(topics.filter { !vocabulary.accepts($0, for: .topic) }, [])
+        XCTAssertGreaterThan(topics.count, CuratedTopic.allCases.count, "the subtopics too")
+        XCTAssertEqual(topics.filter { topic in !CuratedTopic.allCases.contains { topic.hasPrefix($0.rawValue) } }, [])
+    }
+
+    func testATopicSurvivesBeingStored() throws {
+        let source = FeedSource(title: "A", url: "https://a.example/feed", category: "Local", topic: "sports")
+        XCTAssertEqual(try JSONDecoder().decode(FeedSource.self, from: JSONEncoder().encode(source)), source)
     }
 
     func testProfileStartsWithoutIdentityOrDemographicInference() {

@@ -1,3 +1,4 @@
+import FeedDomain
 import Foundation
 import GRDB
 
@@ -75,13 +76,15 @@ struct OPMLParser {
             var sources: [Int64: FeedSource] = [:]
             sources.reserveCapacity(order.count)
             var shared: Set<String> = []
-            // The contact columns are newer than the first catalogues.
+            var topics: [String: String] = [:]
+            // The contact columns are newer than the first catalogues, and the topic newer still.
             let columns = Set(try db.columns(in: "catalog_source").map(\.name))
             let contacts = ["contact_email", "contact_name", "contact_source", "contact_type"]
                 .map { columns.contains($0) ? $0 : "NULL" }.joined(separator: ", ")
+            let topicColumn = columns.contains("topic") ? "topic" : "NULL"
             let rows = try Row.fetchCursor(db, sql: """
                 SELECT id, key, title, declared_url, media_kind, language, description, tags, nature, activity,
-                       quality_score, default_enabled, \(contacts), site_url
+                       quality_score, default_enabled, \(contacts), site_url, \(topicColumn)
                 FROM catalog_source
                 """)
             while let row = try rows.next() {
@@ -90,6 +93,13 @@ struct OPMLParser {
                 let key: String = row[1]
                 let language: String? = place.language ?? row[5]
                 let tags: String? = row[7]
+                let path: String? = row[17]
+                let topic = path.map { path in
+                    if let known = topics[path] { return known }
+                    let topic = Self.topic(atPath: path)
+                    topics[path] = topic
+                    return topic
+                }
                 let source = FeedSource(
                     title: (place.title ?? row[2]).trimmingPrefix("\u{FEFF}").description,
                     url: row[3],
@@ -108,6 +118,7 @@ struct OPMLParser {
                     contactSource: row[14],
                     contactType: row[15],
                     siteURL: row[16],
+                    topic: topic,
                     // Catalogues built before the port rule was the same on both sides kept the default port here.
                     id: key.contains(":443") || key.contains(":80") ? nil : key
                 )
@@ -134,6 +145,39 @@ struct OPMLParser {
         raw.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+    }
+
+    /// What a recipe may ask for, from the schema the app carries. Read once.
+    static let recipeVocabulary: RecipeVocabulary? = {
+        guard let url = Bundle.main.url(forResource: "recipe-1.schema", withExtension: "json"),
+              let schema = try? Data(contentsOf: url) else { return nil }
+        return try? RecipeVocabulary(schema: schema)
+    }()
+
+    /// The topic of an outline, as the recipe's schema writes it.
+    static func topicSlug(_ topic: String?, _ subtopic: String?) -> String? {
+        topicPath(topic, subtopic).map(Self.topic(atPath:))
+    }
+
+    /// The same, before the schema is asked. The catalogue's database keeps this one (scripts/build_catalog.py writes
+    /// it too), so that a new schema needs no new catalogue.
+    static func topicPath(_ topic: String?, _ subtopic: String?) -> String? {
+        guard let topic = slug(topic) else { return nil }
+        guard let subtopic = slug(subtopic) else { return topic }
+        return topic + "/" + subtopic
+    }
+
+    /// The schema leaves out the subtopic of a topic that has only one, and cannot know one that came after it.
+    static func topic(atPath path: String) -> String {
+        guard let recipeVocabulary, !recipeVocabulary.accepts(path, for: .topic) else { return path }
+        return path.split(separator: "/").first.map(String.init) ?? path
+    }
+
+    /// By the rule of scripts/recipe_schema.py: lower case, and one hyphen for whatever is not a-z or 0-9.
+    private static func slug(_ name: String?) -> String? {
+        guard let name else { return nil }
+        let words = name.lowercased().utf8.split { !(97...122).contains($0) && !(48...57).contains($0) }
+        return words.isEmpty ? nil : words.map { String(decoding: $0, as: UTF8.self) }.joined(separator: "-")
     }
 
     /// Reads every OPML file under a folder.
@@ -747,7 +791,8 @@ private final class OPMLDelegate: NSObject, XMLParserDelegate {
                 contactName: attributeDict["feedmineContactName"],
                 contactSource: attributeDict["feedmineContactSource"],
                 contactType: attributeDict["feedmineContactType"],
-                siteURL: attributeDict["htmlUrl"].flatMap { $0.isEmpty ? nil : $0 }
+                siteURL: attributeDict["htmlUrl"].flatMap { $0.isEmpty ? nil : $0 },
+                topic: OPMLParser.topicSlug(attributeDict["feedmineTopic"], attributeDict["feedmineSubcategory"])
             )
         )
     }

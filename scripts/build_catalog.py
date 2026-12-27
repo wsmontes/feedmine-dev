@@ -68,6 +68,7 @@ class Occurrence:
     contact_name: str | None = None
     contact_source: str | None = None
     contact_type: str | None = None
+    topic: str | None = None
 
 
 def slug(raw: str) -> str:
@@ -75,6 +76,12 @@ def slug(raw: str) -> str:
     folded = folded.lower()
     collapsed = re.sub(r"[^a-z0-9]+", "-", folded).strip("-")
     return collapsed or "untitled"
+
+
+def topic_path(topic: str | None, subtopic: str | None) -> str | None:
+    """The editors' topic, with the slugs of scripts/recipe_schema.py. OPMLParser.topicPath writes the same."""
+    names = [re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-") for name in (topic, subtopic)]
+    return "/".join(filter(None, names)) if names[0] else None
 
 
 def display_name(raw: str) -> str:
@@ -287,6 +294,7 @@ def iter_outline_occurrences(
             contact_name=element.attrib.get("feedmineContactName") or None,
             contact_source=element.attrib.get("feedmineContactSource") or None,
             contact_type=element.attrib.get("feedmineContactType") or None,
+            topic=topic_path(element.attrib.get("feedmineTopic"), element.attrib.get("feedmineSubcategory")),
         )
         order[0] += 1
         return
@@ -395,7 +403,8 @@ def create_schema(db: sqlite3.Connection) -> None:
         contact_email TEXT,
         contact_name TEXT,
         contact_source TEXT,
-        contact_type TEXT
+        contact_type TEXT,
+        topic TEXT
     );
     CREATE INDEX idx_catalog_source_title
         ON catalog_source(title COLLATE NOCASE, id);
@@ -480,6 +489,7 @@ def compile_catalog(occurrences: list[Occurrence], output: Path, file_count: int
             "contact_name": occurrence.contact_name,
             "contact_source": occurrence.contact_source,
             "contact_type": occurrence.contact_type,
+            "topic": occurrence.topic,
             "opml_file": occurrence.opml_file,
         }
 
@@ -553,10 +563,10 @@ def compile_catalog(occurrences: list[Occurrence], output: Path, file_count: int
                 INSERT INTO catalog_source
                     (id, key, title, declared_url, request_url, display_host, media_kind, language,
                      site_url, description, tags, nature, activity, latest_item_at, quality_score, default_enabled, type,
-                     contact_email, contact_name, contact_source, contact_type)
+                     contact_email, contact_name, contact_source, contact_type, topic)
                 VALUES (:id, :key, :title, :declared_url, :request_url, :display_host, :media_kind, :language,
                         :site_url, :description, :tags, :nature, :activity, :latest_item_at, :quality_score, :default_enabled, :type,
-                        :contact_email, :contact_name, :contact_source, :contact_type)
+                        :contact_email, :contact_name, :contact_source, :contact_type, :topic)
             """, sorted(sources.values(), key=lambda source: int(source["id"])))
             db.executemany("""
                 INSERT INTO catalog_node

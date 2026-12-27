@@ -1453,7 +1453,9 @@ final class FeedStore {
                 )
                 let sourceCandidateLimit = max(5_000, candidateLimit * 4)
                 let rows = try catalog.read { db in
-                    try Row.fetchAll(db, sql: """
+                    // A catalogue built by an earlier version has no topics yet.
+                    let topic = try db.columns(in: "catalog_source").contains { $0.name == "topic" } ? "s.topic" : "NULL"
+                    return try Row.fetchAll(db, sql: """
                         WITH source_candidates AS (
                             SELECT *
                             FROM catalog_source
@@ -1482,6 +1484,7 @@ final class FeedStore {
                                 s.activity AS activity,
                                 s.quality_score AS quality_score,
                                 s.default_enabled AS default_enabled,
+                                \(topic) AS topic,
                                 COALESCE(
                                     MIN(CASE
                                         WHEN n.key NOT LIKE '90_countries/%'
@@ -1570,7 +1573,8 @@ final class FeedStore {
                         nature: row["nature"],
                         activity: row["activity"],
                         qualityScore: row["quality_score"],
-                        defaultEnabled: row["default_enabled"] ?? true
+                        defaultEnabled: row["default_enabled"] ?? true,
+                        topic: (row["topic"] as String?).map(OPMLParser.topic(atPath:))
                     )
                 }
                 return CuratedPreferenceEngine.showcaseSources(

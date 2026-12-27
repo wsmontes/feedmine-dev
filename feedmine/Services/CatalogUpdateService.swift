@@ -398,7 +398,10 @@ actor CatalogUpdateService {
             guard remote.files == active.manifest.files else {
                 throw CatalogUpdateError.revisionCollision(remote.revision)
             }
-            return .current(revision: remote.revision)
+            // One that an earlier version of the app built is staged again, to be given its topics.
+            guard SQLiteCatalogCompiler.lacksTopics(at: active.catalogURL) else {
+                return .current(revision: remote.revision)
+            }
         }
 
         try fileManager.createDirectory(at: paths.managedRootURL, withIntermediateDirectories: true)

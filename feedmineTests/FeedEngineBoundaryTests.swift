@@ -1,4 +1,5 @@
 import CryptoKit
+import GRDB
 import Foundation
 import UIKit
 import XCTest
@@ -362,6 +363,28 @@ final class CatalogUpdateServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.paths.currentURL.path))
     }
 
+    /// An app that starts to read the topic finds a catalogue that is up to date and does not have it.
+    func testACurrentCatalogueWithoutTopicsIsStagedAgainOnce() async throws {
+        let fixture = try await CatalogUpdateFixture.make(
+            bundledFiles: ["Feeds/topic.opml": Self.opml(title: "Original", url: "https://example.com/original.xml", topic: "Sports")],
+            bundledRevision: 3
+        )
+        defer { fixture.cleanup() }
+        try fixture.copyBundledManifestAndFilesToRemote()
+        let bundled = try XCTUnwrap(fixture.paths.activeSnapshot()).catalogURL
+        try await DatabaseQueue(path: bundled.path).write { try $0.execute(sql: "ALTER TABLE catalog_source DROP COLUMN topic") }
+        let service = CatalogUpdateService(
+            paths: fixture.paths, remoteRootURL: fixture.remoteURL, transport: LocalCatalogUpdateTransport()
+        )
+
+        let first = try await service.updateIfAvailable()
+        XCTAssertEqual(first, .updated(fromRevision: 3, toRevision: 3, changedFiles: 0, deletedFiles: 0))
+        let active = try XCTUnwrap(fixture.paths.activeSnapshot())
+        XCTAssertEqual(try OPMLParser.loadCatalog(at: active.catalogURL).sources.map(\.topic), ["sports"])
+        let second = try await service.updateIfAvailable()
+        XCTAssertEqual(second, .current(revision: 3))
+    }
+
     func testManifestRejectsPathTraversal() {
         let manifest = CatalogUpdateManifest(
             schemaVersion: 1,
@@ -435,11 +458,11 @@ final class CatalogUpdateServiceTests: XCTestCase {
         XCTAssertEqual(manifest.signature, "deadbeef")
     }
 
-    private static func opml(title: String, url: String) -> Data {
+    private static func opml(title: String, url: String, topic: String = "") -> Data {
         Data("""
         <?xml version="1.0" encoding="UTF-8"?>
         <opml version="2.0"><head><title>Fixture</title></head><body>
-        <outline text="\(title)" title="\(title)" type="rss" xmlUrl="\(url)" language="en" />
+        <outline text="\(title)" title="\(title)" type="rss" xmlUrl="\(url)" language="en" feedmineTopic="\(topic)" />
         </body></opml>
         """.utf8)
     }

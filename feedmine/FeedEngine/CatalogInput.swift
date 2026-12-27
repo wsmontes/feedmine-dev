@@ -38,6 +38,8 @@ struct CatalogSourceOccurrence: Equatable, Sendable {
     let contactName: String?
     let contactSource: String?
     let contactType: String?
+    /// `OPMLParser.topicPath`.
+    let topic: String?
 
     init(
         title: String,
@@ -62,7 +64,8 @@ struct CatalogSourceOccurrence: Equatable, Sendable {
         contactEmail: String? = nil,
         contactName: String? = nil,
         contactSource: String? = nil,
-        contactType: String? = nil
+        contactType: String? = nil,
+        topic: String? = nil
     ) {
         self.title = title
         self.declaredURL = declaredURL
@@ -87,6 +90,7 @@ struct CatalogSourceOccurrence: Equatable, Sendable {
         self.contactName = contactName
         self.contactSource = contactSource
         self.contactType = contactType
+        self.topic = topic
     }
 
     static func legacySource(_ source: FeedSource, sortOrder: Int) -> CatalogSourceOccurrence {
@@ -108,7 +112,8 @@ struct CatalogSourceOccurrence: Equatable, Sendable {
             contactEmail: source.contactEmail,
             contactName: source.contactName,
             contactSource: source.contactSource,
-            contactType: source.contactType
+            contactType: source.contactType,
+            topic: source.topic
         )
     }
 

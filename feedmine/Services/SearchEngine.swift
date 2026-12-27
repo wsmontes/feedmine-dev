@@ -175,6 +175,7 @@ struct SourceSearchResult: Equatable, Identifiable, Sendable {
     let activity: String?
     let qualityScore: Int?
     let defaultEnabled: Bool
+    var topic: String?
 
     var sourceReference: SourceReference {
         SourceReference(
@@ -189,7 +190,8 @@ struct SourceSearchResult: Equatable, Identifiable, Sendable {
             nature: nature,
             activity: activity,
             qualityScore: qualityScore,
-            defaultEnabled: defaultEnabled
+            defaultEnabled: defaultEnabled,
+            topic: topic
         )
     }
 }
@@ -420,11 +422,13 @@ final class SearchEngine {
         )
         let joinedName = expression.joinedName.map(SearchExpression.normalized)
         let results: [SourceSearchResult] = (try? await catalogDB.read { db in
+            // A catalogue built by an earlier version has no topics yet.
+            let topic = try db.columns(in: "catalog_source").contains { $0.name == "topic" } ? "s.topic" : "NULL"
             let rows = try Row.fetchAll(db, sql: """
                 SELECT
                     s.id, s.title, s.request_url, s.site_url, s.display_host,
                     s.media_kind, s.language, s.description, s.tags, s.nature,
-                    s.activity, s.quality_score, s.default_enabled
+                    s.activity, s.quality_score, s.default_enabled, \(topic) AS topic
                 FROM catalog_source_fts
                 JOIN catalog_source s ON s.id = catalog_source_fts.rowid
                 WHERE catalog_source_fts MATCH ?
@@ -452,7 +456,8 @@ final class SearchEngine {
                     nature: row["nature"],
                     activity: row["activity"],
                     qualityScore: row["quality_score"],
-                    defaultEnabled: enabled != 0
+                    defaultEnabled: enabled != 0,
+                    topic: (row["topic"] as String?).map(OPMLParser.topic(atPath:))
                 )
             }
         }) ?? []

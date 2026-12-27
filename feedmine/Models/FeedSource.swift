@@ -25,6 +25,9 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
     let title: String
     let url: String
     let category: String
+    /// What the catalogue's editors filed it under, as the recipe's schema writes it: "arts-culture/history", or only
+    /// "sports". A source the reader added has none.
+    let topic: String?
     let region: String  // "global" | "countries/brazil"
     let language: String?   // ISO 639-1 code, inherited from OPML <head> or <outline>
     let mediaKind: MediaKind
@@ -85,11 +88,12 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
          qualityScore: Int? = nil, defaultEnabled: Bool = true,
          contactEmail: String? = nil, contactName: String? = nil,
          contactSource: String? = nil, contactType: String? = nil,
-         siteURL: String? = nil, id: String? = nil) {
+         siteURL: String? = nil, topic: String? = nil, id: String? = nil) {
         self.id = id ?? OPMLParser.normalizeURL(url)
         self.title = title
         self.url = url
         self.category = category
+        self.topic = topic
         self.region = region
         self.mediaKind = mediaKind
         self.language = language
@@ -107,7 +111,7 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, url, category, region, language, mediaKind = "media_kind"
+        case title, url, category, topic, region, language, mediaKind = "media_kind"
         case sourceDescription = "source_description"
         case tags, nature, activity
         case qualityScore = "quality_score"
@@ -125,6 +129,7 @@ struct FeedSource: Codable, Identifiable, Equatable, Sendable {
         url = try c.decode(String.self, forKey: .url)
         id = OPMLParser.normalizeURL(url)
         category = try c.decode(String.self, forKey: .category)
+        topic = try? c.decode(String.self, forKey: .topic)
         region = (try? c.decode(String.self, forKey: .region)) ?? "global"
         language = try? c.decode(String.self, forKey: .language)
         mediaKind = (try? c.decode(MediaKind.self, forKey: .mediaKind)) ?? .text
@@ -155,6 +160,7 @@ struct SourceReference: Identifiable, Equatable, Sendable {
     let siteURL: String?
     let displayHost: String?
     let category: String
+    let topic: String?
     let region: String
     let mediaKind: MediaKind
     let language: String?
@@ -187,7 +193,8 @@ struct SourceReference: Identifiable, Equatable, Sendable {
         contactEmail: String? = nil,
         contactName: String? = nil,
         contactSource: String? = nil,
-        contactType: String? = nil
+        contactType: String? = nil,
+        topic: String? = nil
     ) {
         self.title = title
         // Preserve the fetch endpoint (including signed/authorization query
@@ -197,6 +204,7 @@ struct SourceReference: Identifiable, Equatable, Sendable {
         self.siteURL = siteURL
         self.displayHost = displayHost ?? URL(string: feedURL)?.host
         self.category = category
+        self.topic = topic
         self.region = region
         self.mediaKind = mediaKind
         self.language = language
@@ -230,7 +238,8 @@ struct SourceReference: Identifiable, Equatable, Sendable {
             contactEmail: source.contactEmail,
             contactName: source.contactName,
             contactSource: source.contactSource,
-            contactType: source.contactType
+            contactType: source.contactType,
+            topic: source.topic
         )
     }
 
@@ -252,7 +261,8 @@ struct SourceReference: Identifiable, Equatable, Sendable {
             contactName: contactName,
             contactSource: contactSource,
             contactType: contactType,
-            siteURL: siteURL
+            siteURL: siteURL,
+            topic: topic
         )
     }
 }

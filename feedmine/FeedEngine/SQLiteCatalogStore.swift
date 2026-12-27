@@ -69,6 +69,7 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
         for column in ["contact_email", "contact_name", "contact_source", "contact_type"] where !present.contains(column) {
             try db.execute(sql: "ALTER TABLE catalog_source ADD COLUMN \(column) TEXT")
         }
+        if !present.contains("topic") { try addTopics(from: scanner, db: db) }
 
         var parents: [Int64: Int64] = [:]
         var nodes: [Int64: (key: String, name: String, kind: Int, language: String?, sourceCount: Int)] = [:]
@@ -207,6 +208,30 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
             nodeCount: nodes.count,
             placementCount: Int.fetchOne(db, sql: "SELECT COUNT(*) FROM catalog_placement") ?? 0
         )
+    }
+
+    /// Whether a database was built before sources carried their topic. One that cannot be read is not said to be.
+    static func lacksTopics(at url: URL) -> Bool {
+        var configuration = Configuration()
+        configuration.readonly = true
+        let columns = try? DatabaseQueue(path: url.path, configuration: configuration).read { db in
+            try db.columns(in: "catalog_source").map(\.name)
+        }
+        return columns.map { !$0.contains("topic") } ?? false
+    }
+
+    /// Files that did not change say it too, so all of them are read. Nothing else of a source is written again.
+    private static func addTopics(from scanner: OPMLCatalogScanner, db: Database) throws {
+        try db.execute(sql: "ALTER TABLE catalog_source ADD COLUMN topic TEXT")
+        let update = try db.makeStatement(sql: "UPDATE catalog_source SET topic = ? WHERE id = ?")
+        var seen: Set<SourceID> = []
+        try scanner.forEachFile { occurrences in
+            for occurrence in occurrences where !occurrence.nodePath.isEmpty {
+                let id = CatalogIdentity.sourceID(for: CatalogIdentity.sourceKey(for: occurrence.declaredURL))
+                guard seen.insert(id).inserted, let topic = occurrence.topic else { continue }
+                try update.execute(arguments: [topic, Int64(id.rawValue)])
+            }
+        }
     }
 
     private static func requireUnplaced(_ source: Int64, db: Database) throws {
@@ -376,8 +401,8 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
             INSERT INTO catalog_source
                 (id, key, title, declared_url, request_url, display_host, media_kind, language,
                  site_url, description, tags, nature, activity, latest_item_at, quality_score, default_enabled,
-                 contact_email, contact_name, contact_source, contact_type)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 contact_email, contact_name, contact_source, contact_type, topic)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """).execute(arguments: [
                 Int64(id.rawValue),
                 key.rawValue,
@@ -399,6 +424,7 @@ struct SQLiteCatalogCompiler: CatalogCompiler {
                 source.contactName,
                 source.contactSource,
                 source.contactType,
+                source.topic,
             ])
     }
 
@@ -807,7 +833,8 @@ private enum SQLiteCatalogSchema {
                 contact_email TEXT,
                 contact_name TEXT,
                 contact_source TEXT,
-                contact_type TEXT
+                contact_type TEXT,
+                topic TEXT
             )
             """)
         try db.execute(sql: "CREATE INDEX idx_catalog_source_title ON catalog_source(title COLLATE NOCASE, id)")
