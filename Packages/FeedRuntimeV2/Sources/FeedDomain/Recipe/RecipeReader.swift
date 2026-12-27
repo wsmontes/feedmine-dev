@@ -9,6 +9,8 @@ public enum RecipeReader {
     static let maximumBytes = 1 << 20
     static let maximumLanes = 50
     static let maximumAddresses = 500
+    /// In the whole recipe. Each one is asked of every source of the catalogue.
+    static let maximumConditions = 300
     static let maximumDepth = 5
     /// Beyond this nobody reads the report, and a hostile file could make it as long as it likes.
     static let maximumProblems = 100
@@ -70,6 +72,7 @@ private struct Walk {
     private(set) var problems: [RecipeProblem] = []
     private var addresses = 0
     private var saidTooManyAddresses = false
+    private var conditions = 0
 
     init(vocabulary: RecipeVocabulary, isStored: Bool) {
         self.vocabulary = vocabulary
@@ -138,6 +141,13 @@ private struct Walk {
             say(path, "conditions nest more than \(RecipeReader.maximumDepth) levels")
             return condition
         }
+        conditions += 1
+        guard conditions <= RecipeReader.maximumConditions else {
+            if conditions == RecipeReader.maximumConditions + 1 {
+                say(path, "more than \(RecipeReader.maximumConditions) conditions in the recipe")
+            }
+            return condition
+        }
         condition.names = texts(object, "names", path, most: 200, longest: 120)
         condition.topic = values(object, "topic", path, .topic, most: 50)
         condition.tags = texts(object, "tags", path, most: 50, longest: 80)
@@ -150,7 +160,7 @@ private struct Walk {
         condition.sources = sources(object, path)
         condition.about = texts(object, "about", path, most: 200, longest: 80)
         condition.maxAgeHours = integer(object, "maxAgeHours", path, 1...8760)
-        // `not` before the lists: the addresses are counted in the order of recipe_check.py.
+        // `not` before the lists: the addresses and conditions are counted in the order of recipe_check.py.
         condition.not = object["not"].map { self.condition($0, join(path, "not"), level: level + 1) }
         condition.all = items(object, "all", path, most: 20).map { self.condition($0.value, $0.path, level: level + 1) }
         condition.any = items(object, "any", path, most: 20).map { self.condition($0.value, $0.path, level: level + 1) }

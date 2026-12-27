@@ -3,9 +3,9 @@
 
     scripts/recipe_check.py file.feedmine ...
 
-It knows only the keywords that schema uses, and stops if it meets another one. Three things a
-JSON Schema cannot state are checked here: how deep conditions nest, how many addresses the whole
-recipe holds, and that no key is written twice.
+It knows only the keywords that schema uses, and stops if it meets another one. Four things a
+JSON Schema cannot state are checked here: how deep conditions nest, how many conditions and how
+many addresses the whole recipe holds, and that no key is written twice.
 """
 import json
 import re
@@ -16,6 +16,7 @@ SCHEMA = json.loads((Path(__file__).resolve().parent.parent / "feedmine/Resource
                     .read_text(encoding="utf-8"))
 MAX_DEPTH = 5
 MAX_ADDRESSES = 500
+MAX_CONDITIONS = 300
 KNOWN = {"type", "additionalProperties", "required", "properties", "patternProperties", "items", "minItems",
          "maxItems", "uniqueItems", "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum",
          "maxProperties", "minProperties", "const", "enum", "pattern", "format", "oneOf", "$ref", "title",
@@ -157,10 +158,12 @@ def problems(recipe):
         return ["version: this recipe is from a newer version of FeedMine"]
     addresses = 0
     over = []
-    for condition, path, level in conditions(recipe):
+    for count, (condition, path, level) in enumerate(conditions(recipe), 1):
         if level > MAX_DEPTH:
             # Nothing below is looked at: the schema check recurses.
             return [f"{path}: conditions nest more than {MAX_DEPTH} levels"]
+        if count > MAX_CONDITIONS:
+            return [f"{path}: more than {MAX_CONDITIONS} conditions in the recipe"]
         sources = condition.get("sources")
         if isinstance(sources, list):
             addresses += len(sources)

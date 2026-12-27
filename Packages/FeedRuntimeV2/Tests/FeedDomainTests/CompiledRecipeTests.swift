@@ -123,6 +123,18 @@ final class CompiledRecipeTests: XCTestCase {
         XCTAssertEqual(recipe.lanes[1].whole, ["a"])
     }
 
+    func testALaneThatRefusesTheSameWordsGetsNothingFromAnEarlierOne() {
+        func second(_ words: [String], feed: [String] = []) -> Set<String> {
+            CompiledRecipe(FeedRecipe(name: "x", lanes: [
+                .init(name: "a", share: 1, exclude: Exclusion(words: ["war", "crime"])),
+                .init(name: "b", share: 1, exclude: Exclusion(words: words)),
+            ], exclude: Exclusion(words: feed)), sources: [source("a")]).lanes[1].whole
+        }
+        XCTAssertEqual(second(["Crime", "WAR", "gossip"]), [])
+        XCTAssertEqual(second(["war"], feed: ["crime"]), [])
+        XCTAssertEqual(second(["war"]), ["a"])
+    }
+
     func testRepeatedNamesGetKeysOfTheirOwn() {
         let names = ["A", "A", "A#2", "B", "A"]
         let recipe = CompiledRecipe(
@@ -234,6 +246,19 @@ final class CompiledRecipeTests: XCTestCase {
         XCTAssertEqual(asked.count, 2, "once for each story, whatever the number of lanes")
     }
 
+    func testAnUndeterminedLanguageIsNoLanguage() {
+        for unknown in ["und", "", "UND"] {
+            let recipe = compile(Condition(language: ["pt"]), [
+                source("a", language: unknown), source("br", language: unknown, likely: ["pt"]),
+            ])
+            XCTAssertEqual(recipe.lanes[0].byStory, ["a", "br"], unknown)
+            XCTAssertEqual(recipe.lane(of: story("a", language: { "pt" })), 0)
+            XCTAssertNil(recipe.lane(of: story("a", language: { unknown })))
+            XCTAssertEqual(recipe.lane(of: story("br", language: { unknown })), 0)
+        }
+        XCTAssertEqual(whole(Condition(language: ["und"]), [source("a")]), [], "not the same as leaving it out")
+    }
+
     // MARK: - Names and addresses
 
     func testANameIsFoundBeforeASeparator() {
@@ -329,10 +354,35 @@ final class CompiledRecipeTests: XCTestCase {
         XCTAssertFalse(contains(" ", "a b"))
     }
 
+    func testALatinWordEndsWhereAnotherScriptBegins() {
+        func contains(_ term: String, _ text: String) -> Bool {
+            RecipeWords.contains(term, in: RecipeWords.normalized(text))
+        }
+        XCTAssertTrue(contains("iPhone", "新型iPhoneを発表"))
+        XCTAssertTrue(contains("AI", "生成AIの未来"))
+        XCTAssertTrue(contains("NBA", "NBA总决赛"))
+        XCTAssertTrue(contains("BTS", "BTS가 돌아왔다"))
+        XCTAssertTrue(contains("2026", "2026年の予算"))
+        XCTAssertTrue(contains("world cup", "速報World Cup開幕"))
+        XCTAssertFalse(contains("AI", "生成AIRの未来"))
+        XCTAssertFalse(contains("202", "2026年の予算"))
+        XCTAssertFalse(contains("Phone", "新型iPhoneを発表"))
+        XCTAssertFalse(contains("G7", "BMWG7年"), "letters, digits and the scripts of Europe run together")
+    }
+
+    func testATermThatStartsWithASignIsNotFoundInsideAWord() {
+        XCTAssertFalse(RecipeWords.contains(".NET", in: "see site.net today"))
+        XCTAssertTrue(RecipeWords.contains(".NET", in: "the .net runtime"))
+        XCTAssertTrue(RecipeWords.contains(".NET", in: ".net"))
+        XCTAssertTrue(RecipeWords.contains("C++", in: "c++20 is here"))
+        XCTAssertTrue(RecipeWords.contains(".NET", in: "site.net and .net"), "a later place may still do")
+    }
+
     func testScriptsWithoutSpacesMatchByText() {
         XCTAssertTrue(RecipeWords.contains("日本", in: RecipeWords.normalized("海外から見た日本の今")))
         XCTAssertFalse(RecipeWords.contains("韓国", in: RecipeWords.normalized("海外から見た日本の今")))
         XCTAssertTrue(RecipeWords.contains("⚽️", in: RecipeWords.normalized("Hoje tem⚽️!")))
+        XCTAssertTrue(RecipeWords.contains("⚽️", in: RecipeWords.normalized("Hoje tem ⚽")), "drawn in colour or not")
         let recipe = compile(Condition(about: ["日本"]), [source("a", language: "ja")])
         XCTAssertEqual(recipe.lane(of: story("a", "海外から見た日本の今")), 0)
     }
@@ -428,6 +478,31 @@ final class CompiledRecipeTests: XCTestCase {
         XCTAssertFalse(taken.isEmpty)
         XCTAssertEqual(recipe.missingNames, ["Nobody"])
         XCTAssertLessThan(start.duration(to: .now), .seconds(30))
+    }
+
+    /// The feed's exclusion is judged once and not again for each lane.
+    func testALargeExclusionDoesNotCostOnceForEachLane() {
+        let sources = (0..<20_000).map { source("\($0)", topic: "topic/\($0 % 60)", tags: ["podcast"]) }
+        let refused = (0..<249).map { Condition(topic: ["none/\($0)"], tags: ["podcast"]) }
+        let start = ContinuousClock.now
+        let recipe = CompiledRecipe(FeedRecipe(
+            name: "x", lanes: (0..<50).map { .init(name: "\($0)", share: 1, from: Condition(topic: ["topic/\($0)"])) },
+            exclude: Exclusion(matching: Condition(any: refused + [Condition(topic: ["topic/3"])]))
+        ), sources: sources)
+        XCTAssertTrue(recipe.lanes[3].whole.isEmpty)
+        XCTAssertFalse(recipe.lanes[4].whole.isEmpty)
+        XCTAssertLessThan(start.duration(to: .now), .seconds(30))
+    }
+
+    func testTheFeedsExclusionAsksForTheLanguageOnce() {
+        let recipe = CompiledRecipe(FeedRecipe(
+            name: "x", lanes: (0..<3).map { .init(name: "\($0)", share: 1) },
+            exclude: Exclusion(matching: Condition(language: ["en"]))
+        ), sources: [source("a", language: nil)])
+        let asked = Counter()
+        XCTAssertNil(recipe.lane(of: story("a", language: { asked.add(); return "en" })))
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertEqual(recipe.lane(of: story("a", language: { "pt" })), 0)
     }
 }
 

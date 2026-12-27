@@ -94,11 +94,15 @@ public struct CompiledRecipe: Sendable {
     private let facts: RecipeFacts
     private let words: RecipeTermIndex
     private let rules: [Rule]
+    /// The feed's own exclusion, apart from the lanes so that it is judged once and not once for each.
+    private let excluded: RecipeTest?
+    private let excludedVerdicts: [RecipeVerdict]
+    private let excludedWords: Set<Int>
 
     /// What decides a lane, beside what is shown of it.
     private struct Rule: Sendable {
         let accepted: RecipeTest
-        let refused: [RecipeTest]
+        let refused: RecipeTest?
         let refusedWords: Set<Int>
         let verdicts: [RecipeVerdict]
         let weights: RecipeWeights
@@ -113,32 +117,48 @@ public struct CompiledRecipe: Sendable {
         let words = RecipeTermIndex(mentions.about + mentions.excludedWords)
         let lookup = RecipeLookup(mentions, sources: sources, facts: facts, words: words, address: address)
         let excluded = recipe.exclude.matching.map { RecipeTest($0, lookup) }
+        let excludedVerdicts = facts.keys.indices.map { source in
+            excluded?.verdict(of: source, facts, nil) ?? .no
+        }
+        let excludedWords = lookup.ids(of: recipe.exclude.words)
         let total = recipe.lanes.reduce(0) { $0 + $1.share }
 
         var lanes: [Lane] = [], rules: [Rule] = []
         var keys = Set<String>()
-        // Sources with nothing left for the lanes to come.
-        var spent = [Bool](repeating: false, count: facts.keys.count)
+        // Lanes that read stories often read those of the same sources, most of the catalogue: one set serves them all.
+        var keySets: [[Int]: Set<String>] = [:]
+        func keySet(_ sources: [Int]) -> Set<String> {
+            if let known = keySets[sources] { return known }
+            let set = Set(sources.map { facts.keys[$0] })
+            keySets[sources] = set
+            return set
+        }
+        // Sources that lanes so far took whole, by the words those lanes refuse.
+        var taken: [Set<Int>: [Bool]] = [:]
         for lane in recipe.lanes {
             let from = lane.languages.isEmpty
                 ? lane.from.speaking(recipe.languages)
                 : FeedRecipe.Condition(language: lane.languages, all: [lane.from])
             let accepted = RecipeTest(from, lookup)
-            let refused = [excluded, lane.exclude.matching.map { RecipeTest($0, lookup) }].compactMap(\.self)
+            let refused = lane.exclude.matching.map { RecipeTest($0, lookup) }
+            let refusedWords = excludedWords.union(lookup.ids(of: lane.exclude.words))
             let verdicts = facts.keys.indices.map { source in
-                var story: RecipeReading?
-                return Self.verdict(of: source, accepted, refused, facts, &story)
+                Self.verdict(of: source, accepted, refused, facts, nil)
             }
 
-            var whole = Set<String>(), byStory = Set<String>(), dedicated = Set<String>()
+            // An earlier lane leaves only the stories with a word it refuses, and this one may refuse them too.
+            let spent = taken.filter { $0.key.isSubset(of: refusedWords) }.map(\.value)
+            var mine = taken[refusedWords] ?? [Bool](repeating: false, count: verdicts.count)
+            var whole: [Int] = [], byStory: [Int] = [], dedicated: [Int] = []
             let subjects = lookup.dedicated(to: lane.from.wantedAbout)
-            for (source, verdict) in verdicts.enumerated() where verdict != .no && !spent[source] {
-                let key = facts.keys[source]
-                if verdict == .yes { whole.insert(key) } else { byStory.insert(key) }
-                if subjects.contains(source) { dedicated.insert(key) }
-                // A story dropped by a word of this lane alone may still suit the next.
-                if verdict == .yes, lane.exclude.words.isEmpty { spent[source] = true }
+            for source in verdicts.indices {
+                let verdict = min(verdicts[source], excludedVerdicts[source].opposite)
+                if verdict == .no || spent.contains(where: { $0[source] }) { continue }
+                if verdict == .yes { whole.append(source) } else { byStory.append(source) }
+                if subjects.contains(source) { dedicated.append(source) }
+                if verdict == .yes { mine[source] = true }
             }
+            taken[refusedWords] = mine
 
             let prefer = recipe.prefer.merging(lane.prefer, uniquingKeysWith: +).filter { $0.value != 0 }
             let discovery = lane.discovery ?? recipe.discovery ?? 0.5
@@ -151,12 +171,11 @@ public struct CompiledRecipe: Sendable {
                 key: key, name: lane.name, share: total > 0 ? lane.share / total : 0,
                 strength: 5 * (1 - discovery) + 0.2,
                 alternatesKinds: !prefer.keys.contains { $0.hasPrefix("media:") },
-                whole: whole, byStory: byStory, dedicated: dedicated
+                whole: keySet(whole), byStory: keySet(byStory), dedicated: keySet(dedicated)
             ))
             rules.append(Rule(
-                accepted: accepted, refused: refused,
-                refusedWords: lookup.ids(of: recipe.exclude.words + lane.exclude.words),
-                verdicts: verdicts, weights: RecipeWeights(prefer, facts)
+                accepted: accepted, refused: refused, refusedWords: refusedWords, verdicts: verdicts,
+                weights: RecipeWeights(prefer, facts)
             ))
         }
 
@@ -164,6 +183,9 @@ public struct CompiledRecipe: Sendable {
         self.rules = rules
         self.facts = facts
         self.words = words
+        self.excluded = excluded
+        self.excludedVerdicts = excludedVerdicts
+        self.excludedWords = excludedWords
         missingNames = lookup.missingNames
         unknownSources = lookup.unknownSources
         let preferences = recipe.lanes.reduce(into: Set(recipe.prefer.filter { $0.value != 0 }.keys)) {
@@ -174,17 +196,20 @@ public struct CompiledRecipe: Sendable {
 
     /// The first lane that takes the story.
     public func lane(of story: RecipeStory) -> Int? {
-        guard let source = facts.index[story.sourceKey] else { return nil }
-        var reading: RecipeReading? = RecipeReading(story, words)
-        return rules.firstIndex { rule in
+        guard let source = facts.index[story.sourceKey], excludedVerdicts[source] != .yes else { return nil }
+        let reading = RecipeReading(story, words)
+        let lane = rules.firstIndex { rule in
             switch rule.verdicts[source] {
             case .no: return false
             case .yes: break
             case .depends:
-                guard Self.verdict(of: source, rule.accepted, rule.refused, facts, &reading) == .yes else { return false }
+                guard Self.verdict(of: source, rule.accepted, rule.refused, facts, reading) == .yes else { return false }
             }
-            return rule.refusedWords.isEmpty || reading?.mentions(rule.refusedWords) == false
+            return rule.refusedWords.isEmpty || !reading.mentions(rule.refusedWords)
         }
+        // Asked last, and once: what the feed refuses no other lane would take.
+        guard lane != nil, excludedVerdicts[source] == .depends else { return lane }
+        return excluded?.verdict(of: source, facts, reading) == .yes ? nil : lane
     }
 
     /// The weights of the feed and of the lane that the source answers to, added up.
@@ -193,14 +218,12 @@ public struct CompiledRecipe: Sendable {
     }
 
     private static func verdict(
-        of source: Int, _ accepted: RecipeTest, _ refused: [RecipeTest], _ facts: RecipeFacts,
-        _ story: inout RecipeReading?
+        of source: Int, _ accepted: RecipeTest, _ refused: RecipeTest?, _ facts: RecipeFacts,
+        _ story: RecipeReading?
     ) -> RecipeVerdict {
-        var verdict = accepted.verdict(of: source, facts, &story)
-        for test in refused where verdict != .no {
-            verdict = min(verdict, test.verdict(of: source, facts, &story).opposite)
-        }
-        return verdict
+        let verdict = accepted.verdict(of: source, facts, story)
+        guard verdict != .no, let refused else { return verdict }
+        return min(verdict, refused.verdict(of: source, facts, story).opposite)
     }
 }
 
@@ -273,7 +296,8 @@ private struct RecipeFacts: Sendable {
             (field, RecipeColumn(sources.map(field.value)))
         })
         speech = RecipeColumn(sources.map {
-            RecipeSpeech(stated: $0.language, likely: $0.language == nil ? $0.likelyLanguages : [])
+            let stated = $0.language.flatMap(RecipeTest.code)
+            return RecipeSpeech(stated: stated, likely: stated == nil ? $0.likelyLanguages : [])
         })
         styles = RecipeColumn(sources.map(\.styles))
         quality = sources.map(\.quality)
@@ -348,14 +372,18 @@ private struct RecipeMentions {
     }
 }
 
-private struct RecipeLookup {
+private final class RecipeLookup {
     let facts: RecipeFacts
     let missingNames: [String]
     let unknownSources: [String]
     private let address: [String: String]
-    private let named: [String: Set<Int>]
-    private let tagged: [String: Set<Int>]
+    private let named: [String: [Int]]
+    private let tagged: [String: [Int]]
+    /// Equal lists of names or tags share their marks.
+    private var marksOfNames: [[String]: [Bool]] = [:]
+    private var marksOfTags: [[String]: [Bool]] = [:]
     private let dedicated: [Int: Set<Int>]
+    /// By the term as the recipe writes it.
     private let termIDs: [String: Int]
 
     init(
@@ -374,22 +402,26 @@ private struct RecipeLookup {
             return seen.insert(key).inserted ? text : nil
         }
 
-        let termIDs = Dictionary(uniqueKeysWithValues: words.terms.enumerated().map { ($1, $0) })
+        let ids = Dictionary(uniqueKeysWithValues: words.terms.enumerated().map { ($1, $0) })
+        var termIDs: [String: Int] = [:]
+        for term in mentions.about + mentions.excludedWords where termIDs[term] == nil {
+            termIDs[term] = ids[RecipeWords.normalized(term)]
+        }
         self.termIDs = termIDs
         let names = Set(mentions.names.map(RecipeWords.normalized))
         let tags = Set(mentions.tags.map(RecipeWords.normalized))
-        let about = Set(mentions.about.compactMap { termIDs[RecipeWords.normalized($0)] })
-        var named: [String: Set<Int>] = [:], tagged: [String: Set<Int>] = [:], dedicated: [Int: Set<Int>] = [:]
+        let about = Set(mentions.about.compactMap { termIDs[$0] })
+        var named: [String: [Int]] = [:], tagged: [String: [Int]] = [:], dedicated: [Int: Set<Int>] = [:]
         for (index, source) in sources.enumerated() {
             if !names.isEmpty || !about.isEmpty {
                 let title = RecipeWords.normalized(source.title)
                 if !names.isEmpty {
                     for name in RecipeWords.names(ofTitle: title) where names.contains(name) {
-                        named[name, default: []].insert(index)
+                        named[name, default: []].append(index)
                     }
                 }
                 if !about.isEmpty {
-                    let found = words.found(in: RecipeText(normalized: title)).filter(about.contains)
+                    let found = words.found(in: title).filter(about.contains)
                     // Many titles have no term, so their tags are left alone.
                     let subjects = found.isEmpty ? [] : Set(source.tags.map(RecipeWords.normalized))
                     for id in found where title == words.terms[id] || subjects.contains(words.terms[id]) {
@@ -400,7 +432,7 @@ private struct RecipeLookup {
             if !tags.isEmpty {
                 for tag in source.tags {
                     let tag = RecipeWords.normalized(tag)
-                    if tags.contains(tag) { tagged[tag, default: []].insert(index) }
+                    if tags.contains(tag) { tagged[tag, default: []].append(index) }
                 }
             }
         }
@@ -414,22 +446,34 @@ private struct RecipeLookup {
         }
     }
 
-    func ids(of terms: [String]) -> Set<Int> { Set(terms.compactMap { termIDs[RecipeWords.normalized($0)] }) }
+    func ids(of terms: [String]) -> Set<Int> { Set(terms.compactMap { termIDs[$0] }) }
 
     func dedicated(to terms: [String]) -> Set<Int> {
         ids(of: terms).reduce(into: []) { $0.formUnion(dedicated[$1] ?? []) }
     }
 
-    func named(_ names: [String]) -> Set<Int> {
-        names.reduce(into: []) { $0.formUnion(named[RecipeWords.normalized($1)] ?? []) }
+    func named(_ names: [String]) -> [Bool] { marks(names, named, &marksOfNames) }
+
+    func tagged(_ tags: [String]) -> [Bool] { marks(tags, tagged, &marksOfTags) }
+
+    func addressed(_ addresses: [String]) -> [Bool] {
+        marks(addresses.compactMap { address[$0].flatMap { facts.index[$0] } })
     }
 
-    func tagged(_ tags: [String]) -> Set<Int> {
-        tags.reduce(into: []) { $0.formUnion(tagged[RecipeWords.normalized($1)] ?? []) }
+    private func marks(
+        _ texts: [String], _ sources: [String: [Int]], _ known: inout [[String]: [Bool]]
+    ) -> [Bool] {
+        let texts = Set(texts.map(RecipeWords.normalized)).sorted()
+        if let marks = known[texts] { return marks }
+        let marks = marks(texts.flatMap { sources[$0] ?? [] })
+        known[texts] = marks
+        return marks
     }
 
-    func addressed(_ addresses: [String]) -> Set<Int> {
-        Set(addresses.compactMap { address[$0].flatMap { facts.index[$0] } })
+    private func marks(_ sources: [Int]) -> [Bool] {
+        var marks = [Bool](repeating: false, count: facts.keys.count)
+        for source in sources { marks[source] = true }
+        return marks
     }
 }
 
@@ -473,7 +517,7 @@ private enum RecipeVerdict: UInt8, Comparable, Sendable {
 }
 
 /// A story being judged: its text is read and its language asked at most once, and only if something needs them.
-private struct RecipeReading {
+private final class RecipeReading {
     let story: RecipeStory
     private let words: RecipeTermIndex
     private var found: [Int]?
@@ -484,31 +528,32 @@ private struct RecipeReading {
         self.words = words
     }
 
-    mutating func mentions(_ terms: Set<Int>) -> Bool {
-        let found = found ?? words.found(in: RecipeText(normalized: RecipeWords.normalized(story.text)))
+    func mentions(_ terms: Set<Int>) -> Bool {
+        let found = found ?? words.found(in: RecipeWords.normalized(story.text))
         self.found = found
         return found.contains(where: terms.contains)
     }
 
-    mutating func spoken() -> String? {
+    func spoken() -> String? {
         if let language { return language }
-        let answer = story.language().map(RecipeTest.code)
+        let answer = story.language().flatMap(RecipeTest.code)
         language = .some(answer)
         return answer
     }
 }
 
-/// A condition with its values already looked up.
-private struct RecipeTest: Sendable {
+/// A condition with its values already looked up. A class because it is asked millions of times, and copying a struct of
+/// arrays each time costs more than the answer.
+private final class RecipeTest: Sendable {
     private enum Speech: Sendable {
         case no, yes
         /// The story says, or else its country.
         case story(countryFits: Bool)
     }
 
-    private var columns: [(column: RecipeColumn<String>, accepted: [Bool])] = []
+    private let columns: [(column: RecipeColumn<String>, accepted: [Bool])]
     /// The sources with one of the names, one of the tags, one of the addresses.
-    private var members: [Set<Int>] = []
+    private let members: [[Bool]]
     private let minQuality: Int?
     private let languages: Set<String>
     private let speech: [Speech]?
@@ -525,19 +570,21 @@ private struct RecipeTest: Sendable {
             (.topic, condition.topic), (.region, condition.region), (.media, condition.media),
             (.nature, condition.nature), (.activity, condition.activity),
         ]
-        for (field, wanted) in fields where !wanted.isEmpty {
+        columns = fields.filter { !$0.1.isEmpty }.map { field, wanted in
             let column = facts.columns[field]!
-            columns.append((column, column.values.map { value in wanted.contains { field.matches(value, $0) } }))
+            return (column, column.values.map { value in wanted.contains { field.matches(value, $0) } })
         }
+        var members: [[Bool]] = []
         if !condition.names.isEmpty { members.append(lookup.named(condition.names)) }
         if !condition.tags.isEmpty { members.append(lookup.tagged(condition.tags)) }
         if !condition.sources.isEmpty { members.append(lookup.addressed(condition.sources)) }
+        self.members = members
         minQuality = condition.minQuality
-        let languages = Set(condition.language.map(Self.code))
+        let languages = Set(condition.language.compactMap(Self.code))
         self.languages = languages
-        speech = languages.isEmpty ? nil : facts.speech.values.map { speech in
-            if let stated = speech.stated { return languages.contains(Self.code(stated)) ? .yes : .no }
-            let fits = speech.likely.contains { languages.contains(Self.code($0)) }
+        speech = condition.language.isEmpty ? nil : facts.speech.values.map { speech in
+            if let stated = speech.stated { return languages.contains(stated) ? .yes : .no }
+            let fits = speech.likely.contains { Self.code($0).map(languages.contains) == true }
             return fits || speech.likely.isEmpty ? .story(countryFits: fits) : .no
         }
         about = condition.about.isEmpty
@@ -549,9 +596,9 @@ private struct RecipeTest: Sendable {
     }
 
     /// Without a story, `depends` where only one could tell. With it, always yes or no.
-    func verdict(of source: Int, _ facts: RecipeFacts, _ story: inout RecipeReading?) -> RecipeVerdict {
+    func verdict(of source: Int, _ facts: RecipeFacts, _ story: RecipeReading?) -> RecipeVerdict {
         for (column, accepted) in columns where !column.value(accepted, of: source) { return .no }
-        for sources in members where !sources.contains(source) { return .no }
+        for marks in members where !marks[source] { return .no }
         if let minQuality, (facts.quality[source] ?? -1) < minQuality { return .no }
 
         // What needs the story's text or language comes last, for it costs more.
@@ -564,16 +611,16 @@ private struct RecipeTest: Sendable {
             }
         }
         for test in all {
-            verdict = min(verdict, test.verdict(of: source, facts, &story))
+            verdict = min(verdict, test.verdict(of: source, facts, story))
             if verdict == .no { return .no }
         }
         for test in not {
-            verdict = min(verdict, test.verdict(of: source, facts, &story).opposite)
+            verdict = min(verdict, test.verdict(of: source, facts, story).opposite)
             if verdict == .no { return .no }
         }
         if !any.isEmpty {
             var best = RecipeVerdict.no
-            for test in any where best != .yes { best = max(best, test.verdict(of: source, facts, &story)) }
+            for test in any where best != .yes { best = max(best, test.verdict(of: source, facts, story)) }
             verdict = min(verdict, best)
             if verdict == .no { return .no }
         }
@@ -602,9 +649,11 @@ private struct RecipeTest: Sendable {
     }
 
     /// Two letters where the catalogue may write "pt-BR", and today's code for the ones ISO 639 replaced.
-    static func code(_ language: String) -> String {
+    /// Nil where the language is not known, also when that is written as "und".
+    static func code(_ language: String) -> String? {
         let code = language.lowercased().prefix { $0 != "-" && $0 != "_" }
         return switch code {
+        case "", "und": nil
         case "in": "id"
         case "iw": "he"
         case "ji": "yi"

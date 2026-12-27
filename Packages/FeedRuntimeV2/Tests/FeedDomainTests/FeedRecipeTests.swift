@@ -43,6 +43,14 @@ final class FeedRecipeTests: XCTestCase {
         #"{"format":"feedmine.recipe","version":\#(version),"name":"x","lanes":[{"name":"x","share":1,"from":\#(from)\#(lane)}]\#(top)}"#
     }
 
+    /// Fifteen conditions of twenty each: 14 lanes and the feed's exclusion.
+    private func manyConditions(andOneMore: Bool) -> String {
+        let twenty = #"{"any":[\#(Array(repeating: "{}", count: 19).joined(separator: ","))]"#
+        let lanes = Array(repeating: #"{"name":"x","share":1,"from":\#(twenty)}}"#, count: 14).joined(separator: ",")
+        return #"{"format":"feedmine.recipe","version":1,"name":"x","lanes":[\#(lanes)],"#
+            + #""exclude":{"matching":\#(twenty)\#(andOneMore ? #","not":{}"# : "")}}}"#
+    }
+
     private func nested(_ levels: Int) -> String {
         String(repeating: #"{"not":"#, count: levels - 1) + #"{"media":["video"]}"# + String(repeating: "}", count: levels - 1)
     }
@@ -57,7 +65,7 @@ final class FeedRecipeTests: XCTestCase {
 
     func testRefusesWhatTheSchemaRefuses() throws {
         let refused = try fixtures("refused")
-        XCTAssertEqual(refused.count, 16)
+        XCTAssertEqual(refused.count, 17)
         for (name, data) in refused {
             let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
             let at = try XCTUnwrap(fixture["at"] as? String)
@@ -386,6 +394,15 @@ final class FeedRecipeTests: XCTestCase {
                         "https://[::1]/x", "https://münchen.de/ação"] {
             XCTAssertEqual(problems(recipe(from: #"{"sources":["\#(address)"]}"#)), [], address)
             XCTAssertNotNil(URL(string: address)?.host, address)
+        }
+    }
+
+    func testConditionsAreCountedOverTheWholeRecipe() {
+        XCTAssertEqual(problems(manyConditions(andOneMore: false)), [])
+        for isStored in [false, true] {
+            XCTAssertEqual(problems(manyConditions(andOneMore: true), isStored: isStored), [
+                RecipeProblem(path: "exclude.matching.any[18]", message: "more than 300 conditions in the recipe"),
+            ])
         }
     }
 

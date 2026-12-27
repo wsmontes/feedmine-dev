@@ -37,7 +37,7 @@ class RecipeSchemaTests(unittest.TestCase):
 
     def test_every_refused_fixture_is_refused_where_it_says(self):
         refused = fixtures("refused")
-        self.assertEqual(len(refused), 16)
+        self.assertEqual(len(refused), 17)
         for name, value in refused.items():
             with self.subTest(name):
                 self.assertEqual(sorted(value), ["at", "recipe"])
@@ -48,6 +48,14 @@ class RecipeSchemaTests(unittest.TestCase):
         self.assertEqual(problems(recipe(**{"from": nested(5)})), [])
         addresses = [f"https://example.com/{i}" for i in range(500)]
         self.assertEqual(problems(recipe(**{"from": {"sources": addresses}})), [])
+
+    def test_conditions_are_counted_over_the_whole_recipe(self):
+        value = recipe()
+        value["lanes"] = [{"name": "x", "share": 1, "from": {"any": [{}] * 19}} for _ in range(14)]
+        value["exclude"] = {"matching": {"any": [{}] * 19}}
+        self.assertEqual(problems(value), [])
+        value["exclude"]["matching"]["not"] = {}
+        self.assertEqual(problems(value), ["exclude.matching.any[18]: more than 300 conditions in the recipe"])
 
     def test_the_depth_limit_also_holds_for_exclusions(self):
         value = recipe()
