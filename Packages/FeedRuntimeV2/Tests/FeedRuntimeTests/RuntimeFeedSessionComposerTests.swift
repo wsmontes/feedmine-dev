@@ -1113,10 +1113,14 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
     }
 
     /// The plan of a feed made by a recipe. Another `edit` is another revision of the same feed.
-    private func recipePlan(edit: String = "a", budget: SelectionBudget = .initial) throws -> FeedCompositionPlan {
+    private func recipePlan(
+        edit: String = "a", scopeKey: String = "main", budget: SelectionBudget = .initial
+    ) throws -> FeedCompositionPlan {
         let projections = projections(catalogKeys: [])
         return compositionPlan(try resolver.resolve(
-            try makePlan(budget: budget, applySeen: false, presetIdentity: "recipe-\(edit)"), projections: projections
+            try makePlan(
+                scopeKey: scopeKey, budget: budget, applySeen: false, presetIdentity: "recipe-\(edit)"
+            ), projections: projections
         ), projections: projections)
     }
 
@@ -1131,14 +1135,15 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
     private func recipeComposer(
         _ box: ComposerPlanBox, _ recipe: CompiledRecipe, acquisition: (any FeedCompositionAcquiring)? = nil,
         media: (any FeedCompositionMediaPreparing)? = nil, reserve: FeedReserve? = nil, openingCards: Int? = nil,
-        judgements: Judgements? = nil
+        eligibility: FeedEligibilitySource? = nil, judgements: Judgements? = nil, asked: Judgements? = nil
     ) -> RuntimeFeedSessionComposer {
         let now = clockDate
         return RuntimeFeedSessionComposer(
             database: database, repository: repository, plans: FeedPlanSource { _ in box.current() },
             coordinator: PublicationCoordinator(repository: repository, clock: clock), acquisition: acquisition,
-            media: media, reserve: reserve,
+            media: media, eligibility: eligibility, reserve: reserve,
             recipe: { plan in
+                asked?.add()
                 guard plan.presetIdentity.hasPrefix("recipe") else { return nil }
                 return (recipe, { candidate in
                     judgements?.add()
@@ -1434,6 +1439,201 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         XCTAssertEqual(try self.lanes(of: page).count { $0 == 0 }, 4)
         let (ahead, asked) = await (media.ahead, media.asked)
         XCTAssertEqual(ahead, [try XCTUnwrap(asked.last)])
+    }
+
+    /// A few deep stories of a lane that takes every other card, under a window of the others.
+    private func admitDeepLane(_ stories: Int = 5) throws -> [LaneFixture] {
+        let lanes = [
+            LaneFixture(name: "Deep", share: 50, sources: stories, stories: 1, isBroad: true),
+            LaneFixture(name: "News", share: 50, sources: 20, stories: 4, isBroad: true),
+        ]
+        try admitLanes(lanes)
+        return lanes
+    }
+
+    /// The page is replaced when only three of its cards went out: the deep stories chosen for the rest of it were
+    /// shown to nobody, and the page that comes instead has them.
+    func testARefreshBeforeTheRestOfThePageFindsTheDeepLaneAgain() async throws {
+        let lanes = try admitDeepLane()
+        let plan = try recipePlan(budget: try smallWindows(cardLimit: 8))
+        let composer = recipeComposer(
+            ComposerPlanBox(plan), try compiled(lanes), acquisition: OpenCatalogue(), openingCards: 3
+        )
+        for refresh in 0..<3 {
+            let page = try await composer.compose(
+                context: plan.plan.context, reason: refresh == 0 ? .cold : .refresh, at: clockDate
+            ).cards
+            let turns = try self.lanes(of: page)
+            XCTAssertEqual(turns.count, 3)
+            XCTAssertTrue(zip(turns, turns.dropFirst()).allSatisfy { $0 != $1 }, "refresh \(refresh): \(turns)")
+            // New supply, or the refresh has nothing to say.
+            try admitItems(1, prefix: "new\(refresh)", source: try XCTUnwrap(laneOfSource.first { $0.value == 1 }?.key))
+        }
+    }
+
+    /// The deep stories were shown long ago, and a new page may show them again: it looks for them from the top, not
+    /// from where the scrolling before it had got to.
+    func testARefreshAfterALongScrollLooksFromTheTop() async throws {
+        let lanes = try admitDeepLane()
+        let plan = try recipePlan(budget: try smallWindows(cardLimit: 8))
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+        var cards = try await composer.compose(context: plan.plan.context, reason: .cold, at: clockDate).cards
+        while cards.count < 72 {
+            let page = try await composer.compose(context: plan.plan.context, reason: .replenishment, at: clockDate).cards
+            if page.isEmpty { break }
+            cards += page
+        }
+        XCTAssertFalse(try self.lanes(of: cards.suffix(50)).contains(0))
+        try admitItems(1, prefix: "new", source: try XCTUnwrap(laneOfSource.first { $0.value == 1 }?.key))
+        let page = try await composer.compose(context: plan.plan.context, reason: .refresh, at: clockDate).cards
+        XCTAssertTrue(try self.lanes(of: page).contains(0))
+    }
+
+    /// A filter turned on and off again: the feed is looked for from the top, as the first time.
+    func testAFilterTurnedOnAndOffFindsTheDeepLaneAgain() async throws {
+        let lanes = try admitDeepLane(4)
+        let budget = try smallWindows(cardLimit: 8)
+        let box = ComposerPlanBox(try recipePlan(budget: budget))
+        let context = try XCTUnwrap(box.current()).plan.context
+        let composer = recipeComposer(box, try compiled(lanes), acquisition: OpenCatalogue(), openingCards: 3)
+        for (step, edit) in ["a", "b", "a", "b"].enumerated() {
+            box.store(try recipePlan(edit: edit, budget: budget))
+            let page = try await composer.compose(context: context, reason: step == 0 ? .cold : .refresh, at: clockDate)
+            let turns = try self.lanes(of: page.cards)
+            XCTAssertEqual(turns.count, 3)
+            XCTAssertTrue(zip(turns, turns.dropFirst()).allSatisfy { $0 != $1 }, "\(step): \(turns)")
+        }
+    }
+
+    /// A source is turned off while the rest of a page waits: the page is chosen again, with the deep stories the
+    /// first choice had.
+    func testTheRestOfAPageThatIsDroppedIsFoundAgain() async throws {
+        let lanes = try admitDeepLane(4)
+        let plan = try recipePlan(budget: try smallWindows(cardLimit: 8))
+        let off = SourcesOff(), media = MediaCalls()
+        let composer = recipeComposer(
+            ComposerPlanBox(plan), try compiled(lanes), acquisition: OpenCatalogue(), media: media, openingCards: 3,
+            eligibility: FeedEligibilitySource { _ in { !off.contains($0.sourceKey) } }
+        )
+        let first = try await composer.compose(context: plan.plan.context, reason: .cold, at: clockDate).cards
+        // One of the news that wait with the deep stories.
+        while await media.asked.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        let asked = await media.asked
+        let waiting = asked[1]
+        let names = try await database.read { db in
+            try waiting.compactMap {
+                try String.fetchOne(db, sql: """
+                    SELECT source.editorial_key FROM selection_supply AS supply
+                    JOIN source ON source.id = supply.source_id WHERE supply.origin_revision_id = ?
+                    """, arguments: [$0.rawValue])
+            }
+        }
+        off.insert(try sourceKey(try XCTUnwrap(names.first { $0.contains("lane1-") })))
+        let next = try await composer.compose(context: plan.plan.context, reason: .replenishment, at: clockDate).cards
+        let turns = try self.lanes(of: first + next)
+        XCTAssertGreaterThanOrEqual(turns.count, 8, "the page was chosen again: \(turns)")
+        XCTAssertEqual(turns.count { $0 == 0 }, 4, "\(turns)")
+    }
+
+    private final class SourcesOff: @unchecked Sendable {
+        private let lock = NSLock()
+        private var keys: Set<EditorialSourceKey> = []
+        func insert(_ key: EditorialSourceKey) { lock.withLock { _ = keys.insert(key) } }
+        func contains(_ key: EditorialSourceKey) -> Bool { lock.withLock { keys.contains(key) } }
+    }
+
+    /// A story reposted by eight sources goes out once. The others leave no hole in the page, and no source meets
+    /// itself where they were.
+    func testRepostsLeaveNoHoleInThePage() async throws {
+        let lanes = [LaneFixture(name: "All", share: 1, sources: 12, stories: 0)]
+        try admitLanes(lanes)
+        let ids = laneOfSource.keys.sorted { $0.rawValue < $1.rawValue }
+        try admit([SelectionFeedObject(objectKey: "story", observedAt: SelectionInstant.offset(500))], source: ids[0])
+        for index in 1..<8 {
+            try admit([SelectionFeedObject(
+                objectKey: "repost\(index)", observedAt: SelectionInstant.offset(500),
+                relations: [(verb: "repostOf", target: "story")]
+            )], source: ids[index])
+        }
+        for index in 8..<12 { try admitItems(6, prefix: "own\(index)", source: ids[index]) }
+        let projections = projections(catalogKeys: [])
+        let plan = compositionPlan(try resolver.resolve(try makePlan(
+            budget: try makeBudget(cardLimit: 12, poolLimit: 96, providerQuota: 8), applySeen: false,
+            repetition: try RepetitionPolicy(window: 48, limit: 1, allowsDistinctOccurrence: false),
+            presetIdentity: "recipe"
+        ), projections: projections), projections: projections)
+        let page = try await recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+            .compose(context: plan.plan.context, reason: .cold, at: clockDate).cards
+        XCTAssertEqual(page.count, 12)
+        let sources = page.map(\.payload.origin.sourceID)
+        for (left, right) in zip(sources, sources.dropFirst()) { XCTAssertNotEqual(left, right) }
+        XCTAssertEqual(sources.count { ids[..<8].contains($0!) }, 1)
+    }
+
+    /// Another feed was read in between: the source right above is still the one of this feed.
+    func testTheSourceRightAboveIsTheOneOfThisFeed() async throws {
+        let lanes = [LaneFixture(name: "All", share: 1, sources: 2, stories: 6)]
+        try admitLanes(lanes)
+        let mine = try recipePlan(budget: try makeBudget(cardLimit: 2, poolLimit: 96, providerQuota: 8))
+        let recipe = try compiled(lanes)
+        let composer = recipeComposer(ComposerPlanBox(mine), recipe)
+        let first = try await composer.compose(context: mine.plan.context, reason: .cold, at: clockDate).cards
+        let above = try XCTUnwrap(first.last?.payload.origin.sourceID)
+        let aboveKey = try sourceKey(laneSource(0, laneOfSource.keys.sorted { $0.rawValue < $1.rawValue }.firstIndex(of: above)!))
+        let other = try recipePlan(scopeKey: "other", budget: try makeBudget(cardLimit: 1, poolLimit: 96, providerQuota: 8))
+        let between = try await recipeComposer(
+            ComposerPlanBox(other), recipe, eligibility: FeedEligibilitySource { _ in { $0.sourceKey != aboveKey } }
+        ).compose(context: other.plan.context, reason: .cold, at: clockDate).cards
+        XCTAssertNotEqual(between.first?.payload.origin.sourceID, above)
+        let next = try await composer.compose(context: mine.plan.context, reason: .replenishment, at: clockDate).cards
+        XCTAssertNotEqual(next.first?.payload.origin.sourceID, above)
+    }
+
+    /// Asked for once, for it costs what the app makes it cost.
+    func testTheRecipeIsAskedForOnceInAComposition() async throws {
+        try admitLanes(four)
+        let box = ComposerPlanBox(try recipePlan())
+        let context = try XCTUnwrap(box.current()).plan.context
+        let asked = Judgements()
+        let composer = recipeComposer(box, try compiled(four), acquisition: OpenCatalogue(), asked: asked)
+        for (edit, reason) in [("a", FeedSessionCompositionReason.cold), ("b", .refresh), ("b", .replenishment)] {
+            box.store(try recipePlan(edit: edit))
+            _ = try await composer.compose(context: context, reason: reason, at: clockDate)
+            XCTAssertEqual(asked.take(), 1, "\(reason)")
+        }
+    }
+
+    /// Brings something of no use, over and over, for a second.
+    private struct RestlessCatalogue: FeedCompositionAcquiring {
+        let database: RuntimeDatabase
+        func acquire(
+            for plan: ResolvedFeedPlan, reason: FeedSessionCompositionReason, at: Date
+        ) async -> AcquisitionRunSummary? {
+            guard reason == .refresh else { return nil }
+            for _ in 0..<50 {
+                try? await database.write { try $0.execute(sql: "UPDATE supply_generation SET value = value + 1") }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return nil
+        }
+    }
+
+    /// While the network brings things that do not make a page, the whole supply is not searched at each of them.
+    func testAWaitingPageDoesNotSearchAtEveryArrival() async throws {
+        let lanes = [LaneFixture(name: "News", share: 1, sources: 3, stories: 1, isBroad: true)]
+        try admitLanes(lanes)
+        let box = ComposerPlanBox(try recipePlan())
+        let context = try XCTUnwrap(box.current()).plan.context
+        let judgements = Judgements()
+        let composer = recipeComposer(
+            box, try compiled(lanes), acquisition: RestlessCatalogue(database: database), judgements: judgements
+        )
+        _ = try await composer.compose(context: context, reason: .cold, at: clockDate)
+        _ = judgements.take()
+        box.store(try recipePlan(edit: "b"))
+        let page = try await composer.compose(context: context, reason: .refresh, at: clockDate)
+        XCTAssertEqual(page.cards.count, 3)
+        XCTAssertLessThanOrEqual(judgements.take() / 3, 12, "one reading for each arrival would be fifty")
     }
 
     /// Two lanes down the supply, one of them never found: looking for it neither hides the other nor goes on forever.

@@ -33,21 +33,14 @@ public struct EditorialSequencer: Sendable {
         let repetition = plan.repetitionPolicy
         let asksForUnseen = plan.freshnessDemand == .unseen
         let window = Array(history.occurrences.suffix(repetition.window))
-        var windowCounts: [SupplyStableKey: Int] = [:]
-        var windowRevisions: [SupplyStableKey: Set<OriginRevisionID>] = [:]
-        for occurrence in window {
-            windowCounts[occurrence.stableKey, default: 0] += 1
-            windowRevisions[occurrence.stableKey, default: []].insert(occurrence.originRevisionID)
-        }
+        let shown = ShownBefore(window)
         var windowEdition: [SupplyStableKey: EditionID] = [:]
         for occurrence in window where windowEdition[occurrence.stableKey] == nil {
             windowEdition[occurrence.stableKey] = occurrence.editionID
         }
 
         // A cluster publishes one card unless repetition explicitly allows a distinct occurrence.
-        let clusterOccurrenceAllowance = (!asksForUnseen && repetition.allowsDistinctOccurrence)
-            ? repetition.limit
-            : 1
+        let clusterOccurrenceAllowance = Self.clusterAllowance(plan)
 
         var cards: [PlannedCard] = []
         var deferredByQuota: [SelectionChoice] = []
@@ -60,24 +53,10 @@ public struct EditorialSequencer: Sendable {
         for choice in draft.choices {
             if cards.count == budget.cardLimit { break }
 
-            let occurrences = windowCounts[choice.stableKey, default: 0]
-            if occurrences > 0 {
-                if asksForUnseen {
-                    unseenSuppressed += 1
-                    continue
-                }
-                if !repetition.allowsDistinctOccurrence || occurrences >= repetition.limit {
-                    repetitionsSuppressed += 1
-                    continue
-                }
-                // A distinct occurrence is a *new revision* of content the window already holds, not the
-                // same revision published again: publishing this candidate would put the same card in the
-                // feed twice. This is what makes a replenishment publish the next cards of the pool
-                // instead of the page the reader has just read (contract I-1, ADR-007 D13).
-                if windowRevisions[choice.stableKey]?.contains(choice.originRevisionID) == true {
-                    repetitionsSuppressed += 1
-                    continue
-                }
+            let occurrences = shown.count(of: choice)
+            if shown.suppresses(choice, under: plan) {
+                if asksForUnseen { unseenSuppressed += 1 } else { repetitionsSuppressed += 1 }
+                continue
             }
             if clusterUsed[choice.clusterKey, default: 0] >= clusterOccurrenceAllowance {
                 clustersCollapsed += 1
@@ -117,7 +96,7 @@ public struct EditorialSequencer: Sendable {
                     card(
                         ordinal: cards.count,
                         choice: choice,
-                        occurrences: windowCounts[choice.stableKey, default: 0],
+                        occurrences: shown.count(of: choice),
                         previousEdition: windowEdition[choice.stableKey]
                     )
                 )
@@ -148,6 +127,55 @@ public struct EditorialSequencer: Sendable {
             counts: counts,
             relaxations: cards.flatMap { $0.choice.relaxationReasons }
         )
+    }
+
+    /// The choices no rule of repetition would drop, in the same order. Whoever arranges them asks first, so that
+    /// `sequence` leaves no hole in the arrangement.
+    func publishable(
+        _ choices: [SelectionChoice], plan: ResolvedFeedPlan, history: PublishedHistory
+    ) -> [SelectionChoice] {
+        let shown = ShownBefore(history.occurrences.suffix(plan.repetitionPolicy.window))
+        let allowance = Self.clusterAllowance(plan)
+        var clusterUsed: [SupplyStableKey: Int] = [:]
+        return choices.filter { choice in
+            guard !shown.suppresses(choice, under: plan), clusterUsed[choice.clusterKey, default: 0] < allowance
+            else { return false }
+            clusterUsed[choice.clusterKey, default: 0] += 1
+            return true
+        }
+    }
+
+    private static func clusterAllowance(_ plan: ResolvedFeedPlan) -> Int {
+        let repetition = plan.repetitionPolicy
+        return plan.freshnessDemand != .unseen && repetition.allowsDistinctOccurrence ? repetition.limit : 1
+    }
+
+    /// The occurrences the repetition window holds.
+    private struct ShownBefore {
+        private var counts: [SupplyStableKey: Int] = [:]
+        private var revisions: [SupplyStableKey: Set<OriginRevisionID>] = [:]
+
+        init(_ window: some Sequence<PublishedOccurrence>) {
+            for occurrence in window {
+                counts[occurrence.stableKey, default: 0] += 1
+                revisions[occurrence.stableKey, default: []].insert(occurrence.originRevisionID)
+            }
+        }
+
+        func count(of choice: SelectionChoice) -> Int { counts[choice.stableKey, default: 0] }
+
+        func suppresses(_ choice: SelectionChoice, under plan: ResolvedFeedPlan) -> Bool {
+            let repetition = plan.repetitionPolicy
+            let occurrences = count(of: choice)
+            guard occurrences > 0 else { return false }
+            if plan.freshnessDemand == .unseen || !repetition.allowsDistinctOccurrence
+                || occurrences >= repetition.limit { return true }
+            // A distinct occurrence is a *new revision* of content the window already holds, not the same revision
+            // published again: publishing this candidate would put the same card in the feed twice. This is what
+            // makes a replenishment publish the next cards of the pool instead of the page the reader has just read
+            // (contract I-1, ADR-007 D13).
+            return revisions[choice.stableKey]?.contains(choice.originRevisionID) == true
+        }
     }
 
     private func card(

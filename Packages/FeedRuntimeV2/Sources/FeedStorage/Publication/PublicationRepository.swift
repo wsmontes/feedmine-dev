@@ -750,6 +750,26 @@ public struct PublicationRepository: Sendable {
         try lastValues(of: "kind", for: context, limit: limit)
     }
 
+    /// The source of the last card of a context, whatever else was read since.
+    public func lastPublishedSource(for context: ContextKey) throws -> EditorialSourceKey? {
+        let keys = Self.storedContextKeys(for: context)
+        let row = try database.read { db in
+            try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT editorial_key, canonicalization_version FROM source
+                    WHERE id = (\(Self.lastValuesSQL("source_id")))
+                    """,
+                arguments: [keys[0], keys[keys.count - 1], 1]
+            )
+        }
+        return try row.map {
+            try EditorialSourceKey(
+                catalogIdentity: $0["editorial_key"], canonicalizationVersion: $0["canonicalization_version"]
+            )
+        }
+    }
+
     private func lastValues(of column: String, for context: ContextKey, limit: Int) throws -> [String] {
         let keys = Self.storedContextKeys(for: context)
         let values = try database.read { db in
