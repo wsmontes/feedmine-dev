@@ -41,8 +41,12 @@ struct RecipeRotation: Sendable {
     ///
     /// A source never follows itself, unless it is the only one there is. When the others run out in the middle of
     /// a page the page ends there, and the next ones are asked.
+    ///
+    /// - Parameter previousKinds: the kinds of the last published cards, oldest first, so that a run of one kind is
+    ///   seen across the pages.
     func arrange(
-        _ choices: [SelectionChoice], lane: (SelectionChoice) -> Int?, limit: Int, at now: Date
+        _ choices: [SelectionChoice], lane: (SelectionChoice) -> Int?, limit: Int, at now: Date,
+        previousKinds: [String] = []
     ) -> [SelectionChoice] {
         var sources: [EditorialSourceKey: Int] = [:]
         var shown: [Int64?] = []
@@ -52,7 +56,7 @@ struct RecipeRotation: Sendable {
         var turns = RecipeTurns(shares: recipe.lanes.map(\.share), published: published)
         var last = lastShown.values.max() ?? 0
         var previous = previousSource.flatMap { sources[$0] }
-        var kinds: [String] = []
+        var kinds = previousKinds
         var result: [SelectionChoice] = []
         while result.count < limit {
             let barred = isOnlySource ? nil : previous

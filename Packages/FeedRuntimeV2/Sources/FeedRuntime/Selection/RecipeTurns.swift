@@ -1,8 +1,9 @@
 /// Which lane of a recipe speaks next. Every lane earns its share at each card and pays one card when it speaks, so
 /// the shares hold over any stretch of the feed, and what was published is all it takes to go on after a relaunch.
 public struct RecipeTurns: Sendable {
-    /// How many published cards tell the credit of each lane.
-    public static let memory = 100
+    /// How many published cards tell the credit of each lane. A lane with less than one card in this many of them
+    /// would hardly ever have the credit to speak.
+    public static let memory = 1_000
 
     private let shares: [Double]
     private var credit: [Double]
@@ -11,10 +12,13 @@ public struct RecipeTurns: Sendable {
     public init(shares: [Double], published: [Int]) {
         self.shares = shares
         credit = [Double](repeating: 0, count: shares.count)
-        let all = Set(shares.indices)
+        let total = shares.reduce(0, +)
+        guard total > 0 else { return }
+        let gains = shares.map { $0 / total }
         for lane in published.suffix(Self.memory) {
-            earn(all)
-            // A lane that took the turns of an empty one owes a card at most.
+            for other in gains.indices { credit[other] = min(1, credit[other] + gains[other]) }
+            // A lane that took the turns of an empty one owes a card at most, or it would be silent for as long as it
+            // took them when the other comes back.
             if credit.indices.contains(lane) { credit[lane] = max(-1, credit[lane] - 1) }
         }
     }

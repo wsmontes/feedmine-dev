@@ -68,13 +68,15 @@ final class RecipeRotationTests: SelectionTestCase {
         var log: [Card] = [], lastShown: [EditorialSourceKey: Int64] = [:], previous: EditorialSourceKey?
         while log.count < cards {
             let used = Set(log.map(\.key))
+            let end = log.count < cut ? min(cut, cards) : cards
+            let limit = min(24, end - log.count)
             let page = RecipeRotation(
                 recipe: recipe, seed: Data("\(seed)-\(log.count)".utf8), lastShown: lastShown, previousSource: previous,
                 published: log.map(\.lane), kind: SourceRotation.declaredKind
             ).arrange(
                 pool.filter { !used.contains($0.stableKey) && stocked(log.count, byKey[$0.candidate.sourceKey]!) },
-                lane: { byKey[$0.candidate.sourceKey]?.lane }, limit: min(24, (log.count < cut ? min(cut, cards) : cards) - log.count),
-                at: SelectionInstant.epoch
+                lane: { byKey[$0.candidate.sourceKey]?.lane }, limit: limit,
+                at: SelectionInstant.epoch, previousKinds: log.suffix(3).map(\.media)
             )
             if page.isEmpty { break }
             for choice in page {
@@ -118,6 +120,23 @@ final class RecipeRotationTests: SelectionTestCase {
         }
     }
 
+    /// The turns alone, rebuilt from what was published at each page of 24 and wherever the stocked lanes change.
+    private func turns(_ shares: [Double], _ parts: [(cards: Int, stocked: Set<Int>)]) -> [Int] {
+        var published: [Int] = []
+        for part in parts {
+            var turns = RecipeTurns(shares: shares, published: published)
+            for card in 0..<part.cards {
+                if card % 24 == 0 { turns = RecipeTurns(shares: shares, published: published) }
+                published.append(turns.next(stocked: part.stocked, free: part.stocked)!)
+            }
+        }
+        return published
+    }
+
+    private func counts(_ turns: some Collection<Int>, _ lanes: Int) -> [Int] {
+        turns.reduce(into: [Int](repeating: 0, count: lanes)) { $0[$1] += 1 }
+    }
+
     func testARandomRecipeKeepsItsShares() {
         var state: UInt64 = 1
         func random(_ range: ClosedRange<Int>) -> Int {
@@ -126,14 +145,32 @@ final class RecipeRotationTests: SelectionTestCase {
         }
         for _ in 0..<200 {
             let shares = (0..<random(2...12)).map { _ in Double(random(1...100)) }
-            let all = Set(shares.indices)
-            var published: [Int] = []
-            var turns = RecipeTurns(shares: shares, published: [])
-            for card in 0..<100 {
-                if card % 24 == 0 { turns = RecipeTurns(shares: shares, published: published) }
-                published.append(turns.next(stocked: all, free: all)!)
+            let published = turns(shares, [(300, Set(shares.indices))])
+            for start in stride(from: 0, through: 200, by: 20) {
+                assertShares(counts(published[start..<start + 100], shares.count), shares)
             }
-            assertShares(shares.indices.map { lane in published.filter { $0 == lane }.count }, shares)
+        }
+    }
+
+    /// With a memory of 100 cards, a lane under one card in 250 never spoke, nor did the last four of these fifty.
+    func testATinyLaneStillSpeaks() {
+        for (shares, least) in [([300.0, 1], 7), ([1_000, 1], 2), ((1...50).reversed().map(Double.init), 1)] {
+            let counts = counts(turns(shares, [(2_400, Set(shares.indices))]), shares.count)
+            XCTAssertGreaterThanOrEqual(counts.min()!, least, "\(counts)")
+            assertShares(counts, shares)
+        }
+    }
+
+    /// Forty-nine lanes that speak once in 149 cards fall due together, so a stretch of 100 may be 6 points off.
+    func testManySmallLanesBesideALargeOneKeepTheirSharesInTheLongRun() {
+        let shares = [100] + [Double](repeating: 1, count: 49)
+        let published = turns(shares, [(2_400, Set(shares.indices))])
+        let all = counts(published, 50)
+        XCTAssertEqual(100 * Double(all[0]) / 2_400, 100 * 100 / 149, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(all.min()!, 14, "\(all)")
+        for start in 0...2_300 {
+            let large = published[start..<start + 100].reduce(0) { $1 == 0 ? $0 + 1 : $0 }
+            XCTAssertEqual(Double(large), 100 * 100 / 149, accuracy: 7, "from \(start)")
         }
     }
 
@@ -156,19 +193,16 @@ final class RecipeRotationTests: SelectionTestCase {
 
     /// The others may all owe a card when it comes back, so it can speak twice in a row, but no more than that.
     func testALaneThatComesBackAtAnyCardSpeaksTwiceInARowAtMost() {
-        for empty in 100..<200 {
-            var published: [Int] = []
-            for (cards, stocked) in [(empty, Set([0, 1, 3])), (100, Set(0..<4))] {
-                var turns = RecipeTurns(shares: lanes45, published: published)
-                for card in 0..<cards {
-                    if card % 24 == 0 { turns = RecipeTurns(shares: lanes45, published: published) }
-                    published.append(turns.next(stocked: stocked, free: stocked)!)
-                }
-            }
+        let others: Set = [0, 1, 3]
+        for empty in Array(100..<200) + Array(300..<324) + Array(1_000..<1_024) {
+            let published = turns(lanes45, [(empty, others), (100, Set(0..<4))])
             let runs = published.split { $0 != 2 }.map(\.count)
             XCTAssertLessThanOrEqual(runs.max() ?? 0, 2, "empty for \(empty)")
             XCTAssertLessThanOrEqual(runs.filter { $0 == 2 }.count, 1, "empty for \(empty)")
-            assertShares((0..<4).map { lane in published.suffix(100).filter { $0 == lane }.count }, lanes45)
+            let during = counts(published[(empty - 100)..<empty], 4)
+            XCTAssertEqual(during[2], 0)
+            assertShares([during[0], during[1], during[3]], [45, 30, 10])
+            assertShares(counts(published.suffix(100), 4), lanes45)
         }
     }
 
@@ -195,7 +229,7 @@ final class RecipeRotationTests: SelectionTestCase {
         let single = Source(name: "single", lane: 0, stories: 120)
         let log = try scroll([70, 30], [single] + many(120, lane: 1), cards: 96)
         XCTAssertEqual(log.count, 96)
-        XCTAssertLessThanOrEqual(counts(log, 2)[0], 48)
+        XCTAssertTrue((46...48).contains(counts(log, 2)[0]), "\(counts(log, 2))")
         assertNoneFollowsItself(log)
 
         let page = try scroll([70, 30], [single] + many(120, lane: 1), cards: 24)
@@ -239,6 +273,9 @@ final class RecipeRotationTests: SelectionTestCase {
         let sources = many(200, lane: 0) + many(30, lane: 0, media: "video")
         let page = try scroll([1], sources, cards: 24).map(\.media)
         for start in 0..<(page.count - 3) { XCTAssertEqual(Set(page[start..<start + 4]).count, 2, "\(page)") }
+        // The run goes on from one page to the next.
+        let log = try scroll([1], sources).map(\.media)
+        for start in 0..<(log.count - 3) { XCTAssertEqual(Set(log[start..<start + 4]).count, 2, "at \(start): \(log)") }
         XCTAssertFalse(try scroll([1], sources, cards: 24, prefer: ["media:video": -3]).contains { $0.media == "video" })
     }
 
@@ -276,6 +313,20 @@ final class RecipeRotationTests: SelectionTestCase {
         // One source's own stories come newest first.
         let single = try scroll([1], [Source(name: "single", lane: 0, stories: 5)], cards: 5)
         XCTAssertEqual(single.map(\.key), (0..<5).map { stableKey("single-\($0)") })
+    }
+
+    /// A wrong clock at the publisher: a date to come is as new as now, and no newer.
+    func testADateToComeIsAsNewAsNow() throws {
+        func page(_ days: Double) throws -> [String] {
+            let sources = (0..<40).map {
+                Source(name: "s\($0)", lane: 0, stories: 1, days: $0.isMultiple(of: 2) ? days : 0)
+            }
+            return try scroll([1], sources, cards: 40).map(\.source)
+        }
+        let now = try page(0)
+        XCTAssertEqual(now.count, 40)
+        XCTAssertEqual(try page(-30), now)
+        XCTAssertNotEqual(try page(30), now)
     }
 
     func testTheSameSeedGivesTheSamePage() throws {
