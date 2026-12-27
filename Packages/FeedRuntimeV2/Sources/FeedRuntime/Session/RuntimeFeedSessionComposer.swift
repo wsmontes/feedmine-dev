@@ -214,7 +214,7 @@ private actor CompositionLedger {
             return lane
         }
     }
-    func depths(context: String) -> [Int: Int64] { searches[context]?.mapValues(\.depth) ?? [:] }
+    func searches(context: String) -> [Int: LaneSearch] { searches[context] ?? [:] }
     func lastEdition(context: String) -> EditionID? { edition[context] }
     func lastWindow(context: String) -> Window? { windows[context] }
 }
@@ -524,8 +524,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         } else {
             selected = try select(
                 input, past: past, under: recipe, admitting: admits, from: usableWindow?.cursor,
-                depths: reason == .replenishment
-                    ? await ledger.depths(context: ledgerKey(context, input.plan.editorialRevision)) : [:]
+                after: reason == .replenishment
+                    ? await ledger.searches(context: ledgerKey(context, input.plan.editorialRevision)) : [:]
             )
         }
         var draft = selected.draft
@@ -797,7 +797,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     /// How often a page that is waiting looks at whether what has arrived is enough.
     private static let glance: Duration = .milliseconds(20)
     /// The most it waits between two looks that search the supply for a recipe.
-    private static let longestPause: Duration = .seconds(1)
+    private static let longestPause: Duration = .milliseconds(250)
 
     /// Asks the network, and tells when the page need not wait for all of it: a page under other filters is made of
     /// what is stored, when that fills a screen; the reader's refresh gives the news a moment first.
@@ -910,7 +910,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         under recipe: RecipeAtWork?,
         admitting admits: FeedEligibilitySource.Rule?,
         from cursor: Int64?,
-        depths: [Int: Int64] = [:]
+        after searches: [Int: LaneSearch] = [:]
     ) throws -> Selected {
         let recent = Set(
             past.history.occurrences.suffix(input.plan.repetitionPolicy.window).map(\.originRevisionID)
@@ -954,11 +954,12 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             return Selected(draft: draft, cursor: cursor, next: end)
         }
 
-        let search = RecipeSearch(recipe: recipe, cards: input.plan.budget.cardLimit) {
+        let budget = input.plan.budget
+        let search = RecipeSearch(recipe: recipe, cards: budget.cardLimit, step: Int64(budget.scanRowsPerStep)) {
             sequencer.publishable($0, plan: input.plan, history: past.history)
         }
         let result = try search.look(
-            beyond: draft, from: end, depths: depths, windows: Self.maximumWindowAdvances - advances
+            beyond: draft, from: end, after: searches, windows: Self.maximumWindowAdvances - advances
         ) { try read(from: $0, $1, addingTo: $2) }
         return Selected(
             draft: result.draft, cursor: cursor, next: end, searches: result.lanes, stoppedEarly: result.stoppedEarly

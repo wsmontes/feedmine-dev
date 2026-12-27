@@ -1489,6 +1489,50 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         XCTAssertTrue(try self.lanes(of: page).contains(0))
     }
 
+    private func sources(ofLane lane: Int) -> [SourceID] {
+        laneOfSource.filter { $0.value == lane }.map(\.key).sorted { $0.rawValue < $1.rawValue }
+    }
+
+    /// Much arrives while the reader scrolls, and the deep stories among it are under more news than the first window
+    /// holds: the refills look there too, though the lane had been looked for further down.
+    func testWhatArrivesUnderTheFirstWindowIsFoundByTheRefills() async throws {
+        let lanes = try admitDeepLane()
+        let plan = try recipePlan(budget: try smallWindows(cardLimit: 8))
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+        for reason in [FeedSessionCompositionReason.cold, .replenishment] {
+            _ = try await composer.compose(context: plan.plan.context, reason: reason, at: clockDate)
+        }
+        for source in sources(ofLane: 0) { try admitItems(1, prefix: "late\(source.rawValue)", source: source) }
+        for source in sources(ofLane: 1) { try admitItems(5, prefix: "over\(source.rawValue)", source: source) }
+        var turns: [Int] = []
+        for _ in 0..<4 {
+            let page = try await composer.compose(context: plan.plan.context, reason: .replenishment, at: clockDate)
+            turns += try self.lanes(of: page.cards)
+        }
+        XCTAssertEqual(turns.count { $0 == 0 }, 5, "\(turns)")
+    }
+
+    /// News arrive before every refill, more than a window of them: the search goes on down to the old stories.
+    func testSteadyArrivalsDoNotKeepTheSearchFromTheBottom() async throws {
+        let lanes = [
+            LaneFixture(name: "Deep", share: 50, sources: 5, stories: 1, isBroad: true),
+            LaneFixture(name: "News", share: 50, sources: 20, stories: 20, isBroad: true),
+        ]
+        try admitLanes(lanes)
+        let plan = try recipePlan(budget: try smallWindows(cardLimit: 8))
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+        var turns = try self.lanes(
+            of: try await composer.compose(context: plan.plan.context, reason: .cold, at: clockDate).cards
+        )
+        XCTAssertFalse(turns.contains(0), "they are further down than one page looks")
+        for refill in 0..<14 {
+            for source in sources(ofLane: 1) { try admitItems(3, prefix: "steady\(refill)-\(source.rawValue)", source: source) }
+            let page = try await composer.compose(context: plan.plan.context, reason: .replenishment, at: clockDate)
+            turns += try self.lanes(of: page.cards)
+        }
+        XCTAssertEqual(turns.count { $0 == 0 }, 5, "\(turns)")
+    }
+
     /// A filter turned on and off again: the feed is looked for from the top, as the first time.
     func testAFilterTurnedOnAndOffFindsTheDeepLaneAgain() async throws {
         let lanes = try admitDeepLane(4)
