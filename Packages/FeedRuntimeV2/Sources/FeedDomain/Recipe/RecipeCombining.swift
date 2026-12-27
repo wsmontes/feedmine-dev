@@ -5,40 +5,74 @@ extension FeedRecipe {
     ///
     /// Every lane accepts what it accepted in its own recipe; only a story that an earlier lane also takes is now
     /// that lane's. So what a recipe says for the whole feed goes down into its lanes, and only what every lane ends
-    /// up with stays on top. The lanes come in the order of the recipes and keep their names, repeated or not.
+    /// up with stays on top. Lanes keep their names, repeated or not; lanes alike in everything but their share are
+    /// one, with the shares added up.
     ///
     /// A lane's share becomes its fraction of its own recipe times the recipe's part, out of 100, with two decimals
-    /// and never less than 0.01. Weights of one key are added and then cut at -3 and 3.
+    /// and never less than 0.01. Weights of one key are added; where one passes -3 or 3, all the weights of that lane
+    /// shrink together, so that the same sources still go first.
     ///
-    /// - Parameter parts: each recipe and how much of the feed it is, on any scale: 6 and 4 is 60 and 40.
-    /// - Throws: `RecipeProblems` when a part is not more than zero, or the result would pass a limit of the reader.
-    ///   Nothing is ever cut off to make it fit.
-    public static func combining(_ parts: [(recipe: FeedRecipe, part: Double)], name: String) throws -> FeedRecipe {
+    /// Each recipe's lanes stay in their order, and the lists are merged: the next lane is the narrowest of those the
+    /// recipes have next, the first recipe's when they are alike. Listing one recipe after the other would let a broad
+    /// lane of the first take everything from the second. Only the next lanes are compared, so a narrow lane that its
+    /// own recipe puts after a broad one can still lose stories to a lane of another.
+    ///
+    /// - Parameters:
+    ///   - parts: each recipe and how much of the feed it is, on any scale: 6 and 4 is 60 and 40.
+    ///   - breadth: how much a lane takes, such as its number of sources, by the position of its recipe in `parts` and
+    ///     of the lane in it. Without it only two things are told apart: a lane naming sources is narrow, and one that
+    ///     asks for nothing but a language is broad. A topic is then not seen to be broader than its subtopic.
+    /// - Throws: `RecipeProblems`, in words for the reader, when a part is not more than zero, a recipe has no lanes
+    ///   or the result would pass a limit of the reader. Nothing is ever cut off to make it fit.
+    public static func combining(
+        _ parts: [(recipe: FeedRecipe, part: Double)], name: String,
+        breadth: ((_ recipe: Int, _ lane: Int) -> Int)? = nil
+    ) throws -> FeedRecipe {
         var problems: [RecipeProblem] = []
-        if parts.isEmpty { problems.append(RecipeProblem(path: "parts", message: "needs at least one recipe")) }
-        for (index, item) in parts.enumerated() where !(item.part > 0 && item.part.isFinite) {
-            problems.append(RecipeProblem(path: "parts[\(index)]", message: "must be more than 0"))
+        func say(_ message: String) { problems.append(RecipeProblem(path: "", message: message)) }
+        if parts.isEmpty { say("There is no recipe to mix.") }
+        for item in parts {
+            if !(item.part > 0 && item.part.isFinite) { say("The part of “\(item.recipe.name)” must be more than 0.") }
+            if item.recipe.lanes.isEmpty { say("“\(item.recipe.name)” has no lanes.") }
         }
-        if !(1...80).contains(name.unicodeScalars.count) {
-            problems.append(RecipeProblem(path: "name", message: "must have 1 to 80 characters"))
-        }
+        if !(1...80).contains(name.unicodeScalars.count) { say("The name of the mix must have 1 to 80 characters.") }
         guard problems.isEmpty else { throw RecipeProblems(all: problems) }
 
         // Against the largest first, so that adding very large parts cannot reach infinity.
         let largest = parts.map(\.part).max() ?? 1
         let whole = parts.reduce(0) { $0 + $1.part / largest }
-        let lanes = parts.flatMap { item in
+        var queues: [[(lane: Lane, breadth: Int, recipe: String)]] = parts.enumerated().map { position, item in
             let shares = item.recipe.lanes.reduce(0) { $0 + $1.share }
-            return item.recipe.lanes.map { lane in
-                var lane = lane.standingAlone(in: item.recipe)
-                let share = lane.share / shares * (item.part / largest / whole) * 100
-                lane.share = max((share * 100).rounded() / 100, 0.01)
-                return lane
+            return item.recipe.lanes.enumerated().map { index, original in
+                var lane = original.standingAlone(in: item.recipe)
+                lane.share = original.share / shares * (item.part / largest / whole) * 100
+                return (lane, breadth?(position, index) ?? original.from.guessedBreadth, item.recipe.name)
             }
         }
+
+        var lanes: [Lane] = []
+        // The recipe each lane comes from, to name it when something is wrong with it.
+        var recipes: [String] = []
+        var places: [Lane: Int] = [:]
+        // `min` gives the first of those alike, which is the first recipe's.
+        while let next = queues.indices.filter({ !queues[$0].isEmpty })
+            .min(by: { queues[$0][0].breadth < queues[$1][0].breadth }) {
+            let entry = queues[next].removeFirst()
+            var alike = entry.lane
+            alike.share = 0
+            if let place = places[alike] {
+                lanes[place].share += entry.lane.share
+            } else {
+                places[alike] = lanes.count
+                lanes.append(entry.lane)
+                recipes.append(entry.recipe)
+            }
+        }
+        for index in lanes.indices { lanes[index].share = max((lanes[index].share * 100).rounded() / 100, 0.01) }
+
         var combined = FeedRecipe(name: name, lanes: lanes)
         combined.raiseWhatIsTheSame()
-        problems = combined.pastTheLimits()
+        problems = combined.pastTheLimits(recipes: recipes, originals: parts.map(\.recipe))
         guard problems.isEmpty else { throw RecipeProblems(all: problems) }
         return combined
     }
@@ -49,7 +83,7 @@ extension FeedRecipe {
 
         // A language inside `from` replaces the feed's, not the lane's: with one anywhere, the lanes keep theirs.
         if !first.languages.isEmpty, lanes.allSatisfy({
-            Set($0.languages) == Set(first.languages) && !$0.from.choosesLanguage
+            Set($0.languages) == Set(first.languages) && !$0.from.saysLanguage
         }) {
             languages = first.languages
             for index in lanes.indices { lanes[index].languages = [] }
@@ -73,56 +107,68 @@ extension FeedRecipe {
         }
     }
 
-    /// What `RecipeReader` would refuse in a recipe put together from ones it accepted.
-    private func pastTheLimits() -> [RecipeProblem] {
+    /// What `RecipeReader` would refuse in a recipe put together from ones it accepted, said for the reader.
+    private func pastTheLimits(recipes: [String], originals: [FeedRecipe]) -> [RecipeProblem] {
         var problems: [RecipeProblem] = []
-        var conditions = 0
-        var addresses = 0
-        func say(_ path: String, _ message: String) {
-            problems.append(RecipeProblem(path: path, message: message))
-        }
-        func count(_ condition: Condition) -> Int {
-            conditions += 1
-            addresses += condition.sources.count
-            let parts = condition.all + condition.any + (condition.not.map { [$0] } ?? [])
-            return 1 + (parts.map(count).max() ?? 0)
-        }
-        func check(_ exclude: Exclusion, _ prefer: [String: Double], _ path: String) {
-            if let matching = exclude.matching, count(matching) > RecipeReader.maximumDepth {
-                say(
-                    RecipeReader.join(path, "exclude.matching"),
-                    "joining the two exclusions nests more than \(RecipeReader.maximumDepth) levels of conditions"
-                )
-            }
-            if exclude.words.count > 200 {
-                say(
-                    RecipeReader.join(path, "exclude.words"),
-                    "has \(exclude.words.count) words once joined; the most is 200"
-                )
-            }
-            if prefer.count > 100 {
-                say(RecipeReader.join(path, "prefer"), "has \(prefer.count) entries once joined; the most is 100")
-            }
-        }
+        func say(_ message: String) { problems.append(RecipeProblem(path: "", message: message)) }
+        let copied = " What a recipe blocks for the whole feed, sources and words, is copied into each of its lanes."
 
         if lanes.count > RecipeReader.maximumLanes {
-            say("lanes", "the mix has \(lanes.count) lanes; the most is \(RecipeReader.maximumLanes)")
+            say("The mix would have \(lanes.count) lanes and a feed takes at most \(RecipeReader.maximumLanes).")
         }
-        check(exclude, prefer, "")
-        for (index, lane) in lanes.enumerated() {
-            _ = count(lane.from)
-            check(lane.exclude, lane.prefer, "lanes[\(index)]")
+        func check(_ exclude: Exclusion, _ prefer: [String: Double], _ place: String) {
+            if let matching = exclude.matching, matching.depth > RecipeReader.maximumDepth {
+                say("Too many conditions inside one another in \(place): what the recipe and the lane each leave out "
+                    + "cannot be put together.")
+            }
+            if exclude.words.count > 200 {
+                say("\(place) would block \(exclude.words.count) words and the most is 200." + copied)
+            }
+            if prefer.count > 100 {
+                say("\(place) would have \(prefer.count) preferences and the most is 100. "
+                    + "The preferences of a whole recipe are copied into each of its lanes.")
+            }
         }
-        if conditions > RecipeReader.maximumConditions {
-            say("", "the mix has \(conditions) conditions; the most is \(RecipeReader.maximumConditions)")
+        check(exclude, prefer, "The mix")
+        for (lane, recipe) in zip(lanes, recipes) {
+            check(lane.exclude, lane.prefer, "“\(lane.name)” of “\(recipe)”")
         }
-        if addresses > RecipeReader.maximumAddresses {
-            say("", "the mix has \(addresses) addresses; the most is \(RecipeReader.maximumAddresses)")
+
+        // Over the whole recipe. The copies are to blame when the recipes as they were would fit.
+        func total(_ recipes: [FeedRecipe], _ count: (Condition) -> Int) -> Int {
+            recipes.reduce(0) { sum, recipe in
+                let conditions = [recipe.exclude.matching].compactMap { $0 }
+                    + recipe.lanes.flatMap { [$0.from] + [$0.exclude.matching].compactMap { $0 } }
+                return sum + conditions.reduce(0) { $0 + count($1) }
+            }
+        }
+        func limit(_ most: Int, _ count: (Condition) -> Int, _ sentence: (Int) -> String) {
+            let needed = total([self], count)
+            if needed > most { say(sentence(needed) + (total(originals, count) > most ? "" : copied)) }
+        }
+        limit(RecipeReader.maximumConditions, \.size) {
+            "The mix would need \($0) conditions and the most is \(RecipeReader.maximumConditions)."
+        }
+        limit(RecipeReader.maximumAddresses, \.addresses) {
+            "The mix would list \($0) addresses and the most is \(RecipeReader.maximumAddresses)."
         }
         if problems.isEmpty, text.utf8.count > RecipeReader.maximumBytes {
-            say("", "the mix is larger than 1 MB")
+            say("The mix would be larger than 1 MB." + copied)
         }
         return problems
+    }
+}
+
+extension FeedRecipe.Condition {
+    private var parts: [Self] { all + any + [not].compactMap { $0 } }
+    fileprivate var depth: Int { 1 + (parts.map(\.depth).max() ?? 0) }
+    fileprivate var size: Int { parts.reduce(1) { $0 + $1.size } }
+    fileprivate var addresses: Int { parts.reduce(sources.count) { $0 + $1.addresses } }
+
+    /// What can be told of a lane's breadth without the catalogue; less is narrower.
+    fileprivate var guessedBreadth: Int {
+        if !names.isEmpty || !sources.isEmpty { return 0 }
+        return self == Self(language: language) ? 2 : 1
     }
 }
 
@@ -132,16 +178,17 @@ extension FeedRecipe.Lane {
         var lane = self
         if lane.languages.isEmpty, !recipe.languages.isEmpty {
             // `languages` of a lane adds to a language inside `from`, where the feed's gives way to it.
-            if from.choosesLanguage {
-                lane.from = from.choosing(recipe.languages)
+            if from.saysLanguage {
+                lane.from = from.speaking(recipe.languages)
             } else {
                 lane.languages = recipe.languages
             }
         }
         lane.discovery = discovery ?? recipe.discovery
-        lane.prefer = recipe.prefer.merging(prefer, uniquingKeysWith: +)
-            .filter { $0.value != 0 }
-            .mapValues { min(max($0, -3), 3) }
+        let weights = recipe.prefer.merging(prefer, uniquingKeysWith: +).filter { $0.value != 0 }
+        let strongest = weights.values.map(abs).max() ?? 0
+        // Held within 3 also after the division, which may land a hair past it.
+        lane.prefer = strongest > 3 ? weights.mapValues { min(max($0 * 3 / strongest, -3), 3) } : weights
         lane.exclude.matching = Self.either(recipe.exclude.matching, exclude.matching)
         var seen = Set<[UInt8]>()
         lane.exclude.words = (recipe.exclude.words + exclude.words).filter { seen.insert(Array($0.utf8)).inserted }
@@ -161,24 +208,5 @@ extension FeedRecipe.Lane {
         for part in parts where !unique.contains(part) { unique.append(part) }
         // The most one list holds.
         return FeedRecipe.Condition(any: unique.count <= 20 ? unique : [first, second])
-    }
-}
-
-/// How `CompiledRecipe` lays the feed's languages over a condition; the two must agree.
-extension FeedRecipe.Condition {
-    /// Refusing a language, under `not`, chooses none.
-    fileprivate var choosesLanguage: Bool { !language.isEmpty || (all + any).contains(where: \.choosesLanguage) }
-
-    fileprivate func choosing(_ languages: [String]) -> Self {
-        guard language.isEmpty else { return self }
-        var condition = self
-        if all.contains(where: \.choosesLanguage) {
-            condition.all = all.map { $0.choosesLanguage ? $0.choosing(languages) : $0 }
-        } else if any.contains(where: \.choosesLanguage) {
-            condition.any = any.map { $0.choosing(languages) }
-        } else {
-            condition.language = languages
-        }
-        return condition
     }
 }

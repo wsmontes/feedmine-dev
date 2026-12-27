@@ -480,7 +480,7 @@ private final class RecipeLookup {
 extension FeedRecipe.Condition {
     /// The condition with the feed's languages, which a `language` of its own replaces: that is how a French lane is
     /// written inside an English feed. In an `any`, only the parts that say a language leave the feed's.
-    fileprivate func speaking(_ languages: [String]) -> Self {
+    func speaking(_ languages: [String]) -> Self {
         guard !languages.isEmpty, language.isEmpty else { return self }
         var condition = self
         if all.contains(where: \.saysLanguage) {
@@ -494,7 +494,7 @@ extension FeedRecipe.Condition {
     }
 
     /// Refusing a language chooses none.
-    private var saysLanguage: Bool { !language.isEmpty || (all + any).contains(where: \.saysLanguage) }
+    var saysLanguage: Bool { !language.isEmpty || (all + any).contains(where: \.saysLanguage) }
 
     /// The terms that bring stories in, and not those under a `not`.
     fileprivate var wantedAbout: [String] { about + (all + any).flatMap(\.wantedAbout) }

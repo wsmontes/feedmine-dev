@@ -32,14 +32,14 @@ final class FeedRecipeCombiningTests: XCTestCase {
     private var mine: FeedRecipe {
         FeedRecipe(
             name: "Mine", languages: ["pt"],
-            lanes: [lane("News", 70, from: Condition(topic: ["news-current-affairs"])), lane("Ball", 30)]
+            lanes: [lane("News", 70, from: Condition(topic: ["news-current-affairs"])), lane("Ball", 30, from: Condition(topic: ["sports"]))]
         )
     }
 
     private var ana: FeedRecipe {
         FeedRecipe(
             name: "Ana", languages: ["en", "fr"],
-            lanes: [lane("Art", 50, from: Condition(media: ["video"])), lane("Pets", 50)],
+            lanes: [lane("Art", 50, from: Condition(media: ["video"])), lane("Pets", 50, from: Condition(topic: ["nature-animals/pets"]))],
             prefer: ["media:video": -2], discovery: 0.8, exclude: Exclusion(words: ["auction"])
         )
     }
@@ -58,16 +58,93 @@ final class FeedRecipeCombiningTests: XCTestCase {
         let thirds = FeedRecipe(name: "x", lanes: [lane("a"), lane("b"), lane("c")])
         XCTAssertEqual(try combine([(thirds, 1)]).lanes.map(\.share), [33.33, 33.33, 33.33])
         let tiny = FeedRecipe(name: "x", lanes: [lane("a", 1000), lane("b", 0.001)])
-        XCTAssertEqual(try combine([(tiny, 1), (mine, 1e9)]).lanes.map(\.share).prefix(2), [0.01, 0.01])
+        XCTAssertEqual(try combine([(tiny, 1), (mine, 1e9)]).lanes.map(\.share).suffix(2), [0.01, 0.01])
     }
 
     func testPartsMustBeMoreThanZero() {
         for part in [0, -1, Double.nan, .infinity] {
-            XCTAssertThrowsError(try combine([(mine, 60), (ana, part)])) { error in
-                XCTAssertEqual((error as? RecipeProblems)?.all.map(\.path), ["parts[1]"], "\(part)")
-            }
+            XCTAssertEqual(messages([(mine, 60), (ana, part)]), ["The part of “Ana” must be more than 0."], "\(part)")
         }
         XCTAssertThrowsError(try combine([]))
+    }
+
+    func testARecipeWithoutLanesIsRefused() {
+        XCTAssertEqual(messages([(mine, 1), (FeedRecipe(name: "Bare", lanes: []), 1)]), ["“Bare” has no lanes."])
+    }
+
+    // MARK: - The order of the lanes
+
+    private func source(_ key: String, topic: String, media: String = "text") -> RecipeSource {
+        RecipeSource(key: key, title: key, region: "global", media: media, topic: topic, language: "en")
+    }
+
+    private var catalogue: [RecipeSource] {
+        [
+            source("news", topic: "news-current-affairs"), source("sport", topic: "sports"),
+            source("football", topic: "sports/football"), source("clip", topic: "arts-culture", media: "video"),
+            source("cat", topic: "nature-animals/pets"), source("else", topic: "other"),
+        ]
+    }
+
+    /// The sources left to each lane, by name, once the whole feed is compiled.
+    private func supply(_ recipe: FeedRecipe) -> [String: Set<String>] {
+        let lanes = CompiledRecipe(recipe, sources: catalogue).lanes
+        return Dictionary(uniqueKeysWithValues: lanes.map { ($0.key, $0.whole.union($0.byStory)) })
+    }
+
+    func testACatchAllOfOneRecipeDoesNotSwallowTheOther() throws {
+        let first = FeedRecipe(name: "Mine", lanes: [
+            lane("News", 70, from: Condition(topic: ["news-current-affairs"])), lane("Rest", 30),
+        ])
+        let second = FeedRecipe(name: "Ana", lanes: [
+            lane("Video", from: Condition(media: ["video"])),
+            lane("Pets", from: Condition(topic: ["nature-animals/pets"])),
+        ])
+        let mix = try combine([(first, 60), (second, 40)])
+        XCTAssertEqual(mix.lanes.map(\.name), ["News", "Video", "Pets", "Rest"])
+        XCTAssertEqual(supply(mix)["Video"], ["clip"])
+        XCTAssertEqual(supply(mix)["Pets"], ["cat"])
+    }
+
+    func testALaneNamingSourcesGoesFirstAndALanguageAloneLast() throws {
+        let first = FeedRecipe(name: "a", lanes: [
+            lane("Spoken", from: Condition(language: ["en"])), lane("After"),
+        ])
+        let second = FeedRecipe(name: "b", lanes: [
+            lane("Topic", from: Condition(topic: ["sports"])), lane("Named", from: Condition(names: ["cat"])),
+        ])
+        XCTAssertEqual(try combine([(first, 1), (second, 1)]).lanes.map(\.name), ["Topic", "Named", "Spoken", "After"])
+        let third = FeedRecipe(name: "c", lanes: [lane("Address", from: Condition(sources: ["https://a.example"]))])
+        XCTAssertEqual(
+            try combine([(second, 1), (third, 1)]).lanes.map(\.name), ["Address", "Topic", "Named"]
+        )
+    }
+
+    func testTheNarrowerLaneGoesFirstWhenItsBreadthIsGiven() throws {
+        let broad = FeedRecipe(name: "Mine", lanes: [lane("Sport", from: Condition(topic: ["sports"]))])
+        let narrow = FeedRecipe(name: "Ana", lanes: [lane("Football", from: Condition(topic: ["sports/football"]))])
+        // As the app counts it: the sources of each lane in its own recipe.
+        let counts = [broad, narrow].map { recipe in supply(recipe).values.map(\.count) }
+        let mix = try FeedRecipe.combining(
+            [(recipe: broad, part: 60), (recipe: narrow, part: 40)], name: "Mix",
+            breadth: { counts[$0][$1] }
+        )
+        XCTAssertEqual(mix.lanes.map(\.name), ["Football", "Sport"])
+        XCTAssertEqual(supply(mix), ["Football": ["football"], "Sport": ["sport"]])
+    }
+
+    func testTheSameRecipeTwiceIsThatRecipe() throws {
+        let once = try combine([(ana, 1)])
+        XCTAssertEqual(try combine([(ana, 60), (ana, 40)]), once)
+    }
+
+    func testLanesAlikeButForTheirShareAreOne() throws {
+        let other = FeedRecipe(name: "o", languages: ["pt"], lanes: [
+            lane("Ball", from: Condition(topic: ["sports"])), lane("Own", from: Condition(media: ["audio"])),
+        ])
+        let mix = try combine([(mine, 50), (other, 50)])
+        XCTAssertEqual(mix.lanes.map(\.name), ["News", "Ball", "Own"])
+        XCTAssertEqual(mix.lanes.map(\.share), [35, 40, 25])
     }
 
     // MARK: - What goes down and what stays on top
@@ -122,15 +199,15 @@ final class FeedRecipeCombiningTests: XCTestCase {
         XCTAssertEqual(mix.lanes.map(\.languages), [["pt"], [], ["pt"]])
     }
 
-    func testWeightsOfFeedAndLaneAreAddedAndCutAtThree() throws {
+    func testWeightsPastThreeShrinkTogether() throws {
         var recipe = mine
-        recipe.prefer = ["media:video": 2, "media:audio": -2, "media:text": 1]
+        recipe.prefer = ["media:video": 3, "media:audio": -2, "media:text": 1]
         recipe.lanes = [Lane(
             name: "x", share: 1, from: Condition(),
-            prefer: ["media:video": 2, "media:audio": -3, "media:text": -1]
+            prefer: ["media:video": 3, "media:audio": -1, "media:text": -1]
         )]
         let mix = try combine([(recipe, 1)])
-        XCTAssertEqual(mix.prefer, ["media:video": 3, "media:audio": -3])
+        XCTAssertEqual(mix.prefer, ["media:video": 3, "media:audio": -1.5])
         XCTAssertEqual(mix.lanes[0].prefer, [:])
     }
 
@@ -146,46 +223,72 @@ final class FeedRecipeCombiningTests: XCTestCase {
 
     // MARK: - Limits
 
-    private func paths(_ parts: [(FeedRecipe, Double)], line: UInt = #line) -> [String] {
+    private func messages(_ parts: [(FeedRecipe, Double)], line: UInt = #line) -> [String] {
         do {
             _ = try combine(parts)
             XCTFail("combined", line: line)
             return []
         } catch {
-            return (error as? RecipeProblems)?.all.map(\.path) ?? []
+            let problems = (error as? RecipeProblems)?.all ?? []
+            XCTAssertEqual(problems.map(\.path), problems.map { _ in "" }, line: line)
+            return problems.map(\.message)
         }
     }
 
+    private let copied = "What a recipe blocks for the whole feed, sources and words, is copied into each of its lanes."
+
     func testMoreThanTheReaderTakesIsSaid() {
-        let many = FeedRecipe(name: "x", lanes: (0..<26).map { lane("\($0)") })
-        XCTAssertEqual(paths([(many, 1), (many, 1)]), ["lanes"])
+        func many(_ prefix: String) -> FeedRecipe {
+            FeedRecipe(name: prefix, lanes: (0..<26).map { lane("\(prefix)\($0)") })
+        }
+        XCTAssertEqual(messages([(many("a"), 1), (many("b"), 1)]), [
+            "The mix would have 52 lanes and a feed takes at most 50.",
+        ])
 
         var wordy = mine
+        wordy.name = "Wordy"
         wordy.exclude.words = (0..<150).map { "top\($0)" }
-        wordy.lanes = [lane("x")]
+        wordy.lanes = [lane("Long")]
         wordy.lanes[0].exclude.words = (0..<60).map { "lane\($0)" }
-        XCTAssertEqual(paths([(wordy, 1), (mine, 1)]), ["lanes[0].exclude.words"])
+        XCTAssertEqual(messages([(wordy, 1), (mine, 1)]), [
+            "“Long” of “Wordy” would block 210 words and the most is 200. " + copied,
+        ])
 
         var liking = mine
+        liking.name = "Liking"
         liking.prefer = Dictionary(uniqueKeysWithValues: (0..<60).map { ("topic:a\($0)", 1) })
-        liking.lanes = [lane("x")]
+        liking.lanes = [lane("Fond")]
         liking.lanes[0].prefer = Dictionary(uniqueKeysWithValues: (0..<60).map { ("topic:b\($0)", 1) })
-        XCTAssertEqual(paths([(liking, 1), (mine, 1)]), ["lanes[0].prefer"])
+        XCTAssertEqual(messages([(liking, 1), (mine, 1)]), [
+            "“Fond” of “Liking” would have 120 preferences and the most is 100. "
+                + "The preferences of a whole recipe are copied into each of its lanes.",
+        ])
 
-        let addresses = (0..<300).map { "https://a.example/\($0)" }
-        let addressed = FeedRecipe(name: "x", lanes: [lane("x", from: Condition(sources: addresses))])
-        XCTAssertEqual(paths([(addressed, 1), (addressed, 1)]), [""])
+        func addressed(_ name: String) -> FeedRecipe {
+            let addresses = (0..<300).map { "https://\(name).example/\($0)" }
+            return FeedRecipe(name: name, lanes: [lane(name, from: Condition(sources: addresses))])
+        }
+        XCTAssertEqual(messages([(addressed("a"), 1), (addressed("b"), 1)]), [
+            "The mix would list 600 addresses and the most is 500.",
+        ])
 
-        let conditions = Condition(any: Array(repeating: Condition(), count: 19))
-        let heavy = FeedRecipe(name: "x", lanes: (0..<8).map { lane("\($0)", from: conditions) })
-        XCTAssertEqual(paths([(heavy, 1), (heavy, 1)]), [""])
+        var blocking = mine
+        blocking.lanes = [lane("a"), lane("b")]
+        blocking.exclude.matching = Condition(sources: (0..<300).map { "https://no.example/\($0)" })
+        XCTAssertEqual(messages([(blocking, 1), (ana, 1)]), [
+            "The mix would list 600 addresses and the most is 500. " + copied,
+        ])
 
         var deep = mine
+        deep.name = "Deep"
         var condition = Condition(media: ["video"])
         for _ in 0..<4 { condition = Condition(not: condition) }
         deep.exclude.matching = condition
         deep.lanes[0].exclude.matching = Condition(media: ["audio"])
-        XCTAssertEqual(paths([(deep, 1), (ana, 1)]), ["lanes[0].exclude.matching"])
+        XCTAssertEqual(messages([(deep, 1), (ana, 1)]), [
+            "Too many conditions inside one another in “News” of “Deep”: what the recipe and the lane each leave "
+                + "out cannot be put together.",
+        ])
     }
 
     func testTheNameHasTheLengthTheReaderTakes() {
@@ -245,16 +348,25 @@ final class FeedRecipeCombiningTests: XCTestCase {
         var pairs = all.indices.map { (all[$0], all[($0 + 1) % all.count]) }
         pairs += [(tricky, mine), (mine, tricky), (tricky, tricky), (tricky, FeedRecipe(name: "o", lanes: [lane("o")]))]
         for (first, second) in pairs {
-            let mix = try combine([(first, 7), (second, 3)])
+            let mix = try FeedRecipe.combining(
+                [(recipe: first, part: 7), (recipe: second, part: 3)], name: "Mix", breadth: { recipe, _ in recipe }
+            )
             let originals = [first, second].flatMap { recipe in recipe.lanes.map { alone($0, of: recipe) } }
-            let combined = mix.lanes.map { alone($0, of: mix) }
-            XCTAssertEqual(originals.count, combined.count)
             let world = World([first, second])
-            for (index, (before, after)) in zip(originals, combined).enumerated() {
-                let was = world.accepted(by: before), now = world.accepted(by: after)
-                XCTAssertEqual(was, now, "lane \(index) of \(first.name) + \(second.name)")
+            func judged(_ recipes: [FeedRecipe]) -> [Judged] {
+                var seen = Set<Judged>()
+                return recipes.map { Judged(name: $0.lanes[0].name, accepted: world.accepted(by: $0)) }
+                    .filter { seen.insert($0).inserted }
             }
+            XCTAssertEqual(
+                judged(originals), judged(mix.lanes.map { alone($0, of: mix) }), "\(first.name) + \(second.name)"
+            )
         }
+    }
+
+    private struct Judged: Hashable {
+        let name: String
+        let accepted: [Bool]
     }
 
     /// The feed with this lane only, so that no earlier one takes its stories.
