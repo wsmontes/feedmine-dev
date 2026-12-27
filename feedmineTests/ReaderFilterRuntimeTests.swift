@@ -1,6 +1,6 @@
 import FeedConnectorSyndication
 import FeedDomain
-import FeedRuntime
+@testable import FeedRuntime
 import FeedUIBridge
 import FeedStorage
 import Foundation
@@ -135,7 +135,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         let science = (0..<40).map { source("https://a.test/science-\($0).xml", category: "Science", language: "en") }
         let portuguese = (0..<250).map { source("https://a.test/pt-\($0).xml", language: "pt") }
         registry.sources = plain + science + portuguese
-        let preset = PresetSources.preferred(by: .editorial(.techAndScience), profile: nil)
+        let preset = PresetSources.preferred(by: .editorial(.techAndScience))
         let few = await ReaderFilterRule.scope(
             for: try plan(preset: "editorial:Tech & Science").plan, registry: registry, preset: preset
         )
@@ -390,6 +390,339 @@ final class ReaderFilterRuntimeTests: XCTestCase {
             sources, of: sources, by: .curatedFeed(curatedFeedID: 1, curatedFeedName: "Mine"),
             profile: FeedRecipeResolver.effectiveProfile(recipe: recipe, evidence: CuratedProfileDefinition())
         ).map(\.url)
+    }
+
+    // MARK: - A feed made by a recipe
+
+    private func lane(_ name: String, _ share: Double = 1, _ from: FeedRecipe.Condition) -> FeedRecipe.Lane {
+        FeedRecipe.Lane(name: name, share: share, from: from)
+    }
+
+    private func identity(_ recipe: FeedRecipe) -> String {
+        PresetSelector.curatedFeed(curatedFeedID: 1, curatedFeedName: recipe.name).identity(digest: recipe.digest)
+    }
+
+    private func recipeScope(
+        _ recipe: FeedRecipe, _ registry: SourceRegistry, languages: [String] = [], contentType: String = "All"
+    ) async throws -> Set<String> {
+        let plan = try plan(contentType: contentType, languages: languages, preset: identity(recipe))
+        return Set(await ReaderFilterRule.scope(for: plan.plan, registry: registry, preset: .recipe(recipe)).map(\.url))
+    }
+
+    func testARecipeReachesSourcesOfCountriesTurnedOff() async throws {
+        let registry = FeedStore.empty().registry
+        let brazil = source("https://a.test/br.xml", region: "countries/brazil", language: "pt")
+        let off = source("https://a.test/off.xml", category: "Off", language: "en")
+        let france = source("https://a.test/fr.xml", region: "countries/france", language: "fr")
+        registry.sources = [brazil, off, france]
+        registry.setAllCountriesEnabled(false)
+        registry.setCategoryEnabled("Off", enabled: false)
+        XCTAssertTrue(registry.enabledSources.isEmpty)
+        let recipe = FeedRecipe(name: "Mine", lanes: [
+            lane("Brazil", 1, .init(region: ["countries/brazil"])), lane("World", 1, .init(region: ["global"])),
+        ])
+        let scope = try await recipeScope(recipe, registry)
+        XCTAssertEqual(scope, [brazil.url, off.url])
+    }
+
+    func testASourceTurnedOffByTheReaderStaysOut() async throws {
+        let registry = FeedStore.empty().registry
+        let on = source("https://a.test/on.xml"), off = source("https://a.test/off.xml")
+        let mine = source("https://mine.test/feed", region: "imported")
+        registry.sources = [on, off, mine]
+        registry.toggleSource(off.url)
+        // Even when the recipe names it.
+        let recipe = FeedRecipe(name: "Mine", lanes: [lane("Named", 1, .init(sources: [off.url, on.url, mine.url]))])
+        let scope = try await recipeScope(recipe, registry)
+        XCTAssertEqual(scope, [on.url, mine.url])
+    }
+
+    func testTheReadersOtherFiltersStillApplyToARecipe() async throws {
+        let registry = FeedStore.empty().registry
+        let article = source("https://a.test/a.xml", language: "en")
+        let spanish = source("https://a.test/es.xml", language: "es")
+        let podcast = FeedSource(
+            title: "P", url: "https://a.test/p.xml", category: "News", region: "global", mediaKind: .audio, language: "en"
+        )
+        registry.sources = [article, spanish, podcast]
+        let recipe = FeedRecipe(name: "Mine", lanes: [lane("All", 1, .init())])
+        let podcasts = try await recipeScope(recipe, registry, contentType: "Podcasts")
+        XCTAssertEqual(podcasts, [podcast.url])
+        let english = try await recipeScope(recipe, registry, languages: ["en"])
+        XCTAssertEqual(english, [article.url, podcast.url])
+    }
+
+    func testTheReadersWordFiltersStillApply() async throws {
+        let recipe = FeedRecipe(name: "Mine", lanes: [lane("All", 1, .init())])
+        let word = try FeedDomain.ContentFilter(filterID: "noticia", keywords: ["noticia"], isMandatory: true)
+        let titles = try await published(recipe, filters: [word])
+        XCTAssertEqual(titles, ["Example post in English"])
+    }
+
+    func testAStoryOutsideEveryLaneIsNotShown() async throws {
+        let recipe = FeedRecipe(name: "Mine", lanes: [lane("Notícias", 1, .init(about: ["noticia"]))])
+        let titles = try await published(recipe)
+        XCTAssertEqual(titles, ["Una noticia de ejemplo en español"])
+    }
+
+    /// What the running session shows of the two sources of the fixture.
+    private func published(_ recipe: FeedRecipe, filters: [FeedDomain.ContentFilter] = []) async throws -> [String] {
+        let plan = try plan(preset: identity(recipe), filters: filters)
+        let fixture = try await RunningFixture(plan: plan)
+        defer { fixture.close() }
+        let compiled = await RecipeCatalogue.compile(recipe, sources: [fixture.english, fixture.spanish])
+        await fixture.full.watch(
+            descriptors: V2AcquisitionSourceDescriptor.descriptors(for: [fixture.english, fixture.spanish], of: compiled),
+            sources: fixture.sources, recipe: RecipeOfFeed(identity: identity(recipe), compiled: compiled)
+        ) { _ in }
+        let edition = try XCTUnwrap(try fixture.repository.activeEdition(for: plan.context))
+        let titles = try fixture.repository.cards(in: edition.editionID).compactMap(\.payload.title)
+        await fixture.full.teardown()
+        return titles
+    }
+
+    /// The sources of the feed before are still there when the next one opens, and its recipe is not: a page made then
+    /// would be of no feed at all.
+    func testAFeedWaitsForItsOwnRecipe() async throws {
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        let recipe = FeedRecipe(name: "Mine", lanes: [lane("Notícias", 1, .init(about: ["noticia"]))])
+        let mine = try plan(preset: identity(recipe))
+        await fixture.full.planReplaced(mine)
+        XCTAssertNotEqual(
+            try fixture.repository.activeEdition(for: mine.context)?.editorialRevision, mine.editorialRevision
+        )
+
+        let compiled = await RecipeCatalogue.compile(recipe, sources: [fixture.english, fixture.spanish])
+        await fixture.full.watch(
+            descriptors: fixture.descriptors, sources: fixture.sources,
+            recipe: RecipeOfFeed(identity: identity(recipe), compiled: compiled)
+        ) { _ in }
+        let edition = try XCTUnwrap(try fixture.repository.activeEdition(for: mine.context))
+        XCTAssertEqual(edition.editorialRevision, mine.editorialRevision)
+        XCTAssertEqual(
+            try fixture.repository.cards(in: edition.editionID).map(\.payload.title), ["Una noticia de ejemplo en español"]
+        )
+        await fixture.full.teardown()
+    }
+
+    @MainActor private struct OpenFeed {
+        let store: FeedStore
+        let loader: FeedLoader
+        let feed: CuratedFeed
+        let contexts = SurfaceContextAdapters(clock: FixedSurfaceClock(milliseconds: 1_760_000_000_000))
+
+        var plan: ResolvedFeedPlan { contexts.mainFeed(loader: loader).plan }
+    }
+
+    /// A feed of the reader's, open. What it writes in the settings is put back at the end of the test.
+    private func openFeed(
+        _ recipe: FeedRecipe, adjustsFromOpens: Bool = false, userState: UserStateStore? = nil
+    ) async throws -> OpenFeed {
+        let preset = Settings.activePreset, languages = Settings.filterLanguages, date = Settings.filterSetAt
+        let countries = Settings.languagesWithCountriesOn, used = Settings.usedFilters
+        addTeardownBlock { @MainActor in
+            Settings.activePreset = preset
+            Settings.filterLanguages = languages
+            Settings.filterSetAt = date
+            Settings.languagesWithCountriesOn = countries
+            Settings.usedFilters = used
+        }
+        let store = try FeedStore(inMemory: true, userState: userState)
+        store.registry.sources = [
+            FeedSource(
+                title: "Goals", url: "https://goals.example/feed", category: "Sports", region: "global", language: "en",
+                topic: "sports"
+            ),
+        ]
+        let feed = try await store.createCuratedFeed(recipe, adjustsFromOpens: adjustsFromOpens)
+        store.setPreset(.curatedFeed(curatedFeedID: feed.id, curatedFeedName: feed.name))
+        return OpenFeed(store: store, loader: FeedLoader(store: store), feed: feed)
+    }
+
+    private var twoLanes: FeedRecipe {
+        FeedRecipe(name: "Mine", languages: ["en"], lanes: [
+            lane("Sports", 60, .init(topic: ["sports"])), lane("Rest", 40, .init(not: .init(topic: ["sports"]))),
+        ])
+    }
+
+    func testEditingTheRecipeOwesANewPage() async throws {
+        let open = try await openFeed(twoLanes)
+        let before = open.plan
+        XCTAssertEqual(open.store.activeRecipe, open.feed.recipe)
+        var edited = open.feed.recipe
+        edited.lanes[0].share = 30
+        _ = try await open.store.updateCuratedFeed(
+            id: open.feed.id, from: open.feed.recipe, to: edited, adjustsFromOpens: false
+        )
+        XCTAssertEqual(open.store.activeRecipe, edited)
+        XCTAssertNotEqual(open.plan.editorialRevision, before.editorialRevision)
+        XCTAssertEqual(open.plan.context, before.context, "the reader keeps their place")
+    }
+
+    func testLearningDoesNotTouchTheOpenPage() async throws {
+        let open = try await openFeed(twoLanes, adjustsFromOpens: true)
+        let before = open.plan
+        await open.store.learnCuratedPreference(from: FeedItem(
+            id: "card:1", sourceTitle: "Goals", sourceURL: "https://goals.example/feed", category: "Sports", title: "A",
+            excerpt: "", url: "https://goals.example/1", imageURL: nil, publishedAt: .now, region: "global", language: "en"
+        ))
+        let learned = try await open.store.curatedFeed(id: open.feed.id)
+        XCTAssertNotEqual(learned?.recipe.digest, open.feed.recipe.digest)
+        XCTAssertEqual(open.plan.editorialRevision, before.editorialRevision)
+
+        open.store.setPreset(.everything)
+        open.store.setPreset(.curatedFeed(curatedFeedID: open.feed.id, curatedFeedName: "Mine"))
+        XCTAssertEqual(open.store.activeRecipe, learned?.recipe)
+        XCTAssertNotEqual(open.plan.editorialRevision, before.editorialRevision)
+        XCTAssertEqual(open.plan.context, before.context)
+    }
+
+    func testRenamingTheFeedKeepsThePage() async throws {
+        let open = try await openFeed(twoLanes)
+        // What the reader filters by on top of the feed is theirs.
+        open.store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"])
+        let before = open.plan
+        var renamed = open.feed.recipe
+        renamed.name = "Morning"
+        _ = try await open.store.updateCuratedFeed(
+            id: open.feed.id, from: open.feed.recipe, to: renamed, adjustsFromOpens: false
+        )
+        XCTAssertEqual(open.store.activePreset.displayName, "Morning")
+        XCTAssertEqual(open.plan.editorialRevision, before.editorialRevision)
+    }
+
+    func testTwoFeedsWithTheSameRecipeAreTwoPlaces() async throws {
+        let open = try await openFeed(twoLanes)
+        let first = open.plan
+        let second = try await open.store.createCuratedFeed(twoLanes)
+        open.store.setPreset(.curatedFeed(curatedFeedID: second.id, curatedFeedName: second.name))
+        XCTAssertNotEqual(open.plan.context, first.context)
+    }
+
+    /// At once with the feed: a moment later it would be another plan, and another page.
+    func testTheLanguagesAreThoseOfTheLanes() async throws {
+        var recipe = twoLanes
+        recipe.lanes[1].languages = ["pt"]
+        let both = try await openFeed(recipe)
+        XCTAssertEqual(both.store.activeLanguages, ["en", "pt"])
+        recipe.languages = []
+        let any = try await openFeed(recipe)
+        XCTAssertEqual(any.store.activeLanguages, [], "one lane takes every language")
+    }
+
+    /// The app opened again with the feed active: its first plan is the plan of the stored page.
+    func testTheRecipeIsKnownBeforeTheFirstPlan() async throws {
+        let user = try UserStateStore(inMemory: true)
+        let open = try await openFeed(twoLanes, userState: user)
+        let reopened = FeedLoader(store: try FeedStore(inMemory: true, userState: user))
+        XCTAssertEqual(reopened.activeRecipe, open.feed.recipe)
+        reopened.restoreFiltersForOpening()
+        let plan = open.contexts.mainFeed(loader: reopened).plan
+        XCTAssertEqual(plan.editorialRevision, open.plan.editorialRevision)
+        XCTAssertTrue(plan.plan.presetIdentity.hasSuffix("|" + open.feed.recipe.digest))
+    }
+
+    /// A feed of the Composer against what it was before recipes: how much of the theme there is among the sources the
+    /// old engine chose, and how much in a hundred cards of the recipe.
+    func testAConvertedFeedStillLeansTheSameWay() async throws {
+        let loaded = SourceRegistry()
+        await loaded.loadCatalogue(adding: [])
+        XCTAssertGreaterThan(loaded.sources.count, 70_000)
+        for (name, topics, language) in [
+            ("Technology", [CuratedTopic.technologyScience], "en"), ("Food", [.foodDrink], "en"),
+            ("Culture and Nature", [.artsCulture, .natureAnimals], "pt"),
+        ] {
+            let chosen = FeedRecipeDefinition(
+                languages: [language],
+                topicPreferences: Dictionary(uniqueKeysWithValues: topics.map { ($0.featureKey, .more) })
+            )
+            let isTheme = { (source: FeedSource) in
+                topics.contains { source.topic == $0.rawValue || source.topic?.hasPrefix($0.rawValue + "/") == true }
+            }
+            func share(_ sources: [FeedSource]) -> Double {
+                100 * Double(sources.count(where: isTheme)) / Double(max(1, sources.count))
+            }
+
+            // The countries a reader of the language has on, the device's among them.
+            let countries = SourceRegistry.countries(speaking: language, in: loaded.sources)
+                .union(["countries/united-states"])
+            let registry = FeedStore.empty().registry
+            registry.sources = loaded.sources.filter { source in
+                source.defaultEnabled && (!source.region.hasPrefix("countries/") || countries.contains {
+                    source.region == $0 || source.region.hasPrefix($0 + "/")
+                })
+            }
+            let scoped = await ReaderFilterRule.scope(for: try plan(languages: [language]).plan, registry: registry)
+            let before = PresetScorer.preferred(
+                scoped, of: registry.sources, by: .curatedFeed(curatedFeedID: 1, curatedFeedName: name),
+                profile: FeedRecipeResolver.effectiveProfile(recipe: chosen, evidence: CuratedProfileDefinition())
+            )
+
+            let recipe = chosen.recipe(named: name)
+            let known = Dictionary(uniqueKeysWithValues: loaded.sources.map { ($0.id, $0) })
+            let compiled = await RecipeCatalogue.compile(recipe, sources: loaded.sources)
+            let asked = await ReaderFilterRule.scope(
+                for: try plan(languages: [language], preset: identity(recipe)).plan, registry: loaded,
+                preset: .recipe(recipe), compiled: compiled
+            )
+            let line = V2Acquisition.line(
+                V2AcquisitionSourceDescriptor.descriptors(for: asked, of: compiled), asked: [:], now: 0,
+                ordersNewcomers: V2Acquisition.newcomers
+            )
+            // What a hundred cards take: some 30 rounds of eight sources, each with a page of its last weeks.
+            let answered = line.prefix(240).compactMap { known[$0.catalogKey] }
+            let cards = try hundredCards(of: compiled, from: answered).compactMap { known[$0] }
+            XCTAssertEqual(cards.count, 100)
+            print("\(name): \(share(before)) % of the \(before.count) sources before, \(share(cards)) % of the cards now")
+            // The old engine filled a small theme up with the best sources of any other. The recipe asks for the
+            // theme first, and the hundred cards are all of it.
+            let options = XCTExpectedFailure.Options()
+            options.isEnabled = name == "Food"
+            XCTExpectFailure("51 % before and 100 % now", options: options) {
+                XCTAssertEqual(share(cards), share(before), accuracy: 25, name)
+            }
+        }
+    }
+
+    /// Page after page, each made from what was published before it.
+    private func hundredCards(of recipe: CompiledRecipe, from sources: [FeedSource]) throws -> [String] {
+        var pool = try sources.enumerated().flatMap { index, source in
+            try (0..<10).map { try choice(source, "\(index)-\($0)", hoursOld: Double($0 * 36 + index % 36)) }
+        }
+        var published: [String] = [], lanes: [Int] = [], lastShown: [EditorialSourceKey: Int64] = [:]
+        while published.count < 100 {
+            let page = RecipeRotation(
+                recipe: recipe, seed: Data("\(published.count)".utf8), lastShown: lastShown,
+                previousSource: nil, published: lanes, kind: { $0.mediaRoles.first?.rawValue ?? "text" }
+            ).arrange(pool, lane: { _ in 0 }, limit: min(24, 100 - published.count), at: .now)
+            if page.isEmpty { break }
+            for card in page {
+                published.append(card.candidate.sourceKey.catalogIdentity)
+                lanes.append(0)
+                lastShown[card.candidate.sourceKey] = Int64(published.count)
+            }
+            let used = Set(page.map(\.stableKey))
+            pool.removeAll { used.contains($0.stableKey) }
+        }
+        return published
+    }
+
+    private func choice(_ source: FeedSource, _ name: String, hoursOld: Double) throws -> SelectionChoice {
+        let date = Date().addingTimeInterval(-hoursOld * 3_600)
+        let key = SupplyStableKey(namespace: ConnectorNamespace("test"), scopeKey: "s", objectKeyBytes: Data(name.utf8))
+        let score = SelectionScore(preferenceBonus: 0, explorationBonus: 0, matchedPreferences: [], isExploration: false)
+        return SelectionChoice(
+            candidate: SupplyCandidate(
+                stableKey: key, originRecordID: try OriginRecordID(1), originRevisionID: try OriginRevisionID(1),
+                payloadDigestHex: "00", sourceKey: try EditorialSourceKey(catalogIdentity: source.id, canonicalizationVersion: 1),
+                providerKey: nil, mediaRoles: source.mediaKind == .audio ? [.audio] : source.mediaKind == .video ? [.video] : [],
+                filterText: name, observedAt: date, sortDate: date, sortDateIsFallback: false, sortDatePolicyVersion: 1
+            ),
+            score: score, orderKey: SelectionOrderKey(score: score.normalized, sortDate: date, stableKey: key),
+            clusterKey: key, relaxationReasons: []
+        )
     }
 
     // MARK: - The running session
@@ -942,7 +1275,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
     private func plan(
         region: String = "", contentType: String = "All", languages: [String] = [],
         taxonomyURLs: [String] = [], subject: SubjectSelection? = nil,
-        preset: String = "", at date: Date = Date()
+        preset: String = "", filters: [FeedDomain.ContentFilter] = [], at date: Date = Date()
     ) throws -> ResolvedFeedPlan {
         var inputs = MainFeedPlan.Inputs(scopeKey: "preset=latest|box=-")
         inputs.presetIdentity = preset
@@ -951,6 +1284,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         inputs.languages = languages
         inputs.taxonomyURLs = taxonomyURLs
         inputs.subjectSelection = subject
+        inputs.contentFilters = filters
         return try FeedPlanResolver(clock: FixedSurfaceClock(milliseconds: Int64(date.timeIntervalSince1970 * 1000)))
             .resolve(MainFeedPlan.plan(inputs), projections: .empty)
     }

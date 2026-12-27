@@ -330,11 +330,27 @@ struct RuntimeSupplyOffer: RunwaySupplyObserving {
 private final class SourceFacts: Sendable {
     private let lock = NSLock()
     nonisolated(unsafe) private var sources: [String: FeedSource]?
+    /// The one before stays: a page of it may still be on its way.
+    nonisolated(unsafe) private var recipes: [RecipeOfFeed] = []
 
-    func store(_ sources: [String: FeedSource]) {
+    func store(_ sources: [String: FeedSource], recipe: RecipeOfFeed? = nil) {
         lock.lock()
         defer { lock.unlock() }
         self.sources = sources
+        guard let recipe else { return }
+        recipes = recipes.filter { $0.identity != recipe.identity }.suffix(1) + [recipe]
+    }
+
+    func recipe(of plan: FeedPlan) -> CompiledRecipe? {
+        lock.lock()
+        defer { lock.unlock() }
+        return recipes.last { $0.identity == plan.presetIdentity }?.compiled
+    }
+
+    /// Whether there is what it takes to compose the plan. A feed never opens without its own recipe: that would be a
+    /// page of another feed.
+    func allow(_ plan: FeedPlan) -> Bool {
+        current() != nil && (!ReaderFilterRule(plan: plan).isRecipe || recipe(of: plan) != nil)
     }
 
     func current() -> [String: FeedSource]? {
@@ -532,7 +548,10 @@ final class V2FullRuntime {
             // The runtime is handed only the sources the reader lets in, so a stored post from any other is
             // one it does not know: turned off, removed, or read once on its own page.
             eligibility: FeedEligibilitySource { [sourceFacts] plan in
-                try Self.admission(under: plan, from: sourceFacts.current())
+                if ReaderFilterRule(plan: plan.plan).isRecipe, !sourceFacts.allow(plan.plan) {
+                    throw ReaderFilterRule.CatalogueNotLoaded()
+                }
+                return try Self.admission(under: plan, from: sourceFacts.current())
             },
             // A video's own record does not say it is one: the feed it came from does.
             kind: { candidate in
@@ -545,6 +564,10 @@ final class V2FullRuntime {
                 guard ReaderFilterRule(plan: plan).isShowcase, let known = sourceFacts.current() else { return { _ in nil } }
                 return { key in known[key.catalogIdentity].map(Showcase.lane) }
             },
+            recipe: { [sourceFacts, editorialClock] plan in
+                guard let recipe = sourceFacts.recipe(of: plan) else { return nil }
+                return (recipe, Self.lanes(of: recipe, now: editorialClock.now))
+            },
             // Two or three fill the screen.
             openingCards: 5,
             // One line per composition, always. A publication path that logs nothing is a path nobody
@@ -552,6 +575,7 @@ final class V2FullRuntime {
             // repeated line at all.
             observe: { event in
                 Log.feed.info("runtime-v2 \(event.diagnostic)")
+                FeedMetrics.stopwatch("composed \(event.reason.rawValue) \(event.publishedCards)")
                 Task { @MainActor in FeedHealth.shared.composed(cards: event.publishedCards) }
             }
         )
@@ -616,6 +640,17 @@ final class V2FullRuntime {
         startConsuming(session, onSnapshot: onSnapshot)
         await session.start()
         startupReport = await session.currentStartupReport()
+    }
+
+    private nonisolated static func lanes(
+        of recipe: CompiledRecipe, now: Date
+    ) -> @Sendable (SupplyCandidate) -> Int? {
+        { candidate in
+            recipe.lane(of: RecipeStory(
+                sourceKey: candidate.sourceKey.catalogIdentity, text: candidate.filterText,
+                publishedAt: candidate.sortDate, now: now
+            ) { RecipeCatalogue.language(headline: candidate.headline ?? "", text: candidate.filterText) })
+        }
     }
 
     /// What the reader's filters let in, given the sources they have.
@@ -690,9 +725,10 @@ final class V2FullRuntime {
     func watch(
         descriptors: [V2AcquisitionSourceDescriptor],
         sources: [String: FeedSource] = [:],
+        recipe: RecipeOfFeed? = nil,
         onWatched: @MainActor (V2AcquisitionReport) -> Void
     ) async {
-        sourceFacts.store(sources)
+        sourceFacts.store(sources, recipe: recipe)
         report = await acquisition.watch(descriptors)
         onWatched(report)
         guard let session else { return }
@@ -870,9 +906,10 @@ final class V2FullRuntime {
     func planReplaced(
         _ plan: ResolvedFeedPlan,
         descriptors: [V2AcquisitionSourceDescriptor]? = nil,
-        sources: [String: FeedSource]? = nil
+        sources: [String: FeedSource]? = nil,
+        recipe: RecipeOfFeed? = nil
     ) async {
-        await replacePlan(plan, descriptors: descriptors, sources: sources)
+        await replacePlan(plan, descriptors: descriptors, sources: sources, recipe: recipe)
         // The same filters can be stated twice, and the second statement finds the plan already replaced.
         // Neither is over before the page: a composition already running ends first, the owed one follows.
         await session?.waitForOwedPage()
@@ -882,7 +919,8 @@ final class V2FullRuntime {
     private func replacePlan(
         _ plan: ResolvedFeedPlan,
         descriptors: [V2AcquisitionSourceDescriptor]?,
-        sources: [String: FeedSource]?
+        sources: [String: FeedSource]?,
+        recipe: RecipeOfFeed?
     ) async {
         guard plan.context == contextKey else { return }
         // A change that resolves the same revision is not a change: the reader's inputs may have moved
@@ -906,7 +944,7 @@ final class V2FullRuntime {
             seed: seed
         ))
         owesPageForPlan = true
-        if let sources { sourceFacts.store(sources) }
+        if let sources { sourceFacts.store(sources, recipe: recipe) }
         if let descriptors { report = await acquisition.watch(descriptors) }
         await settleOnCurrentPlan()
     }
@@ -916,9 +954,9 @@ final class V2FullRuntime {
     /// Before the catalogue is watched there is nothing to compose from, so the page stays owed and `watch`
     /// pays it.
     private func settleOnCurrentPlan() async {
-        guard owesPageForPlan, sourceFacts.current() != nil, let session,
-              let revision = plan.current()?.plan.editorialRevision
+        guard owesPageForPlan, let session, let current = plan.current()?.plan, sourceFacts.allow(current.plan)
         else { return }
+        let revision = current.editorialRevision
         // Cleared first: a filter that arrives while this one composes owes a page of its own.
         owesPageForPlan = false
         await session.planReplaced(with: revision)

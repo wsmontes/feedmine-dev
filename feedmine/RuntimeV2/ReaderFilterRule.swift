@@ -7,7 +7,9 @@ enum PresetSources: Sendable {
     /// A collection: exactly these, wherever they come from.
     case members([FeedSource])
     /// A scoring preset: the sources it puts first.
-    case preferred(by: PresetSelector, profile: CuratedProfileDefinition?)
+    case preferred(by: PresetSelector)
+    /// A feed of the reader's: the sources its lanes ask for.
+    case recipe(FeedRecipe)
 }
 
 /// The reader's filters, decided once for Runtime V2.
@@ -26,9 +28,11 @@ struct ReaderFilterRule: Hashable, Sendable {
     private let taxonomyURLs: Set<String>
     /// The preset whose sources are the whole feed. The runtime is handed only those, so an item from any other
     /// source is one it does not know.
-    private let preset: String?
+    let preset: String?
     /// The feed opens with the picked sources (`Showcase`).
     let isShowcase: Bool
+    /// The feed is made by a recipe, which says where its stories come from.
+    let isRecipe: Bool
 
     init(plan: FeedPlan) {
         // A bookmark box shows what the reader filed in it, whatever filter the feed behind it is under.
@@ -40,6 +44,7 @@ struct ReaderFilterRule: Hashable, Sendable {
         let everything = ["", PresetSelector.everything.cacheKey]
         preset = isFeed && !everything.contains(plan.presetIdentity) ? plan.presetIdentity : nil
         isShowcase = isFeed && Showcase.opens(presetIdentity: plan.presetIdentity)
+        isRecipe = isFeed && PresetSelector.isRecipe(plan.presetIdentity)
     }
 
     /// Whether anything is filtered at all.
@@ -49,8 +54,8 @@ struct ReaderFilterRule: Hashable, Sendable {
 
     var isPreset: Bool { preset != nil }
 
-    /// A chosen topic or content type is looked for past category and region switches.
-    var readsWholeCatalogue: Bool { contentType != .all || !taxonomyURLs.isEmpty }
+    /// A chosen topic or content type is looked for past category and region switches, and so is what a recipe names.
+    var readsWholeCatalogue: Bool { contentType != .all || !taxonomyURLs.isEmpty || isRecipe }
 
     /// Whether an item can only be decided with its source's catalogue entry.
     var needsCatalogue: Bool {
@@ -98,9 +103,11 @@ struct ReaderFilterRule: Hashable, Sendable {
     /// Same universe as the legacy coverage pass: choosing a topic or a content type queries the whole
     /// catalogue past category and region switches, but never past a source the reader turned off by hand.
     /// Runs off the main actor, because it reads every source.
+    ///
+    /// - Parameter compiled: the recipe of `preset`, when somebody has it already.
     @MainActor
     static func scope(
-        for plan: FeedPlan, registry: SourceRegistry, preset: PresetSources? = nil
+        for plan: FeedPlan, registry: SourceRegistry, preset: PresetSources? = nil, compiled: CompiledRecipe? = nil
     ) async -> [FeedSource] {
         let rule = ReaderFilterRule(plan: plan)
         guard rule.preset != nil, let preset else { return await scope(of: rule, registry: registry) }
@@ -109,12 +116,26 @@ struct ReaderFilterRule: Hashable, Sendable {
             return members.filter { source in
                 (rule.taxonomyURLs.isEmpty || rule.taxonomyURLs.contains(source.id)) && rule.fetches(source)
             }
-        case .preferred(let selector, let profile):
+        case .recipe(let recipe):
+            let scoped = await scope(of: rule, registry: registry)
+            let catalogue = registry.sources
+            return await Task.detached(priority: .userInitiated) {
+                let lanes: [CompiledRecipe.Lane]
+                if let compiled {
+                    lanes = compiled.lanes
+                } else {
+                    lanes = await RecipeCatalogue.compile(recipe, sources: catalogue).lanes
+                }
+                return scoped.filter { source in
+                    lanes.contains { $0.whole.contains(source.id) || $0.byStory.contains(source.id) }
+                }
+            }.value
+        case .preferred(let selector):
             let scoped = await scope(of: rule, registry: registry)
             await registry.settleActiveCounts()
             let candidates = registry.enabledSources
             return await Task.detached(priority: .userInitiated) {
-                PresetScorer.preferred(scoped, of: candidates, by: selector, profile: profile)
+                PresetScorer.preferred(scoped, of: candidates, by: selector, profile: nil)
             }.value
         }
     }
@@ -160,24 +181,9 @@ struct ReaderFilterRule: Hashable, Sendable {
     nonisolated private static func likely(
         _ scoped: [FeedSource], toSpeak languages: Set<String>, catalogue: [FeedSource]
     ) -> [FeedSource] {
-        func country(_ source: FeedSource) -> String? {
-            let parts = source.region.split(separator: "/", maxSplits: 2)
-            return parts.count > 1 && parts[0] == "countries" ? String(parts[1]) : nil
-        }
-        var speakers: [String: [String: Int]] = [:]
-        var codes: [String: String] = [:]
-        for source in catalogue {
-            guard let raw = source.language, let country = country(source) else { continue }
-            let code = codes[raw] ?? FeedStore.normalizedLanguageCode(raw) ?? raw
-            codes[raw] = code
-            speakers[country, default: [:]][code, default: 0] += 1
-        }
-        let matching = Set(speakers.filter { _, counts in
-            counts.contains { languages.contains($0.key) && $0.value * 5 >= counts.values.reduce(0, +) }
-        }.keys)
+        let spoken = CountryLanguages(catalogue)
         let likely = scoped.filter { source in
-            if source.language != nil || source.region == "imported" { return true }
-            return country(source).map(matching.contains) ?? languages.contains("en")
+            source.language != nil || source.region == "imported" || !spoken.likely(of: source).isDisjoint(with: languages)
         }
         return likely.count < 200 ? scoped : likely
     }

@@ -475,6 +475,11 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// move is one the runtime serves.
     private var claimedSelection: String?
     private let boxes = BookmarkBoxes()
+    /// A recipe reads the countries and topics that are off as well: only the source's own switch keeps it out.
+    private static func isOff(_ url: String, in loader: FeedLoader) -> Bool {
+        loader.activeRecipe == nil
+            ? !loader.sourceRegistry.isSourceEnabled(url) : loader.sourceRegistry.isSourceExplicitlyDisabled(url)
+    }
     /// Whether the runtime composes the selection on screen. A box's, a Smart Feed's and the click history's
     /// cards are stored posts: a session for one would draw the whole supply under a title that promised those.
     private static func composes(_ loader: FeedLoader) -> Bool {
@@ -508,7 +513,9 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         let kinds: [MediaKind: Int]
         /// One without a host is never down.
         let hosts: Set<String>
+        let recipe: RecipeOfFeed?
     }
+    private let recipes = RecipeCatalogue()
     private var editorialTask: Task<Void, Never>?
     private var isCatalogueObservationAttached = false
     /// Observable proof for tests/diagnostics that a live catalogue mutation restarted the owner rather
@@ -567,7 +574,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     private func armEditorialObservation() {
         guard isCatalogueObservationAttached, let loader else { return }
         withObservationTracking {
-            _ = loader.activePreset
+            _ = loader.presetIdentity
             _ = loader.selectedRegion
             _ = loader.selectedContentType
             _ = loader.selectedLanguages
@@ -617,7 +624,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 self.sessionState = .acquiring(sources: launch.descriptors.count)
             }
             FeedMetrics.stopwatch("sources ready")
-            await full.planReplaced(surface.plan, descriptors: launch?.descriptors, sources: launch?.facts)
+            await full.planReplaced(surface.plan, descriptors: launch?.descriptors, sources: launch?.facts, recipe: launch?.recipe)
             self.editorialRestartCount += 1
             guard !Task.isCancelled else { return }
             self.turningTo = nil
@@ -665,6 +672,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     }
 
     private func remember(_ launch: LaunchSources, stamp: [Int]) {
+        // Worked out while the recipe was changing: these sources are of the other one.
+        if let recipe = launch.recipe, recipe.identity != launch.rule.preset { return }
         // One for each kind of content. More would be other filters', and each is a list of the whole catalogue.
         if stamp != launchesStamp || launches.count >= 5 { launches = [:] }
         launchesStamp = stamp
@@ -707,25 +716,38 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         } catch {
             Log.feed.error("runtime-v2 preset-sources-unreadable error=\(String(describing: error))")
         }
-        let sources = await ReaderFilterRule.scope(for: plan, registry: loader.sourceRegistry, preset: preset)
+        var recipe: RecipeOfFeed?
+        if case .recipe(let asked) = preset {
+            // Named by what was compiled: the feed may have another recipe by the time this ends.
+            recipe = RecipeOfFeed(
+                identity: loader.activePreset.identity(digest: asked.digest),
+                compiled: await recipes.compiled(asked, registry: loader.sourceRegistry)
+            )
+        }
+        let sources = await ReaderFilterRule.scope(
+            for: plan, registry: loader.sourceRegistry, preset: preset, compiled: recipe?.compiled
+        )
         await loader.sourceRegistry.settleActiveCounts()
         let lookup = loader.sourceRegistry.lookupSnapshot()
         let enabled = loader.sourceRegistry.enabledSources
         let narrows = rule.isPreset && preset != nil
         var isCollection = false
         if narrows, case .members = preset { isCollection = true }
-        return await Task.detached(priority: .userInitiated) {
+        return await Task.detached(priority: .userInitiated) { [recipe] in
             let facts = !narrows && rule.readsWholeCatalogue
                 ? lookup.withoutDisabled
                 : Dictionary((narrows ? sources : enabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: sources, inLanes: rule.isShowcase)
+            let descriptors = V2AcquisitionSourceDescriptor.descriptors(
+                for: sources, inLanes: rule.isShowcase, of: recipe?.compiled
+            )
             return LaunchSources(
                 rule: rule,
                 descriptors: descriptors,
                 facts: facts,
                 isCollection: isCollection,
                 kinds: descriptors.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 },
-                hosts: Set(descriptors.map { $0.host ?? "" })
+                hosts: Set(descriptors.map { $0.host ?? "" }),
+                recipe: recipe
             )
         }.value
     }
@@ -768,7 +790,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             else { return false }
             // A source the catalogue has not named yet was not turned off by anyone.
             return letIn.isCollection || loader.removedSourceURLs.contains(OPMLParser.normalizeURL(url))
-                || (loader.source(forURL: url) != nil && !loader.sourceRegistry.isSourceEnabled(url))
+                || (loader.source(forURL: url) != nil && Self.isOff(url, in: loader))
         }
         loader.clearRuntimeHistory = { Task { await full.clearHistory() } }
         loader.runtimePage = { [weak presentation] in presentation?.sections.flatMap(\.rows) ?? [] }
@@ -862,6 +884,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 launch = await self.launchSources(for: plan, loader: loader)
                 guard !Task.isCancelled else { return }
             } while rule != ReaderFilterRule(plan: self.surfaceContexts.mainFeed(loader: loader).plan.plan)
+            FeedMetrics.stopwatch("sources ready")
             // The session opened on the plan of the moment it started, and a change that landed while it was
             // opening had no session to reach.
             let latest = self.surfaceContexts.mainFeed(loader: loader)
@@ -879,7 +902,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             self.presentation.sourcesChanged()
             await full.watch(
                 descriptors: launch.descriptors,
-                sources: launch.facts
+                sources: launch.facts,
+                recipe: launch.recipe
             ) { [weak self] report in
                 guard let self else { return }
                 // Together, in one turn: the state and the report the loading surface's statement is

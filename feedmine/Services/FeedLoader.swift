@@ -983,6 +983,12 @@ final class FeedLoader {
         get { store.activePreset }
     }
 
+    /// The recipe of the feed that is open.
+    var activeRecipe: FeedRecipe? { store.activeRecipe }
+
+    /// The preset as a plan names it: with its recipe, when it has one.
+    var presetIdentity: String { store.presetIdentity }
+
     var presetSourcesRevision: Int { store.presetSourcesRevision }
 
     func presetSources() async throws -> PresetSources? { try await store.presetSources() }

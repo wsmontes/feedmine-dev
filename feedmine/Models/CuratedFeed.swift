@@ -18,13 +18,6 @@ struct CuratedFeed: Identifiable, Sendable, Hashable {
     let updatedAt: Date
 
     var name: String { recipe.name }
-
-    /// The recipe as today's engine reads it.
-    var profile: CuratedProfileDefinition {
-        var profile = RecipeConversion.profile(from: recipe)
-        profile.languages = recipe.allLanguages
-        return profile
-    }
 }
 
 /// A feed kept in the database that this version cannot read.

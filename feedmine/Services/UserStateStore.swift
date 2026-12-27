@@ -1162,6 +1162,11 @@ final class CuratedFeedStore {
         try await db.read { try Self.rows($0, id: id).first.flatMap(Self.feed(from:)) }
     }
 
+    /// Now, without waiting: the feed the app opens with is one row, and nothing else is reading.
+    func recipe(id: Int64) -> FeedRecipe? {
+        try? db.read { try Self.rows($0, id: id).first.flatMap(Self.feed(from:))?.recipe }
+    }
+
     /// Always a new feed: one with the same name gets a number after it, and the first is left as it is.
     @discardableResult
     func create(

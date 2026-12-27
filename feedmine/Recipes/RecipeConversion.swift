@@ -109,36 +109,6 @@ enum RecipeConversion {
         }
     }
 
-    /// The recipe as the old engine reads it. That engine knows no lanes: of several it sees the feed's preferences
-    /// and the formats that none of them takes.
-    static func profile(from recipe: FeedRecipe) -> CuratedProfileDefinition {
-        let only = recipe.lanes.count == 1 ? recipe.lanes.first : nil
-        var weights = recipe.prefer.merging(only?.prefer ?? [:], uniquingKeysWith: +)
-        for media in MediaKind.allValues {
-            let key = "media:\(media)"
-            if recipe.lanes.allSatisfy({ refuses(media, $0.from) }) {
-                weights[key] = FeedRecipeResolver.excludedWeight
-            } else if let weight = weights[key] {
-                // At -3 the old engine leaves the format out, which a preference never does.
-                weights[key] = max(weight, FeedRecipeResolver.excludedWeight + 0.01)
-            }
-        }
-        let languages = recipe.lanes.map { $0.languages.isEmpty ? recipe.languages : $0.languages }
-        return CuratedProfileDefinition(
-            languages: languages.contains([]) ? [] : languages.flatMap { $0 },
-            weights: weights,
-            discoveryLevel: only?.discovery ?? recipe.discovery ?? 0.5,
-            learningEnabled: false
-        )
-    }
-
-    /// Whether the condition by itself keeps a whole format out.
-    private static func refuses(_ media: String, _ condition: FeedRecipe.Condition) -> Bool {
-        if !condition.media.isEmpty, !condition.media.contains(media) { return true }
-        guard let not = condition.not, not.media.contains(media) else { return false }
-        return not == FeedRecipe.Condition(media: not.media)
-    }
-
     // MARK: - Smart Feeds
 
     /// - Parameters:

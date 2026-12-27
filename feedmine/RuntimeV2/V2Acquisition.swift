@@ -27,11 +27,25 @@ struct V2AcquisitionSourceDescriptor: Hashable, Sendable {
     var isPersonal = false
     /// Its place in a feed whose subjects take turns.
     var lane: FeedLane?
+    /// Its place in a feed made by a recipe.
+    var place: RecipePlace?
 
     /// Picked by hand, so worth asking again before the ones that were not.
     var isPicked: Bool { lane?.subject != nil }
 
     var host: String? { endpoint.host()?.lowercased() }
+}
+
+/// What a source is to the recipe that asks for it.
+struct RecipePlace: Hashable, Sendable {
+    /// In the order they are asked: the ones that are all about what the lane wants, the reader's own, the others.
+    enum Standing: Int, Sendable { case dedicated, own, other }
+
+    let lane: Int
+    let share: Double
+    let standing: Standing
+    let preference: Double
+    let alternatesKinds: Bool
 }
 
 /// What composing the owner did, so a launch can report it rather than assert it.
@@ -270,6 +284,9 @@ actor V2Acquisition: FeedCompositionAcquiring {
         ordersNewcomers: ([V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor]
     ) -> [V2AcquisitionSourceDescriptor] {
         let hourAgo = now - 3_600_000
+        if descriptors.contains(where: { $0.place != nil }) {
+            return byRecipe(descriptors, asked: asked, now: now, ordersNewcomers: ordersNewcomers)
+        }
         let isDue: (V2AcquisitionSourceDescriptor) -> Bool = {
             $0.isPersonal && (asked[$0.catalogKey] ?? .min) < hourAgo
         }
@@ -302,6 +319,79 @@ actor V2Acquisition: FeedCompositionAcquiring {
     /// subjects take turns, they do here too: what is asked first is what there is to open with.
     static func newcomers(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
         if descriptors.contains(where: { $0.lane != nil }) { return byLane(descriptors) }
+        if descriptors.contains(where: { $0.place != nil }) {
+            return Dictionary(grouping: descriptors) { $0.place?.lane }.values.flatMap(byPreference)
+        }
+        return kindsInTurn(descriptors)
+    }
+
+    /// The lanes take turns by their shares, as they do on the page, and each has a line of its own: a lane of five
+    /// sources would wait for the thousands of another before it is asked again.
+    private static func byRecipe(
+        _ descriptors: [V2AcquisitionSourceDescriptor],
+        asked: [String: Int64],
+        now: Int64,
+        ordersNewcomers: ([V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor]
+    ) -> [V2AcquisitionSourceDescriptor] {
+        let hourAgo = now - 3_600_000, sixHoursAgo = now - 6 * 3_600_000
+        var shares: [Double] = []
+        var first: [[V2AcquisitionSourceDescriptor]] = [], again = first
+        var justAsked: [V2AcquisitionSourceDescriptor] = []
+        for descriptor in ordersNewcomers(descriptors) {
+            guard let place = descriptor.place else { continue }
+            while shares.count <= place.lane {
+                shares.append(0)
+                first.append([])
+                again.append([])
+            }
+            shares[place.lane] = place.share
+            let last = asked[descriptor.catalogKey] ?? .min
+            let wait = switch place.standing {
+            case .dedicated: sixHoursAgo
+            case .own: hourAgo
+            case .other: Int64.min + 1
+            }
+            if last < wait {
+                first[place.lane].append(descriptor)
+            } else if last < hourAgo {
+                again[place.lane].append(descriptor)
+            } else {
+                justAsked.append(descriptor)
+            }
+        }
+        func oldestFirst(_ line: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+            line.sorted { asked[$0.catalogKey] ?? .min < asked[$1.catalogKey] ?? .min }
+        }
+        let lines = zip(first, again).map { $0 + oldestFirst($1) }
+        var next = [Int](repeating: 0, count: lines.count)
+        var stocked = Set(lines.indices.filter { !lines[$0].isEmpty })
+        var turns = RecipeTurns(shares: shares, published: [])
+        var line: [V2AcquisitionSourceDescriptor] = []
+        line.reserveCapacity(descriptors.count)
+        while stocked.count > 1, let lane = turns.next(stocked: stocked, free: stocked) {
+            line.append(lines[lane][next[lane]])
+            next[lane] += 1
+            if next[lane] == lines[lane].count { stocked.remove(lane) }
+        }
+        for lane in stocked { line += lines[lane][next[lane]...] }
+        return line + oldestFirst(justAsked)
+    }
+
+    /// The order inside a lane: by standing, then by how much the reader prefers them. Among equals the kinds take turns.
+    private static func byPreference(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+        struct Rank: Hashable { let standing: Int, preference: Double }
+        let ranks = Dictionary(grouping: descriptors) {
+            Rank(standing: $0.place?.standing.rawValue ?? 0, preference: $0.place?.preference ?? 0)
+        }
+        return ranks.sorted { first, second in
+            first.key.standing == second.key.standing
+                ? first.key.preference > second.key.preference : first.key.standing < second.key.standing
+        }.flatMap { _, equals in
+            equals.first?.place?.alternatesKinds == false ? equals.shuffled() : kindsInTurn(equals)
+        }
+    }
+
+    private static func kindsInTurn(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
         let kinds = Dictionary(grouping: descriptors.shuffled(), by: \.kind).values.shuffled()
         return (0..<(kinds.map(\.count).max() ?? 0)).flatMap { turn in
             kinds.compactMap { turn < $0.count ? $0[turn] : nil }
@@ -860,13 +950,41 @@ extension V2AcquisitionSourceDescriptor {
     /// the function whose result `SQLiteCatalogStore` inserts as `catalog_source.id` — applied to the
     /// same key the descriptor carries. Nothing here derives a runtime id: the runtime allocates its
     /// own, and `legacy_source_map` is the only place the two meet (ADR-003 D2).
-    static func descriptors(for sources: [FeedSource], inLanes: Bool = false) -> [V2AcquisitionSourceDescriptor] {
+    static func descriptors(
+        for sources: [FeedSource], inLanes: Bool = false, of recipe: CompiledRecipe? = nil
+    ) -> [V2AcquisitionSourceDescriptor] {
         let descriptors = known.lookUp(sources)
+        if let recipe { return placed(descriptors, by: recipe) }
         guard inLanes else { return descriptors }
         let lanes = Dictionary(sources.map { ($0.id, Showcase.lane(of: $0)) }, uniquingKeysWith: { first, _ in first })
         return descriptors.map {
             var descriptor = $0
             descriptor.lane = lanes[$0.catalogKey]
+            return descriptor
+        }
+    }
+
+    private static func placed(
+        _ descriptors: [V2AcquisitionSourceDescriptor], by recipe: CompiledRecipe
+    ) -> [V2AcquisitionSourceDescriptor] {
+        let lanes = recipe.lanes
+        return descriptors.enumerated().compactMap { index, descriptor in
+            let key = descriptor.catalogKey
+            // Several lanes may read the stories of one source. It is asked for the one it surely serves, and those
+            // that serve none for sure are dealt out.
+            let dedicated = lanes.firstIndex { $0.dedicated.contains(key) }
+            var place = dedicated ?? lanes.firstIndex { $0.whole.contains(key) }
+            if place == nil {
+                let readers = lanes.indices.filter { lanes[$0].byStory.contains(key) }
+                if !readers.isEmpty { place = readers[index % readers.count] }
+            }
+            guard let lane = place else { return nil }
+            var descriptor = descriptor
+            descriptor.place = RecipePlace(
+                lane: lane, share: lanes[lane].share,
+                standing: dedicated != nil ? .dedicated : descriptor.isPersonal ? .own : .other,
+                preference: recipe.preference(of: key, in: lane), alternatesKinds: lanes[lane].alternatesKinds
+            )
             return descriptor
         }
     }

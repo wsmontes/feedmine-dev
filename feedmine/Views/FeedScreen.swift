@@ -1471,8 +1471,24 @@ struct FeedScreen: View {
     }
 
     #if INSTRUMENTATION
+    /// A launch with `-recipe`, and the text of one after it, makes a feed of it and leaves it open.
+    private func openRecipeOfTheLaunch() async {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-recipe"), arguments.indices.contains(index + 1),
+              let vocabulary = OPMLParser.recipeVocabulary else { return }
+        do {
+            let recipe = try RecipeReader.read(Data(arguments[index + 1].utf8), vocabulary: vocabulary)
+            try await Task.sleep(for: .seconds(5))
+            let feed = try await loader.createCuratedFeed(recipe)
+            loader.setActivePreset(.curatedFeed(curatedFeedID: feed.id, curatedFeedName: feed.name))
+        } catch {
+            FeedMetrics.stopwatch("recipe refused \((error as? RecipeProblems)?.text ?? "\(error)")")
+        }
+    }
+
     /// A launch with `-journey` uses the app as a reader does, for `FeedMetrics.stopwatch` to time, and closes it.
     private func walkReaderJourney() async {
+        await openRecipeOfTheLaunch()
         guard ProcessInfo.processInfo.arguments.contains("-journey") else { return }
         let rest = { (seconds: Double) in try? await Task.sleep(for: .seconds(seconds)) }
         let languages = loader.selectedLanguages, kind = loader.selectedContentType

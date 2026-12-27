@@ -3330,7 +3330,9 @@ final class FeedStoreTests: XCTestCase {
             let preset = PresetSelector.curatedFeed(curatedFeedID: 1, curatedFeedName: "Composed")
             return PresetScorer.preferred(sources, of: sources, by: preset, profile: profile).map(\.url)
         }
-        XCTAssertEqual(shown(feeds[0].profile), shown(composed))
+        let compiled = await RecipeCatalogue.compile(feeds[0].recipe, sources: sources)
+        let asked = compiled.lanes[0].whole.union(compiled.lanes[0].byStory)
+        XCTAssertEqual(sources.filter { asked.contains($0.id) }.map(\.url), shown(composed))
         XCTAssertLessThan(shown(composed).count, sources.count)
 
         let kept = try await state.db.read {

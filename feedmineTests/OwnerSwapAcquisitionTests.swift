@@ -1660,6 +1660,62 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(asked.map(\.catalogKey), ["new", "rested", "old", "just-asked"])
     }
 
+    private func line(
+        _ recipe: FeedRecipe, _ sources: [FeedSource], asked: [String: Int64] = [:], now: Int64 = 0
+    ) async -> [V2AcquisitionSourceDescriptor] {
+        let compiled = await RecipeCatalogue.compile(recipe, sources: sources)
+        return V2Acquisition.line(
+            V2AcquisitionSourceDescriptor.descriptors(for: sources, of: compiled), asked: asked, now: now,
+            ordersNewcomers: V2Acquisition.newcomers
+        )
+    }
+
+    private func topical(_ name: String, _ topic: String, tags: [String] = [], region: String = "global") -> FeedSource {
+        FeedSource(
+            title: name, url: "https://\(name).example/feed", category: "News", region: region, language: "en", tags: tags,
+            topic: topic
+        )
+    }
+
+    func testDedicatedSourcesAreAskedFirst() async {
+        let whale = topical("whales", "nature-animals", tags: ["whales"])
+        let sources = (0..<300).map { topical("n\($0)", $0 < 40 ? "nature-animals" : "sports") } + [whale]
+        let recipe = FeedRecipe(
+            name: "Mine", lanes: [.init(name: "Whales", share: 1, from: .init(about: ["whales"]))],
+            prefer: ["topic:nature-animals": 1]
+        )
+        let first = await line(recipe, sources)
+        XCTAssertEqual(first.count, 301)
+        XCTAssertEqual(first.first?.catalogKey, whale.id)
+        XCTAssertEqual(Set(first[1...40].map(\.catalogKey)), Set(sources.prefix(40).map(\.id)), "then the preferred")
+
+        let hour: Int64 = 3_600_000, now = 100 * hour
+        let later = await line(recipe, sources, asked: [whale.id: now - 7 * hour], now: now)
+        XCTAssertEqual(later.first?.catalogKey, whale.id, "it comes round again before the hundreds that were never asked")
+        let atOnce = await line(recipe, sources, asked: [whale.id: now - hour / 2], now: now)
+        XCTAssertEqual(atOnce.last?.catalogKey, whale.id)
+    }
+
+    func testEveryLaneIsAskedAmongTheFirstSources() async {
+        let topics = ["sports", "food-drink", "music-audio", "travel-transport"]
+        let sources = topics.enumerated().flatMap { index, topic in
+            (0..<(index == 0 ? 5_000 : 5)).map { topical("\(topic)\($0)", topic) }
+        }
+        let recipe = FeedRecipe(name: "Mine", lanes: zip(topics, [55.0, 15, 15, 15]).map {
+            .init(name: $0, share: $1, from: .init(topic: [$0]))
+        })
+        let first = await line(recipe, sources)
+        XCTAssertEqual(first.count, sources.count)
+        XCTAssertEqual(Set(first.prefix(12).compactMap { $0.place?.lane }), [0, 1, 2, 3])
+        XCTAssertEqual(first.prefix(20).filter { $0.place?.lane == 0 }.count, 11, accuracy: 1)
+
+        // A small lane does not wait for the thousands of another.
+        let hour: Int64 = 3_600_000, now = 100 * hour
+        let small = Dictionary(uniqueKeysWithValues: sources.suffix(15).map { ($0.id, now - 2 * hour) })
+        let again = await line(recipe, sources, asked: small, now: now)
+        XCTAssertEqual(Set(again.prefix(12).compactMap { $0.place?.lane }), [0, 1, 2, 3])
+    }
+
     /// A bridge write the schema refuses is a refusal, not silence.
     ///
     /// The value below is the catalogue's `none` — what the composition used to write — which

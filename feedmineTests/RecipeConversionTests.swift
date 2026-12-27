@@ -63,12 +63,6 @@ final class RecipeConversionTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(compared, atLeast)
-
-        // The bridge gives the old engine the same order.
-        let bridge = RecipeConversion.profile(from: recipe)
-        for (source, score) in zip(sources, new) {
-            XCTAssertEqual(4 * CuratedPreferenceEngine.preference(for: source, profile: bridge), score, accuracy: 1e-9)
-        }
     }
 
     func testAFormatTurnedOffBecomesNot() throws {
@@ -83,9 +77,9 @@ final class RecipeConversionTests: XCTestCase {
         // As strong as a preference gets, and still not turned off.
         XCTAssertEqual(recipe.prefer, ["media:audio": -3])
 
-        let bridge = RecipeConversion.profile(from: recipe)
-        XCTAssertTrue(CuratedPreferenceEngine.leavesOut(source(1, media: .video), profile: bridge))
-        XCTAssertFalse(CuratedPreferenceEngine.leavesOut(source(1, media: .audio), profile: bridge))
+        let podcast = source(1, media: .audio)
+        let compiled = CompiledRecipe(recipe, sources: [source(2, media: .video), podcast].map(recipeSource))
+        XCTAssertEqual(compiled.lanes[0].whole, [podcast.id])
     }
 
     func testAFormatTurnedOffInTheComposerStaysOff() throws {
@@ -584,17 +578,7 @@ final class RecipeConversionTests: XCTestCase {
         }
     }
 
-    private func recipeSource(_ source: FeedSource) -> RecipeSource {
-        RecipeSource(
-            key: source.id, title: source.title, region: source.region, media: source.mediaKind.rawValue,
-            topic: source.topic, language: source.language, nature: source.nature, activity: source.activity,
-            tags: source.tags,
-            styles: Set(CuratedPreferenceEngine.editorialAssessment(for: source).featureKeys.map {
-                String($0.dropFirst("editorial:".count))
-            }),
-            quality: source.qualityScore
-        )
-    }
+    private func recipeSource(_ source: FeedSource) -> RecipeSource { RecipeCatalogue.sources([source])[0] }
 
     private func scores(_ sources: [FeedSource], _ recipe: FeedRecipe) -> [Double] {
         let compiled = CompiledRecipe(recipe, sources: sources.map(recipeSource))

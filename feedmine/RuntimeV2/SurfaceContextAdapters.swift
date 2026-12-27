@@ -66,7 +66,7 @@ final class SurfaceContextAdapters {
     func mainFeedInputs(loader: FeedLoader) -> MainFeedPlan.Inputs {
         let box = loader.selectedBookmarkListID
         var inputs = MainFeedPlan.Inputs(scopeKey: scopeKey(loader: loader))
-        inputs.presetIdentity = loader.activePreset.cacheKey
+        inputs.presetIdentity = loader.presetIdentity
         inputs.region = loader.selectedRegion ?? ""
         inputs.contentType = loader.selectedContentType.rawValue
         inputs.languages = loader.selectedLanguages.sorted()

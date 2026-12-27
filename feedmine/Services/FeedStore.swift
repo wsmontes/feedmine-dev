@@ -178,7 +178,26 @@ final class FeedStore {
 
     /// The active feed preset. Drives scoring multipliers across the entire
     /// fetch pipeline (scheduler, reservoir, coverage mining, cold start).
-    private(set) var activePreset: PresetSelector = Settings.activePreset
+    private(set) var activePreset: PresetSelector = Settings.activePreset {
+        didSet {
+            if activePreset.curatedFeedID != oldValue.curatedFeedID { readActiveRecipe() }
+        }
+    }
+
+    /// The recipe of the feed that is open, as it was when it opened or was last edited. What the feed learns from the
+    /// openings counts from the next time on: the page being read does not change under the reader.
+    private(set) var activeRecipe: FeedRecipe? {
+        didSet { activeRecipeDigest = activeRecipe?.digest }
+    }
+    private var activeRecipeDigest: String?
+
+    /// The preset as a plan names it: with its recipe, when it has one.
+    var presetIdentity: String { activePreset.identity(digest: activeRecipeDigest) }
+
+    /// Read here and now, because the first plan of the feed has to name it.
+    private func readActiveRecipe() {
+        activeRecipe = activePreset.curatedFeedID.flatMap { curatedFeedStore.recipe(id: $0) }
+    }
 
     /// Precomputed dictionary of source URL → scoring multiplier for the
     /// current activePreset. Rebuilt when the preset changes. Missing keys
@@ -1150,7 +1169,7 @@ final class FeedStore {
     private var memoryWarningObserver: NSObjectProtocol?
 
     // MARK: - Init
-    init(inMemory: Bool = false, fetcher: RSSFetcher? = nil) throws {
+    init(inMemory: Bool = false, fetcher: RSSFetcher? = nil, userState: UserStateStore? = nil) throws {
         let endInitMetric = FeedMetrics.beginInterval("FeedStore.init")
         defer { endInitMetric() }
         self.fetcher = fetcher ?? RSSFetcher()
@@ -1179,7 +1198,7 @@ final class FeedStore {
             policy: policy, coordinator: coordinator
         )
         // user.sqlite — owns bookmark identity, survives catalog rebuilds
-        self.userRepo = try UserStateStore(inMemory: inMemory)
+        self.userRepo = try userState ?? UserStateStore(inMemory: inMemory)
         self.bookmarkStore = BookmarkStore(userDB: userRepo.db, contentDB: db)
         self.smartFeedStore = SmartFeedStore(userDB: userRepo.db, contentDB: db)
         self.curatedFeedStore = CuratedFeedStore(db: userRepo.db)
@@ -1221,6 +1240,8 @@ final class FeedStore {
         } catch {
             Log.db.error("default bookmark list creation failed: \(error)")
         }
+        readActiveRecipe()
+
         // Source health/validators are loaded in start() (deferred off the
         // init path — the synchronous GRDB read can stall first paint).
 
@@ -3664,6 +3685,8 @@ final class FeedStore {
             Settings.filterContentType = "All"
             Settings.filterLanguages = []
             Settings.filterSetAt = 0
+            // Without the reader's, the languages are the feed's own again.
+            if activeRecipe != nil { speakTheRecipesLanguages() }
             return
         }
 
@@ -4869,6 +4892,7 @@ final class FeedStore {
         }
         activePreset = preset
         Settings.activePreset = preset
+        speakTheRecipesLanguages()
         // Update presentation mode for the new preset
         switch preset {
         case .collection(let id, _): currentMode = .collection(id)
@@ -5106,13 +5130,12 @@ final class FeedStore {
         case .collection(let id, _):
             let members = try await sourceCollectionStore.members(collectionID: id)
             return .members(members.map { registry.source(forURL: $0.sourceURL) ?? sourceReference(for: $0).feedSource })
-        case .curatedFeed(let id, _):
-            guard let curated = try await curatedFeedStore.curatedFeed(id: id) else { return nil }
-            return .preferred(by: activePreset, profile: curated.profile)
+        case .curatedFeed:
+            return activeRecipe.map(PresetSources.recipe)
         case .editorial(.everything), .everything, .lastClicked, .smartFeed:
             return nil
         case .editorial:
-            return .preferred(by: activePreset, profile: nil)
+            return .preferred(by: activePreset)
         }
     }
 
@@ -5155,7 +5178,7 @@ final class FeedStore {
             // Collections use exclusive filtering, not scoring — no multipliers needed
             presetMultipliers = [:]
         case .curatedFeed(let curatedFeedID, _):
-            guard let curated = try? await curatedFeedStore.curatedFeed(id: curatedFeedID) else {
+            guard (try? await curatedFeedStore.curatedFeed(id: curatedFeedID)) != nil else {
                 if activePreset == targetPreset {
                     activePreset = .everything
                     Settings.activePreset = .everything
@@ -5167,17 +5190,8 @@ final class FeedStore {
             if Task.isCancelled || activePreset != targetPreset { return }
             activeCollectionMemberURLs = []
             presetSourceFilter = nil
-            activeLanguages = Set(curated.profile.languages)
-            turnOnCountriesOfChosenLanguages()
-            hasUserClearedLanguageFilter = false
-            persistFilters()
-            // The multipliers weigh the old engine's reservoir; the runtime works out its own sources.
-            guard !LegacyAcquisitionGate.isClosed else { return }
-            presetMultipliers = PresetScorer.buildMultipliers(
-                preset: targetPreset,
-                sources: registry.enabledSources,
-                curatedProfile: curated.profile
-            )
+            // Its preferences act in the lanes of the recipe, and not a second time here.
+            presetMultipliers = [:]
         default:
             if Task.isCancelled { return }
             activeCollectionMemberURLs = []
@@ -5189,6 +5203,15 @@ final class FeedStore {
                 collectionMemberURLs: []
             )
         }
+    }
+
+    /// The language filter opens with the languages of the feed, and is the reader's to change from there.
+    private func speakTheRecipesLanguages() {
+        guard let activeRecipe else { return }
+        activeLanguages = Set(activeRecipe.allLanguages)
+        turnOnCountriesOfChosenLanguages()
+        hasUserClearedLanguageFilter = false
+        persistFilters()
     }
 
     func setTopicRegionsEnabled(_ enabled: Bool) {
@@ -7329,8 +7352,13 @@ final class FeedStore {
             )
             activePreset = refreshedPreset
             Settings.activePreset = refreshedPreset
-            await rebuildPresetMultipliers(for: refreshedPreset)
-            presetSourcesRevision &+= 1
+            // A new name changes nothing of the page, not even by what the feed learned since it opened.
+            if edited.digest != loaded.digest {
+                let spoken = activeRecipe?.allLanguages
+                activeRecipe = feed.recipe
+                // Nor is another share a reason to undo what the reader filters by.
+                if feed.recipe.allLanguages != spoken { speakTheRecipesLanguages() }
+            }
             scheduleSourceEnablementRefresh()
         }
         return feed
