@@ -44,7 +44,9 @@ struct RecipePlace: Hashable, Sendable {
     let lane: Int
     let share: Double
     let standing: Standing
-    let preference: Double
+    // On the catalogue comparison, 64% of the page strength kept even small themes in the mix.
+    static let fractionOfPageStrength = 0.64
+    let acquisitionWeight: Double
     let alternatesKinds: Bool
 }
 
@@ -377,17 +379,28 @@ actor V2Acquisition: FeedCompositionAcquiring {
         return line + oldestFirst(justAsked)
     }
 
-    /// The order inside a lane: by standing, then by how much the reader prefers them. Among equals the kinds take turns.
+    /// Keep dedicated and personal sources first. Within each group, interleave the ranks instead of
+    /// exhausting one before asking the next. Rotation will favour the preferred sources again on the page.
     private static func byPreference(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
-        struct Rank: Hashable { let standing: Int, preference: Double }
-        let ranks = Dictionary(grouping: descriptors) {
-            Rank(standing: $0.place?.standing.rawValue ?? 0, preference: $0.place?.preference ?? 0)
-        }
-        return ranks.sorted { first, second in
-            first.key.standing == second.key.standing
-                ? first.key.preference > second.key.preference : first.key.standing < second.key.standing
-        }.flatMap { _, equals in
-            equals.first?.place?.alternatesKinds == false ? equals.shuffled() : kindsInTurn(equals)
+        let groups = Dictionary(grouping: descriptors) { $0.place?.standing.rawValue ?? 0 }
+        return groups.keys.sorted().flatMap { standing -> [V2AcquisitionSourceDescriptor] in
+            let ranks = Dictionary(grouping: groups[standing] ?? []) { $0.place?.acquisitionWeight ?? 0 }
+            func ordered(_ equals: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+                equals.first?.place?.alternatesKinds == false ? equals.shuffled() : kindsInTurn(equals)
+            }
+            if ranks.count == 1 { return ordered(ranks.values.first ?? []) }
+
+            // Even quantiles of an exponential clock give a weighted sample without replacement.
+            // Give acquisition only part of the weight, so discovery still has a choice of stories.
+            var queue: [(time: Double, source: V2AcquisitionSourceDescriptor)] = []
+            for (weight, equals) in ranks {
+                let scale = exp(-min(12, max(-12, weight)))
+                for (index, source) in ordered(equals).enumerated() {
+                    let fraction = (Double(index) + 0.5) / Double(equals.count)
+                    queue.append((-log1p(-fraction) * scale, source))
+                }
+            }
+            return queue.sorted { $0.time < $1.time }.map { $0.source }
         }
     }
 
@@ -983,7 +996,9 @@ extension V2AcquisitionSourceDescriptor {
             descriptor.place = RecipePlace(
                 lane: lane, share: lanes[lane].share,
                 standing: dedicated != nil ? .dedicated : descriptor.isPersonal ? .own : .other,
-                preference: recipe.preference(of: key, in: lane), alternatesKinds: lanes[lane].alternatesKinds
+                acquisitionWeight: recipe.preference(of: key, in: lane)
+                    * lanes[lane].strength * RecipePlace.fractionOfPageStrength,
+                alternatesKinds: lanes[lane].alternatesKinds
             )
             return descriptor
         }

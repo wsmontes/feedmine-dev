@@ -1687,13 +1687,40 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         let first = await line(recipe, sources)
         XCTAssertEqual(first.count, 301)
         XCTAssertEqual(first.first?.catalogKey, whale.id)
-        XCTAssertEqual(Set(first[1...40].map(\.catalogKey)), Set(sources.prefix(40).map(\.id)), "then the preferred")
+        let preferred = Set(sources.prefix(40).map(\.id))
+        let early = first[1...40].count { preferred.contains($0.catalogKey) }
+        XCTAssertGreaterThan(early, 40 * 40 / 300, "preference brings more of them forward")
+        XCTAssertLessThan(early, 40, "other sources enter before the preferred ones run out")
+        XCTAssertEqual(Set(first.map(\.catalogKey)), Set(sources.map(\.id)))
 
         let hour: Int64 = 3_600_000, now = 100 * hour
         let later = await line(recipe, sources, asked: [whale.id: now - 7 * hour], now: now)
         XCTAssertEqual(later.first?.catalogKey, whale.id, "it comes round again before the hundreds that were never asked")
         let atOnce = await line(recipe, sources, asked: [whale.id: now - hour / 2], now: now)
         XCTAssertEqual(atOnce.last?.catalogKey, whale.id)
+    }
+
+    func testDiscoveryChangesTheQueueWithoutLosingAnySources() async {
+        let sources = (0..<600).map { topical("p\($0)", $0 < 100 ? "nature-animals" : "sports") }
+        let preferred = Set(sources.prefix(100).map(\.id))
+        var recipe = FeedRecipe(
+            name: "Mix", lanes: [.init(name: "All", share: 1)],
+            prefer: ["topic:nature-animals": 1], discovery: 0
+        )
+        let focused = await line(recipe, sources)
+        recipe.discovery = 1
+        let open = await line(recipe, sources)
+        recipe.prefer = ["topic:nature-animals": -1]
+        let less = await line(recipe, sources)
+        func early(_ queue: [V2AcquisitionSourceDescriptor]) -> Int {
+            queue.prefix(60).count { preferred.contains($0.catalogKey) }
+        }
+        XCTAssertGreaterThan(early(focused), early(open))
+        XCTAssertGreaterThan(early(open), early(less))
+        for queue in [focused, open, less] {
+            XCTAssertEqual(queue.count, sources.count)
+            XCTAssertEqual(Set(queue.map(\.catalogKey)), Set(sources.map(\.id)))
+        }
     }
 
     func testEveryLaneIsAskedAmongTheFirstSources() async {

@@ -624,6 +624,14 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertTrue(plan.plan.presetIdentity.hasSuffix("|" + open.feed.recipe.digest))
     }
 
+    func testUndeterminedLanguageIsNotALanguageOfTheRecipe() {
+        let unknown = source("https://example.test/missing", language: "und")
+        let stated = source("https://example.test/known", language: "pt-BR")
+        let converted = RecipeCatalogue.sources([unknown, stated], withStyles: false)
+        XCTAssertNil(converted[0].language)
+        XCTAssertEqual(converted[1].language, "pt")
+    }
+
     /// A feed of the Composer against what it was before recipes: how much of the theme there is among the sources the
     /// old engine chose, and how much in a hundred cards of the recipe.
     func testAConvertedFeedStillLeansTheSameWay() async throws {
@@ -676,13 +684,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
             let cards = try hundredCards(of: compiled, from: answered).compactMap { known[$0] }
             XCTAssertEqual(cards.count, 100)
             print("\(name): \(share(before)) % of the \(before.count) sources before, \(share(cards)) % of the cards now")
-            // The old engine filled a small theme up with the best sources of any other. The recipe asks for the
-            // theme first, and the hundred cards are all of it.
-            let options = XCTExpectedFailure.Options()
-            options.isEnabled = name == "Food"
-            XCTExpectFailure("51 % before and 100 % now", options: options) {
-                XCTAssertEqual(share(cards), share(before), accuracy: 25, name)
-            }
+            XCTAssertEqual(share(cards), share(before), accuracy: 25, name)
         }
     }
 
