@@ -21,6 +21,10 @@ public enum RecipeReader {
         guard isStored || data.count <= maximumBytes else {
             throw RecipeProblems(all: [RecipeProblem(path: "", message: "the file is larger than 1 MB")])
         }
+        // The parser would also take UTF-16, where looking for repeated keys byte by byte finds nothing.
+        guard !data.contains(0), String(data: data, encoding: .utf8) != nil else {
+            throw RecipeProblems(all: [RecipeProblem(path: "", message: "the file is not UTF-8 text")])
+        }
         let parsed: Any
         do {
             parsed = try JSONSerialization.jsonObject(with: data)
@@ -39,6 +43,7 @@ public enum RecipeReader {
             ])
         }
         var walk = Walk(vocabulary: vocabulary, isStored: isStored)
+        for path in RecipeRepeatedKeys.paths(in: data, most: maximumProblems) { walk.say(path, "written twice") }
         let recipe = walk.recipe(object)
         guard walk.problems.isEmpty else { throw RecipeProblems(all: walk.problems) }
         return recipe
@@ -48,6 +53,10 @@ public enum RecipeReader {
     fileprivate static func number(_ value: Any?) -> Double? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         return number.doubleValue
+    }
+
+    static func join(_ path: String, _ key: String) -> String {
+        path.isEmpty ? shortened(key) : "\(path).\(shortened(key))"
     }
 }
 
@@ -322,7 +331,7 @@ private struct Walk {
 
     private var isFull: Bool { problems.count >= RecipeReader.maximumProblems }
 
-    private mutating func say(_ path: String, _ message: @autoclosure () -> String) {
+    mutating func say(_ path: String, _ message: @autoclosure () -> String) {
         guard !isFull else { return }
         problems.append(RecipeProblem(path: path, message: message()))
     }
@@ -367,9 +376,7 @@ private func keys(_ object: NSDictionary) -> [String] {
     object.allKeys.compactMap { $0 as? String }.sorted()
 }
 
-private func join(_ path: String, _ key: String) -> String {
-    path.isEmpty ? shortened(key) : "\(path).\(shortened(key))"
-}
+private func join(_ path: String, _ key: String) -> String { RecipeReader.join(path, key) }
 
 private func quoted(_ value: String) -> String { "\"\(shortened(value))\"" }
 

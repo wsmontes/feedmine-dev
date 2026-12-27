@@ -3,9 +3,9 @@
 
     scripts/recipe_check.py file.feedmine ...
 
-It knows only the keywords that schema uses, and stops if it meets another one. Two limits a JSON
-Schema cannot state are checked here: how deep conditions nest, and how many addresses the whole
-recipe holds.
+It knows only the keywords that schema uses, and stops if it meets another one. Three things a
+JSON Schema cannot state are checked here: how deep conditions nest, how many addresses the whole
+recipe holds, and that no key is written twice.
 """
 import json
 import re
@@ -26,7 +26,26 @@ ADDRESS = (r"""^https?://([^\s\x00-\x20/?#@]*@)?(\[[0-9A-Fa-f:.]+\]|[^\s\x00-\x2
 TYPES = {"object": dict, "array": list, "string": str, "integer": int, "number": (int, float)}
 
 
+class Object(dict):
+    """A JSON object that remembers which keys were written twice; a dict keeps the last and says nothing."""
+    repeated = ()
+
+
+def with_repeated(pairs):
+    found, seen = Object(pairs), set()
+    if len(found) < len(pairs):
+        found.repeated = list(dict.fromkeys(key for key, _ in pairs if key in seen or seen.add(key)))
+    return found
+
+
+def load(text):
+    return json.loads(text, object_pairs_hook=with_repeated)
+
+
 def is_a(value, kind):
+    # 70.0 is an integer to a schema.
+    if kind == "integer" and isinstance(value, float):
+        return value.is_integer()
     # Python counts true and false as integers; JSON does not.
     return isinstance(value, TYPES[kind]) and not isinstance(value, bool)
 
@@ -119,7 +138,20 @@ def conditions(recipe):
         pending += [(item, where, level + 1) for item, where in reversed(inner) if isinstance(item, dict)]
 
 
+def written_twice(recipe):
+    pending, found = [(recipe, "")], []
+    while pending:
+        value, path = pending.pop()
+        if isinstance(value, dict):
+            found += [f"{join(path, key)}: written twice" for key in getattr(value, "repeated", ())]
+            pending += [(item, join(path, key)) for key, item in value.items()]
+        elif isinstance(value, list):
+            pending += [(item, f"{path}[{index}]") for index, item in enumerate(value)]
+    return found
+
+
 def problems(recipe):
+    """A recipe read with `load` is also checked for keys written twice."""
     # A newer format may hold anything, so its other fields are not judged, not even how deep they nest.
     if isinstance(recipe, dict) and is_a(recipe.get("version"), "integer") and recipe["version"] > 1:
         return ["version: this recipe is from a newer version of FeedMine"]
@@ -134,13 +166,13 @@ def problems(recipe):
             addresses += len(sources)
             if addresses > MAX_ADDRESSES and not over:
                 over = [f"{path}.sources: more than {MAX_ADDRESSES} addresses in the recipe"]
-    return check(recipe, SCHEMA, "") + over
+    return written_twice(recipe) + check(recipe, SCHEMA, "") + over
 
 
 if __name__ == "__main__":
     failed = False
     for name in sys.argv[1:]:
-        for problem in problems(json.loads(Path(name).read_text(encoding="utf-8"))) or ["ok"]:
+        for problem in problems(load(Path(name).read_text(encoding="utf-8"))) or ["ok"]:
             failed |= problem != "ok"
             print(f"{name}: {problem}")
     sys.exit(failed)

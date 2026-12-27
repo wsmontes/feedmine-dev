@@ -128,6 +128,62 @@ final class FeedRecipeTests: XCTestCase {
         XCTAssertEqual(checked, 12)
     }
 
+    func testLimitsOfTheFeedAndItsLanesAreTheOnesInTheSchema() throws {
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.schema) as? [String: Any])
+        let definitions = try XCTUnwrap(root["$defs"] as? [String: [String: Any]])
+        let feed = try XCTUnwrap(root["properties"] as? [String: [String: Any]])
+        let lane = try XCTUnwrap(definitions["lane"]?["properties"] as? [String: [String: Any]])
+        let prefer = try XCTUnwrap(definitions["prefer"])
+        let weight = try XCTUnwrap((prefer["patternProperties"] as? [String: [String: Any]])?.values.first)
+        func limit(_ rule: [String: Any]?, _ key: String) throws -> Double {
+            try XCTUnwrap((rule?[key] as? NSNumber)?.doubleValue, key)
+        }
+
+        /// The same field in the feed and in its lane.
+        func check(_ key: String, _ value: Any, inLane: Bool, isAccepted: Bool, line: UInt = #line) throws {
+            var inner: [String: Any] = ["name": "x", "share": 1, "from": [String: Any]()]
+            if inLane { inner[key] = value }
+            var outer: [String: Any] = ["format": "feedmine.recipe", "version": 1, "name": "x", "lanes": [inner]]
+            if !inLane { outer[key] = value }
+            let found = problems(try JSONSerialization.data(withJSONObject: outer))
+            XCTAssertEqual(found.count, isAccepted ? 0 : 1, "\(key), lane \(inLane): \(found)", line: line)
+        }
+
+        let codes: [String] = ["a", "b"].flatMap { first in "abcdefghijklmnopqrstuvwxyz".map { "\(first)\($0)" } }
+        for (rules, inLane) in [(feed, false), (lane, true)] {
+            let shortest = Int(try limit(rules["name"], "minLength")), longest = Int(try limit(rules["name"], "maxLength"))
+            for (length, isAccepted) in [(shortest, true), (shortest - 1, false), (longest, true), (longest + 1, false)] {
+                try check("name", String(repeating: "a", count: length), inLane: inLane, isAccepted: isAccepted)
+            }
+            let fewest = Int(try limit(rules["languages"], "minItems")), most = Int(try limit(rules["languages"], "maxItems"))
+            for (count, isAccepted) in [(fewest, true), (fewest - 1, false), (most, true), (most + 1, false)] {
+                try check("languages", Array(codes.prefix(count)), inLane: inLane, isAccepted: isAccepted)
+            }
+            let least = try limit(rules["discovery"], "minimum"), highest = try limit(rules["discovery"], "maximum")
+            for (value, isAccepted) in [(least, true), (least - 0.01, false), (highest, true), (highest + 0.01, false)] {
+                try check("discovery", value, inLane: inLane, isAccepted: isAccepted)
+            }
+            let lightest = try limit(weight, "minimum"), heaviest = try limit(weight, "maximum")
+            for (value, isAccepted) in [(lightest, true), (lightest - 0.01, false), (heaviest, true), (heaviest + 0.01, false)] {
+                try check("prefer", ["media:video": value], inLane: inLane, isAccepted: isAccepted)
+            }
+            let entries = Int(try limit(prefer, "maxProperties"))
+            for (count, isAccepted) in [(entries, true), (entries + 1, false)] {
+                let weights = Dictionary(uniqueKeysWithValues: (0..<count).map { ("topic:t\($0)", 1) })
+                try check("prefer", weights, inLane: inLane, isAccepted: isAccepted)
+            }
+        }
+        let above = try limit(lane["share"], "exclusiveMinimum"), largest = try limit(lane["share"], "maximum")
+        for (value, isAccepted) in [(above, false), (above + 0.01, true), (largest, true), (largest + 0.01, false)] {
+            try check("share", value, inLane: true, isAccepted: isAccepted)
+        }
+        let one: [String: Any] = ["name": "x", "share": 1, "from": [String: Any]()]
+        let fewest = Int(try limit(feed["lanes"], "minItems")), most = Int(try limit(feed["lanes"], "maxItems"))
+        for (count, isAccepted) in [(fewest, true), (fewest - 1, false), (most, true), (most + 1, false)] {
+            try check("lanes", Array(repeating: one, count: count), inLane: false, isAccepted: isAccepted)
+        }
+    }
+
     // MARK: - Writing
 
     func testWritingAndReadingGivesTheSameText() throws {
@@ -345,6 +401,36 @@ final class FeedRecipeTests: XCTestCase {
         XCTAssertEqual(problems(recipe(from: #"{"media":["video","video"]}"#)).map(\.path), ["lanes[0].from.media"])
         // Two spellings of one letter are two values to the schema.
         XCTAssertEqual(problems(recipe(from: #"{"about":["caf\u00e9","cafe\u0301"]}"#)), [])
+    }
+
+    /// The JSON parser keeps one of the two and says nothing.
+    func testAKeyWrittenTwiceIsRefused() {
+        func written(_ text: String) -> [String] {
+            problems(text).filter { $0.message.contains("written twice") }.map(\.path)
+        }
+        XCTAssertEqual(problems(recipe(from: #"{"topic":["sports"],"topic":["sports"]}"#)).map(\.path), ["lanes[0].from.topic"])
+        XCTAssertEqual(written(recipe(from: #"{"topic":["sports"],"t\u006fpic":["sports"]}"#)), ["lanes[0].from.topic"])
+        XCTAssertEqual(written(recipe(from: #"{"any":[{},{"not":{},"media":["text"],"not":{},"not":{}}]}"#)),
+                       ["lanes[0].from.any[1].not"])
+        XCTAssertEqual(written(recipe(top: #","name":"y""#)), ["name"])
+        XCTAssertEqual(written(recipe(top: #","prefer":{"media:video":1,"media:video":2}"#)), ["prefer.media:video"])
+        // The same key in two objects, and text that only looks like keys.
+        XCTAssertEqual(problems(recipe(from: #"{"any":[{"media":["text"]},{"media":["text"]}]}"#)), [])
+        XCTAssertEqual(problems(recipe(from: #"{"about":["a\",\"b\":{","\\\\","[{,","media"],"media":["text"]}"#)), [])
+    }
+
+    func testAFloodOfRepeatedKeysStaysShort() {
+        let keys = (0..<50_000).map { "\"k\($0 / 2)\":1" }.joined(separator: ",")
+        let started = Date()
+        XCTAssertEqual(problems(recipe(from: "{\(keys)}")).count, RecipeReader.maximumProblems)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+    }
+
+    func testOnlyUTF8IsRead() throws {
+        for encoding in [String.Encoding.utf16, .utf16LittleEndian, .utf32BigEndian] {
+            XCTAssertEqual(problems(try XCTUnwrap(recipe().data(using: encoding))).map(\.path), [""])
+        }
+        XCTAssertEqual(problems(Data([0xEF, 0xBB, 0xBF]) + Data(recipe().utf8)), [])
     }
 
     /// Two keys that Swift takes for one text must be reported, not stop the app.

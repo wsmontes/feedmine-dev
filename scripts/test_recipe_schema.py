@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from scripts.recipe_check import problems
+from scripts.recipe_check import load, problems
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "Packages/FeedRuntimeV2/Tests/FeedDomainTests/RecipeFixtures"
@@ -82,6 +82,20 @@ class RecipeSchemaTests(unittest.TestCase):
         good = ["http://a.com", "https://a.com:8080/feed.xml?a=1&b=c#d", "https://user:pw@a.com/", "https://[::1]/x",
                 "https://münchen.de/ação"]
         self.assertEqual(problems(recipe(**{"from": {"sources": good}})), [])
+
+    def test_a_key_written_twice_is_refused(self):
+        def found(condition):
+            text = json.dumps(recipe(**{"from": "HERE"})).replace('"HERE"', condition)
+            return problems(load(text))
+        self.assertEqual(found('{"topic":["sports"],"topic":["sports"]}'), ["lanes[0].from.topic: written twice"])
+        self.assertEqual(found(r'{"topic":["sports"],"t\u006fpic":["sports"]}'), ["lanes[0].from.topic: written twice"])
+        self.assertEqual(found('{"any":[{},{"not":{},"not":{},"not":{}}]}'), ["lanes[0].from.any[1].not: written twice"])
+        self.assertEqual(found('{"any":[{"media":["text"]},{"media":["text"]}]}'), [])
+
+    def test_a_whole_number_may_have_a_decimal_point(self):
+        self.assertEqual(problems(recipe(**{"from": {"minQuality": 70.0}})), [])
+        self.assertTrue(problems(recipe(**{"from": {"minQuality": 70.5}})))
+        self.assertTrue(problems(recipe(**{"from": {"minQuality": float("inf")}})))
 
     def test_schema_matches_the_catalogue(self):
         run = subprocess.run([sys.executable, str(ROOT / "scripts/recipe_schema.py"), "--check"],
