@@ -13,11 +13,11 @@ import FeedDomain
 /// `legacy_item_map` alias). It never reads `connector_evidence`, a raw payload or a protocol DTO.
 /// The evidence can be deleted without changing a single candidate (plan §7, I-03).
 ///
-/// Access path: the page is a keyset walk over the supply's primary key, `origin_record_id`, or over the
-/// index by source when the request names its sources. A page fixes a *window* of rows (`windowRows`) before it evaluates hard
-/// eligibility inside that window, so the rows a page may examine are bounded by construction and the
-/// bound is measurable; `LIMIT` alone would bound the result and not the cost, which plan §8
-/// explicitly refuses to hand-wave.
+/// Access path: the page is a keyset walk over the supply's primary key, `origin_record_id`, or over
+/// the index by source when the request names its sources. A page fixes a *window* of rows
+/// (`windowRows`) before it evaluates hard eligibility inside that window, so the rows a page may
+/// examine are bounded by construction and the bound is measurable; `LIMIT` alone would bound the
+/// result and not the cost, which plan §8 explicitly refuses to hand-wave.
 
 public enum SelectionSupplyError: Error, Equatable, Sendable {
     case nonPositiveWindow(Int)
@@ -48,8 +48,13 @@ public struct SupplyPageRequest: Hashable, Sendable {
     /// Only the posts of sources whose key contains this. They are found however far back they are.
     public let sourceKeyContains: String?
     /// Only the posts of these sources (`EditorialSourceKey.catalogIdentity`), however far back they are. The
-    /// window counts their rows alone, and nobody else's are read.
+    /// window counts their rows alone, and nobody else's are read. They come one of each source, then the second
+    /// of each, so a source with many posts does not take the place of the others.
     public let sourceKeys: Set<String>?
+    /// With `sourceKeys`, how far into each source to look. `nil` is as far as the window could need.
+    public let rowsPerSource: Int?
+    /// With `sourceKeys`, how many rows earlier pages gave. It goes on from there: `after` stays the same.
+    public let skipping: Int
 
     public init(
         sourceSelection: [SourceSelection],
@@ -58,7 +63,9 @@ public struct SupplyPageRequest: Hashable, Sendable {
         newestFirst: Bool = false,
         windowRows: Int,
         sourceKeyContains: String? = nil,
-        sourceKeys: Set<String>? = nil
+        sourceKeys: Set<String>? = nil,
+        rowsPerSource: Int? = nil,
+        skipping: Int = 0
     ) {
         self.sourceSelection = sourceSelection
         self.subjectSelection = subjectSelection
@@ -67,6 +74,8 @@ public struct SupplyPageRequest: Hashable, Sendable {
         self.windowRows = windowRows
         self.sourceKeyContains = sourceKeyContains
         self.sourceKeys = sourceKeys
+        self.rowsPerSource = rowsPerSource
+        self.skipping = skipping
     }
 }
 
@@ -74,11 +83,13 @@ public struct SupplyPage: Sendable {
     public let candidates: [SupplyCandidate]
     /// Declared syndication edges among this page's candidates, in durable keys.
     public let clusterEdges: [SupplyClusterEdge]
-    /// Cursor for the next page; `nil` when the supply is exhausted.
+    /// Cursor for the next page; `nil` when the supply is exhausted, and in a read by source, which goes on by
+    /// `skipping`.
     public let nextCursor: Int64?
     /// Rows of `selection_supply` in the window this page consumed, counted by SQLite.
     public let examinedRows: Int
-    /// True when the supply's key range ended inside this window: the next page would read nothing.
+    /// True when the supply's key range ended inside this window: the next page would read nothing. In a read by
+    /// source, when no source has more, however far into each the next one looks.
     public let exhausted: Bool
     /// `EXPLAIN QUERY PLAN` of the eligibility query, verbatim.
     public let queryPlan: [String]
@@ -121,7 +132,8 @@ public struct SelectionSupplyRepository: Sendable {
         let page = try database.read { database in
             // The window is fixed first: it is what bounds the page's cost.
             let window = try Self.window(for: request, after: after)
-            let windowIDs = try Int64.fetchAll(database, sql: window.sql, arguments: window.arguments)
+            let windowRows = try Row.fetchAll(database, sql: window.sql, arguments: window.arguments)
+            let windowIDs: [Int64] = windowRows.map { $0[0] }
             let windowPlan = request.sourceKeys == nil
                 ? [] : try Self.queryPlan(database, sql: window.sql, arguments: window.arguments)
             guard let windowEnd = windowIDs.last else {
@@ -210,12 +222,15 @@ public struct SelectionSupplyRepository: Sendable {
                 return SupplyClusterEdge(subject: subject, object: edge.object, verb: edge.verb)
             }
 
+            // The last row is the deepest in its source: at the depth asked, that source may have more.
+            let reachesDepth = request.sourceKeys != nil
+                && windowRows.last.map { $0[1] >= Self.depth(of: request) } ?? false
             return SupplyPage(
                 candidates: candidates,
                 clusterEdges: resolvedEdges,
-                nextCursor: windowEnd,
+                nextCursor: request.sourceKeys == nil ? windowEnd : nil,
                 examinedRows: windowIDs.count,
-                exhausted: windowIDs.count < request.windowRows,
+                exhausted: windowIDs.count < request.windowRows && !reachesDepth,
                 queryPlan: plan
             )
         }
@@ -256,6 +271,10 @@ public struct SelectionSupplyRepository: Sendable {
 
     // MARK: - SQL
 
+    private static func depth(of request: SupplyPageRequest) -> Int {
+        request.rowsPerSource ?? request.windowRows + request.skipping
+    }
+
     /// The rows a page may examine, in the order of the walk.
     private static func window(
         for request: SupplyPageRequest, after: Int64
@@ -263,21 +282,28 @@ public struct SelectionSupplyRepository: Sendable {
         let isBeyond = request.newestFirst ? "<" : ">"
         let order = request.newestFirst ? "DESC" : "ASC"
         if let keys = request.sourceKeys {
-            // One argument for all the keys: a statement has a limit of them. Each source gives at most a window,
-            // so an old one with thousands of posts costs no more than the others. `CROSS JOIN` keeps the order.
+            // One argument for all the keys: a statement has a limit of them. No source is
+            // looked into further than asked, so an old one with thousands of posts costs no more than the others.
+            // `CROSS JOIN` keeps the order.
             let list = String(decoding: try JSONEncoder().encode(keys.sorted()), as: UTF8.self)
             return ("""
-                SELECT s.origin_record_id
+                SELECT s.origin_record_id,
+                       row_number() OVER (PARTITION BY src.id ORDER BY s.origin_record_id \(order)) AS place
                 FROM json_each(?) wanted
                 CROSS JOIN source src ON src.editorial_key = wanted.value
-                CROSS JOIN selection_supply s ON s.origin_record_id IN (
-                    SELECT origin_record_id FROM selection_supply
-                    WHERE source_id = src.id AND origin_record_id \(isBeyond) ?
-                    ORDER BY origin_record_id \(order)
-                    LIMIT ?)
-                ORDER BY s.origin_record_id \(order)
-                LIMIT ?
-                """, [list, after, request.windowRows, request.windowRows])
+                CROSS JOIN selection_supply s ON s.source_id = src.id
+                    AND s.origin_record_id \(isBeyond) ?
+                    AND s.origin_record_id \(request.newestFirst ? ">=" : "<=") coalesce((
+                        SELECT origin_record_id FROM selection_supply
+                        WHERE source_id = src.id AND origin_record_id \(isBeyond) ?
+                        ORDER BY origin_record_id \(order)
+                        LIMIT 1 OFFSET ?), ?)
+                ORDER BY place, s.origin_record_id \(order)
+                LIMIT ? OFFSET ?
+                """, [
+                list, after, after, depth(of: request) - 1, request.newestFirst ? 0 : Int64.max,
+                request.windowRows, request.skipping,
+            ])
         }
         let ofSources = request.sourceKeyContains == nil
             ? "" : "AND source_id IN (SELECT id FROM source WHERE instr(editorial_key, ?) > 0)"

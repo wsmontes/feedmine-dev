@@ -118,14 +118,20 @@ public struct SelectionEngine: Sendable {
         var queryPlan: [String] = []
         /// The last supply row the walk examined, so the next one can continue from it.
         var resumeCursor: Int64?
-        /// How many stories each lane has.
+        /// How many stories each lane has, and of which sources.
         var laneCounts: [Int] = []
+        var laneSources: [Set<String>] = []
         /// What is already in, when a story may be read twice.
         var records: Set<OriginRecordID> = []
 
         var material: Int { strict.count + soft.count }
 
         func isShort(_ lane: Int, of lanes: LaneDemand) -> Bool { laneCounts[lane] < lanes.wanted[lane] }
+
+        /// A source never follows itself and rests between cards: a lane of one voice runs dry with stories left.
+        func lacksVoices(_ lane: Int, of lanes: LaneDemand) -> Bool {
+            laneSources[lane].count < min(lanes.wanted[lane], lanes.narrow[lane]?.count ?? 0)
+        }
     }
 
     /// What the lanes want together may be more than the plan's limit; none of them pays for the others.
@@ -150,6 +156,7 @@ public struct SelectionEngine: Sendable {
         let diversityTarget = newestFirst ? max(budget.diversityTarget, budget.cardLimit) : budget.diversityTarget
         var walk = Walk()
         walk.laneCounts = Array(repeating: 0, count: lanes?.keys.count ?? 0)
+        walk.laneSources = Array(repeating: [], count: lanes?.keys.count ?? 0)
         var windowEnded = false
         var cursor: Int64? = start
         var resume: Int64? = start
@@ -157,7 +164,10 @@ public struct SelectionEngine: Sendable {
             plan.historyPolicy.applySeen ? projections.userState.exclusionKeys : []
         )
 
-        func read(after cursor: Int64?, windowRows: Int, of sources: Set<String>? = nil) throws -> SupplyPage {
+        func read(
+            after cursor: Int64?, windowRows: Int, of sources: Set<String>? = nil, rowsPerSource: Int? = nil,
+            skipping: Int = 0
+        ) throws -> SupplyPage {
             let page = try repository.page(
                 SupplyPageRequest(
                     sourceSelection: plan.plan.sourceSelection,
@@ -166,7 +176,9 @@ public struct SelectionEngine: Sendable {
                     newestFirst: newestFirst,
                     windowRows: windowRows,
                     sourceKeyContains: sourceKeyContains,
-                    sourceKeys: sources
+                    sourceKeys: sources,
+                    rowsPerSource: rowsPerSource,
+                    skipping: skipping
                 ),
                 in: database
             )
@@ -184,6 +196,10 @@ public struct SelectionEngine: Sendable {
                     else { continue }
                     walk.records.insert(candidate.originRecordID)
                     walk.laneCounts[mine] += 1
+                    // Only the narrow ones are read for more voices.
+                    if lanes.narrow[mine] != nil {
+                        walk.laneSources[mine].insert(candidate.sourceKey.catalogIdentity)
+                    }
                     lane = mine
                 }
                 switch verdict {
@@ -240,17 +256,32 @@ public struct SelectionEngine: Sendable {
 
         // A walk from the beginning to the end has already met every story there is.
         guard let lanes, !(windowEnded && start == nil) else { return walk }
-        // The lanes still short are read by their few sources, from where the walk stopped unless it did not start
-        // at the beginning. A round costs one window of the walk at most, shared among them, so fifty lanes
-        // examine no more rows than one.
-        var reads = SourceRead.all(for: lanes, from: start == nil ? resume : nil)
+        // The lanes still short, of stories or of voices, are read by their few sources, from where the walk stopped
+        // unless it did not start at the beginning. A round costs one window of the walk at most, shared among
+        // them, so fifty lanes examine no more rows than one.
+        let top = start == nil ? resume : nil
+        var reads = SourceRead.all(for: lanes)
         for round in 0..<budget.maxScanSteps {
-            reads.removeAll { read in read.hasEnded || !read.lanes.contains { walk.isShort($0, of: lanes) } }
+            reads.removeAll { read in
+                read.hasEnded || !read.lanes.contains {
+                    // One look at every source is all that voices are worth.
+                    walk.isShort($0, of: lanes) || (round == 0 && walk.lacksVoices($0, of: lanes))
+                }
+            }
             if reads.isEmpty { break }
-            let windowRows = max(1, budget.scanRowsPerStep * (1 << round) / reads.count)
+            let share = max(1, budget.scanRowsPerStep * (1 << round) / reads.count)
             for index in reads.indices {
-                let page = try read(after: reads[index].cursor, windowRows: windowRows, of: reads[index].sources)
-                reads[index].cursor = page.nextCursor
+                let mine = reads[index]
+                // The first look is small, for most lanes need no more. What the reader has seen takes the others.
+                let windowRows = round == 0 ? min(share, mine.wanted * Self.firstLook) : share
+                // As much of each source as the lane could need if the others had nothing, and always enough to
+                // fill the window when they all have.
+                let even = (mine.skipping + windowRows + mine.sources.count - 1) / mine.sources.count
+                let page = try read(
+                    after: top, windowRows: windowRows, of: mine.sources,
+                    rowsPerSource: max(mine.wanted, even) << (2 * round), skipping: mine.skipping
+                )
+                reads[index].skipping += page.examinedRows
                 reads[index].hasEnded = page.exhausted
             }
         }
@@ -258,22 +289,28 @@ public struct SelectionEngine: Sendable {
         return walk
     }
 
+    /// How many rows a lane is first read for each story it wants.
+    private static let firstLook = 8
+
     /// The sources of one or more lanes, and how far they were read.
     private struct SourceRead {
         let sources: Set<String>
         var lanes: [Int]
-        var cursor: Int64?
+        /// How many stories its lanes want together.
+        var wanted: Int
+        var skipping = 0
         var hasEnded = false
 
-        static func all(for lanes: LaneDemand, from start: Int64?) -> [SourceRead] {
+        static func all(for lanes: LaneDemand) -> [SourceRead] {
             var reads: [SourceRead] = []
             for lane in lanes.keys.indices {
                 guard let sources = lanes.narrow[lane], !sources.isEmpty else { continue }
                 // Lanes that share out the stories of the same sources are one read.
                 if let same = reads.firstIndex(where: { $0.sources == sources }) {
                     reads[same].lanes.append(lane)
+                    reads[same].wanted += lanes.wanted[lane]
                 } else {
-                    reads.append(SourceRead(sources: sources, lanes: [lane], cursor: start))
+                    reads.append(SourceRead(sources: sources, lanes: [lane], wanted: lanes.wanted[lane]))
                 }
             }
             return reads

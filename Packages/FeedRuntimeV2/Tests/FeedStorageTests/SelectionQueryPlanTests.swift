@@ -313,21 +313,30 @@ final class SelectionQueryPlanTests: RuntimeV2TestCase {
         )
         // More keys than a statement takes as arguments, most of them of nobody.
         let keys = Set((0..<40_000).map { "nobody-\($0)" } + ["https://rare.example/a?x=\"1\"", "bulk-rare"])
-        func page(after: Int64?, newestFirst: Bool = true, rows: Int) throws -> SupplyPage {
+        func page(
+            after: Int64? = nil, newestFirst: Bool = true, rows: Int, perSource: Int? = nil, skipping: Int = 0
+        ) throws -> SupplyPage {
             try repository.page(SupplyPageRequest(
-                sourceSelection: [], after: after, newestFirst: newestFirst, windowRows: rows, sourceKeys: keys
+                sourceSelection: [], after: after, newestFirst: newestFirst, windowRows: rows, sourceKeys: keys,
+                rowsPerSource: perSource, skipping: skipping
             ), in: database)
         }
+        func records(_ page: SupplyPage) -> [Int64] { page.candidates.map(\.originRecordID.rawValue).sorted() }
 
-        let first = try page(after: nil, rows: 12)
-        XCTAssertEqual(first.candidates.map(\.originRecordID.rawValue).sorted(), [4, 5] + Array(99_991...100_000))
-        XCTAssertEqual(first.examinedRows, 12)
+        let first = try page(rows: 6)
+        XCTAssertEqual(records(first), [3, 4, 5, 99_998, 99_999, 100_000], "as many of one as of the other")
+        XCTAssertEqual(first.examinedRows, 6)
         XCTAssertFalse(first.exhausted)
-        let second = try page(after: first.nextCursor, rows: 12)
-        XCTAssertEqual(second.candidates.map(\.originRecordID.rawValue).sorted(), [1, 2, 3])
+        let second = try page(rows: 12, skipping: 6)
+        XCTAssertEqual(records(second), [1, 2] + Array(99_991...99_997))
         XCTAssertTrue(second.exhausted)
-        let oldest = try page(after: nil, newestFirst: false, rows: 6)
-        XCTAssertEqual(oldest.candidates.map(\.originRecordID.rawValue).sorted(), [1, 2, 3, 4, 5, 99_991])
+        XCTAssertEqual(records(try page(newestFirst: false, rows: 4)), [1, 2, 99_991, 99_992])
+        XCTAssertEqual(records(try page(after: 99_993, rows: 4)), [4, 5, 99_991, 99_992])
+
+        let shallow = try page(rows: 100, perSource: 2)
+        XCTAssertEqual(records(shallow), [4, 5, 99_999, 100_000])
+        XCTAssertFalse(shallow.exhausted, "the sources have more than was asked of each")
+        XCTAssertTrue(try page(rows: 100, perSource: 11).exhausted)
 
         print("BY SOURCE:\n\(first.queryPlan.joined(separator: "\n"))")
         XCTAssertTrue(first.queryPlan.contains { $0.contains("INDEX ix_selection_supply_source (source_id=?") })

@@ -827,6 +827,39 @@ final class SelectionEngineTests: SelectionTestCase {
         XCTAssertEqual(perLane(draft)["lane-1"], 4)
     }
 
+    /// The rotation never shows a source twice in a row: with one voice the lane would run dry.
+    func testASourceOfManyStoriesDoesNotFillANarrowLane() throws {
+        let sources: Set<String> = ["prolific", "one", "two", "three"]
+        for name in ["one", "two", "three"] { try admitItems(1, prefix: name, source: try insertSource(name)) }
+        try admitItems(500, prefix: "prolific", source: try insertSource("prolific"))
+        let large = try insertSource("large")
+        let budget = try makeBudget(cardLimit: 2, poolLimit: 3, providerQuota: 8)
+        func voices(_ wanted: Int) throws -> Set<String> {
+            let draft = try draft(lanes: demand([["large"], sources], wanted: [3, wanted], narrow: [1]), budget: budget)
+            XCTAssertGreaterThanOrEqual(perLane(draft)["lane-1"] ?? 0, wanted, "what is missing comes from the prolific one")
+            return Set(draft.choices.filter { $0.lane == "lane-1" }.map(\.candidate.sourceKey.catalogIdentity))
+        }
+
+        XCTAssertEqual(try voices(4), sources, "the walk found enough stories, all of one source")
+        try admitItems(400, prefix: "large", source: large)
+        XCTAssertEqual(try voices(4), sources, "the walk found none")
+        XCTAssertEqual(try voices(40), sources)
+    }
+
+    /// Most sources of a lane may have nothing stored: the one that has gives all the lane wants.
+    func testANarrowLaneOfOneStockedSourceGetsAllItWants() throws {
+        try admitItems(200, prefix: "small", source: try insertSource("small"))
+        try admitItems(400, prefix: "large", source: try insertSource("large"))
+        let sources = Set((0..<300).map { "empty-\($0)" } + ["small"])
+
+        let draft = try draft(
+            lanes: demand([["large"], sources], wanted: [3, 12], narrow: [1]),
+            budget: try makeBudget(cardLimit: 2, poolLimit: 3, providerQuota: 8)
+        )
+
+        XCTAssertEqual(perLane(draft)["lane-1"], 12)
+    }
+
     /// A composition that goes on from further down still finds what a narrow lane has above.
     func testANarrowLaneIsReadFromTheTopWhenTheWalkIsNot() throws {
         let low = try insertSource("low")
