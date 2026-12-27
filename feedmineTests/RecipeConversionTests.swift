@@ -21,22 +21,48 @@ final class RecipeConversionTests: XCTestCase {
                 "scope:regional": 3, "editorial:reference": 9,
             ]
         )
-        let sources = catalogue(200)
         let recipe = RecipeConversion.recipe(name: "Mine", from: profile, vocabulary: try vocabulary)
         XCTAssertFalse(recipe.prefer.values.contains { abs($0) == 3 })
+        assertSameOrder(profile, recipe, scale: 1, atLeast: 15_000)
+    }
 
+    func testTheOrderIsKeptWhenTheWeightsGoFarPastThree() throws {
+        let profile = CuratedProfileDefinition(
+            weights: [
+                "topic:technology-science": 2.75, "topic:sports": 0.77, "topic:arts-culture": 1.9, "topic:food-drink": -2.2,
+                "media:audio": 1.6, "media:video": -2.4, "nature:evergreen": 2.1, "nature:current-sensitive": 1.2,
+                "region:countries/brazil": 2.6, "region:global": 1.1, "scope:global": 0.6, "scope:regional": 1.4,
+            ],
+            evidenceCounts: [
+                "topic:technology-science": 50, "topic:sports": 14, "topic:arts-culture": 35, "topic:food-drink": 30,
+                "media:audio": 29, "media:video": 40, "nature:evergreen": 38, "nature:current-sensitive": 22,
+                "region:countries/brazil": 47, "region:global": 20, "scope:global": 20, "scope:regional": 47,
+            ]
+        )
+        let recipe = RecipeConversion.recipe(name: "Mine", from: profile, vocabulary: try vocabulary)
+        XCTAssertEqual(recipe.prefer.values.map(abs).max(), 3)
+        let science = try XCTUnwrap(recipe.prefer["topic:technology-science"])
+        XCTAssertGreaterThan(science, try XCTUnwrap(recipe.prefer["topic:sports"]) * 3)
+        let scale = 3 / (2.75 * (1 + 3 * profile.confidence(for: "topic:technology-science")))
+        assertSameOrder(profile, recipe, scale: scale, atLeast: 15_000)
+    }
+
+    private func assertSameOrder(
+        _ profile: CuratedProfileDefinition, _ recipe: FeedRecipe, scale: Double, atLeast: Int
+    ) {
+        let sources = catalogue(200)
         let old = sources.map { CuratedPreferenceEngine.preference(for: $0, profile: profile) }
         let new = scores(sources, recipe)
         // A weight is written with two decimals, and at most seven of them meet in a source.
         let rounding = 2 * 7 * 0.005
         var compared = 0
         for first in sources.indices {
-            for second in sources.indices where 4 * (old[first] - old[second]) > rounding {
+            for second in sources.indices where 4 * scale * (old[first] - old[second]) > rounding {
                 compared += 1
                 XCTAssertGreaterThan(new[first], new[second], "\(sources[first].url) \(sources[second].url)")
             }
         }
-        XCTAssertGreaterThan(compared, 15_000)
+        XCTAssertGreaterThan(compared, atLeast)
 
         // The bridge gives the old engine the same order.
         let bridge = RecipeConversion.profile(from: recipe)
@@ -60,6 +86,39 @@ final class RecipeConversionTests: XCTestCase {
         let bridge = RecipeConversion.profile(from: recipe)
         XCTAssertTrue(CuratedPreferenceEngine.leavesOut(source(1, media: .video), profile: bridge))
         XCTAssertFalse(CuratedPreferenceEngine.leavesOut(source(1, media: .audio), profile: bridge))
+    }
+
+    func testAFormatTurnedOffInTheComposerStaysOff() throws {
+        // What the openings added lifts it above the weight that turns a format off.
+        let profile = CuratedProfileDefinition(weights: ["media:video": -2.4, "media:audio": 0.5, "topic:sports": 0.5])
+        let recipe = RecipeConversion.recipe(
+            name: "A", from: profile, vocabulary: try vocabulary, mediaTypes: [.article, .podcast]
+        )
+        XCTAssertEqual(recipe.lanes[0].from, .init(not: .init(media: ["video"])))
+        XCTAssertEqual(recipe.prefer, ["media:audio": 0.5, "topic:sports": 0.5])
+        XCTAssertNil(OpenHistory(from: profile, mediaTypes: [.article, .podcast]).weights[0]["media:video"])
+        let all = RecipeConversion.recipe(
+            name: "A", from: profile, vocabulary: try vocabulary, mediaTypes: Set(MediaType.allCases)
+        )
+        XCTAssertNil(all.lanes[0].from.not)
+    }
+
+    /// It is taken out before the others are measured.
+    func testAFormatTurnedOffDoesNotShrinkTheRest() throws {
+        let profile = CuratedProfileDefinition(
+            weights: ["media:video": -3, "topic:sports": 1], evidenceCounts: ["media:video": 40]
+        )
+        XCTAssertEqual(
+            RecipeConversion.recipe(name: "A", from: profile, vocabulary: try vocabulary).prefer, ["topic:sports": 1]
+        )
+    }
+
+    func testDiscoveryStaysWithinItsLimits() throws {
+        var profile = CuratedProfileDefinition()
+        for (level, expected) in [(1.7, 1.0), (-0.2, 0), (0.333, 0.33)] {
+            profile.discoveryLevel = level
+            XCTAssertEqual(RecipeConversion.recipe(name: "A", from: profile, vocabulary: try vocabulary).discovery, expected)
+        }
     }
 
     func testAWeightSaysNotWhereItCameFrom() throws {
@@ -187,6 +246,24 @@ final class RecipeConversionTests: XCTestCase {
         XCTAssertEqual(try read(recipe), recipe)
     }
 
+    func testAnAddressWithAPasswordStaysOnThePhone() throws {
+        let (recipe, leftOut) = try converted(definition(["whale"], collection: 7), collection: [
+            "https://ana:secret@a.example/feed", "https://token@b.example/feed", "https://c.example/@ana/feed",
+        ])
+        XCTAssertEqual(recipe.lanes[0].from.sources, ["https://c.example/@ana/feed"])
+        XCTAssertEqual(leftOut, [.sources(2)])
+        XCTAssertFalse(recipe.text.contains("secret"))
+    }
+
+    func testAPartOfACountryBecomesTheCountry() throws {
+        let definition = SmartFeedDefinition(
+            query: "whale", includeSources: false, includeContents: true, region: "countries/brazil/acre"
+        )
+        let (recipe, leftOut) = try converted(definition)
+        XCTAssertEqual(recipe.lanes[0].from.region, ["countries/brazil"])
+        XCTAssertEqual(leftOut, [])
+    }
+
     func testEveryExcludedWordStillExcludes() throws {
         let words = (0..<950).map { "word\($0)" }
         let (recipe, leftOut) = try converted(definition(["whale"], excluded: words))
@@ -250,8 +327,13 @@ final class RecipeConversionTests: XCTestCase {
                     (recipe, history) = RecipeLearning.opened(opened, title: "A story", recipe: recipe, history: history)
                 }
                 let old = RecipeConversion.recipe(name: "A", from: profile, vocabulary: try vocabulary).prefer
-                for key in Set(old.keys).union(recipe.prefer.keys) where times > 1 {
-                    XCTAssertEqual(recipe.prefer[key, default: 0], old[key, default: 0], accuracy: 0.01, "\(key) \(times)")
+                // The conversion drops what is under 0.05, and one opening of a country moves "global" by less. Learning
+                // keeps it, for the next ones to add to.
+                let accuracy = times == 1 ? 0.05 : 0.01
+                for key in Set(old.keys).union(recipe.prefer.keys) {
+                    XCTAssertEqual(
+                        recipe.prefer[key, default: 0], old[key, default: 0], accuracy: accuracy, "\(key) \(times)"
+                    )
                 }
                 XCTAssertGreaterThan(recipe.prefer["topic:technology-science", default: 0], times == 1 ? 0.09 : 2)
                 XCTAssertEqual(history.counts["topic:technology-science"], times)
@@ -272,7 +354,7 @@ final class RecipeConversionTests: XCTestCase {
             (recipe, history) = RecipeLearning.opened(turn % 2 == 0 ? brazil : japan, title: "", recipe: recipe, history: history)
         }
         let whole = -0.5 * 0.03 * 40 * (1 + 3 * (1 - exp(-40 / 3.5)))
-        XCTAssertEqual(try XCTUnwrap(recipe.prefer["region:global"]), whole, accuracy: 0.0051)
+        XCTAssertEqual(try XCTUnwrap(recipe.prefer["region:global"]), whole * history.scale, accuracy: 0.0051)
     }
 
     func testAWeightChangedByHandIsKept() throws {
@@ -286,6 +368,128 @@ final class RecipeConversionTests: XCTestCase {
         func f(_ n: Double) -> Double { 0.055 * n * (1 + 3 * (1 - exp(-n / 3.5))) }
         XCTAssertEqual(try XCTUnwrap(recipe.prefer["topic:sports"]), 2 + f(4) - f(3), accuracy: 0.011)
         XCTAssertEqual(recipe.prefer["media:video"], 1.234)
+    }
+
+    /// Topics, formats, natures and places in fixed measure, opened by chance: twelve readers of eighty openings.
+    func testAReaderOfEightyOpeningsKeepsTheOldOrder() throws {
+        let topics = ["technology-science", "sports", "arts-culture", "food-drink", "music-audio", "health-wellness",
+                      "business-industry", "travel-transport", "home-living", "games-hobbies"]
+        let media: [MediaKind] = [.text, .audio, .video], natures = ["evergreen", "current-sensitive", "periodic"]
+        let regions = ["global", "countries/brazil", "countries/japan", "countries/france"]
+        var kinds: [FeedSource] = []
+        for topic in topics { for kind in media { for nature in natures { for region in regions {
+            kinds.append(source(kinds.count, topic: topic, region: region, media: kind, nature: nature))
+        } } } }
+        var reversed: [Int: [Double]] = [:]
+        for reader in 0..<12 {
+            var random = Seeded(state: UInt64(reader))
+            let tastes = [topics.count, media.count, natures.count, regions.count].map { count in
+                (0..<count).map { _ in pow(Double.random(in: 0...1, using: &random), 3) }
+            }
+            func pick(_ taste: [Double]) -> Int {
+                var left = Double.random(in: 0..<taste.reduce(0, +), using: &random)
+                return taste.firstIndex { left -= $0; return left < 0 } ?? taste.count - 1
+            }
+            var profile = CuratedProfileDefinition(), history = OpenHistory()
+            var recipe = FeedRecipe(name: "A", lanes: [.init(name: "A", share: 100)])
+            for opening in 1...80 {
+                let opened = kinds[tastes.map(pick).enumerated().reduce(0) { $0 * [10, 3, 3, 4][$1.offset] + $1.element }]
+                profile = CuratedPreferenceEngine.applyingExplicitOpen(item: item, source: opened, to: profile)
+                (recipe, history) = RecipeLearning.opened(opened, title: "", recipe: recipe, history: history)
+                guard [20, 40, 80].contains(opening) else { continue }
+                let old = kinds.map { CuratedPreferenceEngine.preference(for: $0, profile: profile) }
+                let new = scores(kinds, recipe)
+                var pairs = 0, wrong = 0
+                for first in kinds.indices { for second in 0..<first where abs(old[first] - old[second]) > 1e-9 {
+                    pairs += 1
+                    if (old[first] - old[second]) * (new[first] - new[second]) < 0 { wrong += 1 }
+                } }
+                reversed[opening, default: []].append(100 * Double(wrong) / Double(pairs))
+            }
+        }
+        for (opening, shares) in reversed.sorted(by: { $0.key < $1.key }) {
+            let most = try XCTUnwrap(shares.max())
+            print("REVERSED \(opening) mean \(shares.reduce(0, +) / 12) most \(most)")
+            XCTAssertLessThan(most, 5, "after \(opening) openings")
+        }
+    }
+
+    func testOpeningsOfBothSidesOfTheWorldAtTheLimit() throws {
+        let places = ["global", "countries/brazil", "countries/japan"].enumerated().map {
+            source($0.offset, region: $0.element, media: .text)
+        }
+        var profile = CuratedProfileDefinition(), history = OpenHistory()
+        var recipe = FeedRecipe(name: "A", lanes: [.init(name: "A", share: 100)])
+        for opening in 0..<54 {
+            profile = CuratedPreferenceEngine.applyingExplicitOpen(item: item, source: places[opening % 3], to: profile)
+            (recipe, history) = RecipeLearning.opened(places[opening % 3], title: "", recipe: recipe, history: history)
+        }
+        XCTAssertEqual(recipe.prefer["topic:sports"], 3)
+        let old = RecipeConversion.recipe(name: "A", from: profile, vocabulary: try vocabulary).prefer
+        XCTAssertEqual(Set(old.keys), Set(recipe.prefer.keys))
+        for (key, weight) in old { XCTAssertEqual(try XCTUnwrap(recipe.prefer[key]), weight, accuracy: 0.011, key) }
+    }
+
+    func testAWeightChangedByHandIsKeptAfterShrinking() throws {
+        let sports = source(1, topic: "sports", media: .text), food = source(2, topic: "food-drink", media: .video)
+        var recipe = FeedRecipe(
+            name: "A", lanes: [.init(name: "A", share: 100, prefer: ["nature:evergreen": 2])], prefer: ["media:audio": 2]
+        )
+        var history = OpenHistory()
+        for _ in 0..<40 { (recipe, history) = RecipeLearning.opened(sports, title: "", recipe: recipe, history: history) }
+        XCTAssertLessThan(history.scale, 0.5)
+        // All of them shrink together, also those of a lane.
+        XCTAssertEqual(try XCTUnwrap(recipe.prefer["media:audio"]), 2 * history.scale, accuracy: 0.0051)
+        XCTAssertEqual(try XCTUnwrap(recipe.lanes[0].prefer["nature:evergreen"]), 2 * history.scale, accuracy: 0.0051)
+
+        recipe.prefer["media:audio"] = -1.5
+        recipe.prefer["topic:sports"] = 1
+        let before = history.scale
+        (recipe, history) = RecipeLearning.opened(food, title: "", recipe: recipe, history: history)
+        // "Global" was at 3 and grew, so all shrink a little, from the numbers the reader wrote.
+        let shrink = history.scale / before
+        XCTAssertGreaterThan(shrink, 0.9)
+        XCTAssertEqual(try XCTUnwrap(recipe.prefer["media:audio"]), -1.5 * shrink, accuracy: 0.0051)
+        XCTAssertEqual(try XCTUnwrap(recipe.prefer["topic:sports"]), shrink, accuracy: 0.0051)
+        XCTAssertEqual(try read(recipe), recipe)
+
+        // Taken out by hand is not "too small to write".
+        recipe.prefer["media:audio"] = nil
+        (recipe, history) = RecipeLearning.opened(food, title: "", recipe: recipe, history: history)
+        XCTAssertNil(recipe.prefer["media:audio"])
+
+        // Begun again: an opening counts in full.
+        recipe.prefer = [:]
+        recipe.lanes[0].prefer = [:]
+        let count = Double(history.counts["topic:food-drink", default: 0])
+        (recipe, history) = RecipeLearning.opened(food, title: "", recipe: recipe, history: history)
+        func f(_ n: Double) -> Double { 0.055 * n * (1 + 3 * (1 - exp(-n / 3.5))) }
+        XCTAssertEqual(try XCTUnwrap(recipe.prefer["topic:food-drink"]), f(count + 1) - f(count), accuracy: 0.0051)
+        XCTAssertEqual(history.scale, 1)
+    }
+
+    func testAnOldFeedGoesOnLearningFromWhereItWas() throws {
+        let sports = source(1, media: .text), food = source(2, topic: "food-drink", media: .audio)
+        var profile = CuratedProfileDefinition()
+        func open(_ source: FeedSource) {
+            profile = CuratedPreferenceEngine.applyingExplicitOpen(item: item, source: source, to: profile)
+        }
+        for turn in 0..<40 { open(turn % 4 == 0 ? food : sports) }
+        var recipe = RecipeConversion.recipe(name: "A", from: profile, vocabulary: try vocabulary)
+        var history = OpenHistory(from: profile)
+        XCTAssertEqual(history.counts, profile.evidenceCounts)
+        XCTAssertEqual(history.evidence, profile.evidence)
+        for turn in 0..<10 {
+            open(turn % 4 == 0 ? food : sports)
+            (recipe, history) = RecipeLearning.opened(turn % 4 == 0 ? food : sports, title: "", recipe: recipe, history: history)
+        }
+        let old = RecipeConversion.recipe(name: "A", from: profile, vocabulary: try vocabulary).prefer
+        for (key, weight) in old { XCTAssertEqual(try XCTUnwrap(recipe.prefer[key]), weight, accuracy: 0.011, key) }
+
+        let saved = try JSONDecoder().decode(OpenHistory.self, from: JSONEncoder().encode(history))
+        XCTAssertEqual(saved.counts, history.counts)
+        XCTAssertEqual(saved.weights, history.weights)
+        XCTAssertEqual(try JSONDecoder().decode(OpenHistory.self, from: Data("{}".utf8)), OpenHistory())
     }
 
     func testGeneralInterestsAreNotLearned() throws {

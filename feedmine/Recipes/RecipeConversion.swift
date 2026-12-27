@@ -5,7 +5,7 @@ import Foundation
 enum RecipeConversion {
     /// What a recipe has no room for. Whoever converts a feed must be able to say it.
     enum LeftOut: Hashable, Sendable {
-        /// Addresses of the collection: past the most a recipe holds, or not web addresses.
+        /// Addresses of the collection: past the most a recipe holds, not of the web, or with a password in them.
         case sources(Int)
         case requiredTerms([String])
         case excludedWords([String])
@@ -24,23 +24,15 @@ enum RecipeConversion {
 
     // MARK: - Curated feeds
 
+    /// - Parameter mediaTypes: the formats the reader left on in the composer. One that is off stays off, whatever
+    ///   the openings have added to its weight.
     static func recipe(
-        name: String, from profile: CuratedProfileDefinition, vocabulary: RecipeVocabulary
+        name: String, from profile: CuratedProfileDefinition, vocabulary: RecipeVocabulary,
+        mediaTypes: Set<MediaType>? = nil
     ) -> FeedRecipe {
-        let off = MediaKind.allValues.filter {
-            profile.weight(for: "media:\($0)") <= FeedRecipeResolver.excludedWeight
-        }
+        let off = formatsOff(in: profile, mediaTypes)
         var from = FeedRecipe.Condition()
         if !off.isEmpty { from.not = FeedRecipe.Condition(media: off) }
-
-        // Four times the weight the old engine gives each key: the same for all, so no source changes place.
-        func weight(_ key: String) -> Double { profile.weight(for: key) * (1 + 3 * profile.confidence(for: key)) }
-        var weights: [String: Double] = [:]
-        for key in profile.weights.keys where !off.contains(where: { key == "media:\($0)" }) {
-            weights[key] = weight(key)
-        }
-        // Every source is either of a country or global, so the difference between the two says it all.
-        weights["region:global", default: 0] += 0.5 * (weight("scope:global") - weight("scope:regional"))
 
         let languages = spoken(profile.languages, vocabulary)
         if languages.count > Limit.languages {
@@ -51,11 +43,44 @@ enum RecipeConversion {
             name: label(name, Limit.name),
             languages: languages.count > Limit.languages ? [] : languages,
             lanes: [FeedRecipe.Lane(name: label(name, Limit.laneName), share: 100, from: from)],
-            prefer: strongest(
-                weights.filter { abs($0.value) >= 0.05 && isPreference($0.key, vocabulary) }.mapValues(Self.weight)
-            ),
-            discovery: rounded(profile.discoveryLevel)
+            prefer: strongest(weights(of: profile, vocabulary, mediaTypes).exact.mapValues(weight)),
+            discovery: rounded(min(1, max(0, profile.discoveryLevel)))
         )
+    }
+
+    /// The weights a profile becomes, before they are rounded, and how much they were shrunk to stay within 3.
+    static func weights(
+        of profile: CuratedProfileDefinition, _ vocabulary: RecipeVocabulary, _ mediaTypes: Set<MediaType>?
+    ) -> (exact: [String: Double], scale: Double) {
+        // Four times the weight the old engine gives each key: the same for all, so no source changes place.
+        func weight(_ key: String) -> Double { profile.weight(for: key) * (1 + 3 * profile.confidence(for: key)) }
+        var weights = Dictionary(uniqueKeysWithValues: profile.weights.keys.map { ($0, weight($0)) })
+        for media in formatsOff(in: profile, mediaTypes) { weights["media:\(media)"] = nil }
+        // Every source is either of a country or global, so the difference between the two says it all.
+        weights["region:global", default: 0] += 0.5 * (weight("scope:global") - weight("scope:regional"))
+        weights = weights.filter { abs($0.value) >= 0.05 && isPreference($0.key, vocabulary) }
+        let scale = scale(for: weights)
+        return (weights.mapValues { $0 * scale }, scale)
+    }
+
+    /// Cutting each weight at 3 would make equals of what the reader likes most. Shrinking all of them together
+    /// keeps the order.
+    static func scale(for weights: [String: Double]) -> Double {
+        let most = weights.values.map(abs).max() ?? 0
+        return most > 3 ? 3 / most : 1
+    }
+
+    private static func formatsOff(in profile: CuratedProfileDefinition, _ on: Set<MediaType>?) -> [String] {
+        MediaKind.allValues.filter { media in
+            let type: MediaType? = switch media {
+            case MediaKind.text.rawValue: .article
+            case MediaKind.audio.rawValue: .podcast
+            case MediaKind.video.rawValue: .video
+            default: nil
+            }
+            if let on, let type, !on.contains(type) { return true }
+            return profile.weight(for: "media:\(media)") <= FeedRecipeResolver.excludedWeight
+        }
     }
 
     /// The recipe as the old engine reads it. That engine knows no lanes: of several it sees the feed's preferences
@@ -103,7 +128,7 @@ enum RecipeConversion {
         var isEmpty = false
 
         if let region = definition.region {
-            if vocabulary.accepts(region, for: .region) { from.region = [region] } else { leftOut.append(.region(region)) }
+            if let known = knownRegion(region, vocabulary) { from.region = [known] } else { leftOut.append(.region(region)) }
         }
         switch FeedLoader.ContentType(rawValue: definition.contentType) ?? .all {
         case .all: break
@@ -237,8 +262,22 @@ enum RecipeConversion {
             .filter { vocabulary.accepts($0, for: .language) }
     }
 
-    /// The reader itself is asked, so that what is an address is written in one place.
+    /// The region, or the nearest one around it: the schema has countries and not their states.
+    private static func knownRegion(_ region: String, _ vocabulary: RecipeVocabulary) -> String? {
+        var parts = region.split(separator: "/")
+        while !parts.isEmpty {
+            let known = parts.joined(separator: "/")
+            if vocabulary.accepts(known, for: .region) { return known }
+            parts.removeLast()
+        }
+        return nil
+    }
+
+    /// The reader itself is asked, so that what is an address is written in one place. One with a name and a password
+    /// in it stays on the phone: recipes are shared.
     private static func isAddress(_ text: String, _ vocabulary: RecipeVocabulary) -> Bool {
+        let host = text.components(separatedBy: "://").dropFirst().joined(separator: "://").prefix { !"/?#".contains($0) }
+        guard !host.contains("@") else { return false }
         let lane = FeedRecipe.Lane(name: "-", share: 1, from: FeedRecipe.Condition(sources: [text]))
         let recipe = FeedRecipe(name: "-", lanes: [lane])
         return (try? RecipeReader.read(Data(recipe.text.utf8), vocabulary: vocabulary)) != nil
