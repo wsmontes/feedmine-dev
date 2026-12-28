@@ -763,9 +763,12 @@ final class V2FullRuntime {
         // The catalogue exists now, so the session that was opened without one can compose. A session
         // that restored a page composes nothing here: supply becoming available is not a reason to
         // replace what the reader is reading (contract I-4/I-7).
-        let owed = owesPageForPlan ? plan.current()?.plan.editorialRevision : nil
+        let current = plan.current()?.plan
+        // These sources may be of the filters before: then the page waits for its own.
+        let pays = owesPageForPlan && current.map { sourceFacts.allow($0.plan) } == true
+        let owed = pays ? current?.editorialRevision : nil
         // Cleared first: a filter that arrives while this one composes owes a page of its own.
-        owesPageForPlan = false
+        if pays { owesPageForPlan = false }
         if owed != nil { owedPagesComposing += 1 }
         await session.supplyStated(owing: owed)
         await settleOnCurrentPlan()
@@ -957,7 +960,16 @@ final class V2FullRuntime {
         // does not arrive after it.
         planChanges += 1
         let change = planChanges
-        guard plan.editorialRevision != self.plan.current()?.plan.editorialRevision else { return }
+        if let current = self.plan.current()?.plan, current.editorialRevision == plan.editorialRevision {
+            // The same page, but what is at hand may be of another selection the reader has been to.
+            guard let sources, sourceFacts.current() != nil, !sourceFacts.allow(current.plan) else { return }
+            sourceFacts.store(sources, recipe: recipe, for: ReaderFilterRule(plan: current.plan))
+            if let descriptors { report = await acquisition.watch(descriptors) }
+            await settleOnCurrentPlan()
+            // With no page at all, one is made now that it can be.
+            await session?.supplyStated()
+            return
+        }
         // Filters restored late, or changed and changed back, may be the ones the stored page was written under.
         var plan = plan
         if let stored = await storedEdition(for: plan.context),

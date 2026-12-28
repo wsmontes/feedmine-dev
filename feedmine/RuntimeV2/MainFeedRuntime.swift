@@ -350,7 +350,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     /// does not own, where the open is the legacy store's own write (see `handle(.opened)`).
     private var sessionReadIntents = 0
 
-    private init(
+    init(
         full: V2FullRuntime?,
         openingFailure: String?,
         router: MainFeedIntentRouter,
@@ -515,6 +515,18 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         let hosts: Set<String>
         let recipe: RecipeOfFeed?
     }
+    /// What says where a feed takes its stories from, taken together with its plan.
+    private struct Selection {
+        let preset: PresetSelector
+        let recipe: FeedRecipe?
+
+        @MainActor init(_ loader: FeedLoader) {
+            preset = loader.activePreset
+            recipe = loader.activeRecipe
+        }
+    }
+    /// The session's own, for while the reader is somewhere the runtime does not compose.
+    private var ownSelection: Selection?
     private let recipes = RecipeCatalogue()
     private var editorialTask: Task<Void, Never>?
     private var isCatalogueObservationAttached = false
@@ -603,6 +615,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         else { return }
         let surface = surfaceContexts.mainFeed(loader: loader)
         guard surface.contextKeyText == claimedSelection else { return }
+        let selection = Selection(loader)
+        ownSelection = selection
         let rule = ReaderFilterRule(plan: surface.plan.plan)
         if rule != full.currentPlan().map({ ReaderFilterRule(plan: $0.plan) }) ?? openingRule {
             turningTo = rule
@@ -617,7 +631,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             // Before the catalogue loads there is nothing to narrow; `startSession` watches it when it does.
             let launch = loader.sourceRegistry.sources.isEmpty
                 ? nil
-                : await self?.launchSources(for: surface.plan.plan, loader: loader)
+                : await self?.launchSources(for: surface.plan.plan, of: selection, loader: loader)
             guard !Task.isCancelled, let self else { return }
             if let launch, case .acquiring = self.sessionState {
                 self.catalogueChanged(to: launch)
@@ -647,7 +661,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
     }
 
     /// The acquisition work for a plan's filters, reused while neither the filters nor the catalogue move.
-    private func launchSources(for plan: FeedPlan, loader: FeedLoader) async -> LaunchSources {
+    private func launchSources(for plan: FeedPlan, of selection: Selection, loader: FeedLoader) async -> LaunchSources {
         let rule = ReaderFilterRule(plan: plan)
         let stamp = catalogueStamp(loader)
         if let ready = launches[rule], stamp == launchesStamp {
@@ -655,7 +669,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             launchDescriptors = ready
             return ready
         }
-        let launch = await workOutSources(for: plan, rule: rule, loader: loader)
+        let launch = await workOutSources(for: plan, of: selection, rule: rule, loader: loader)
         if stamp == catalogueStamp(loader) {
             remember(launch, stamp: stamp)
             launchDescriptors = launch
@@ -700,7 +714,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 if let ready = self.launches[rule], stamp == self.launchesStamp {
                     launch = ready
                 } else {
-                    launch = await self.workOutSources(for: plan.plan, rule: rule, loader: loader)
+                    launch = await self.workOutSources(for: plan.plan, of: Selection(loader), rule: rule, loader: loader)
                     guard !Task.isCancelled, stamp == self.catalogueStamp(loader) else { return }
                     self.remember(launch, stamp: stamp)
                 }
@@ -709,18 +723,19 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         }
     }
 
-    private func workOutSources(for plan: FeedPlan, rule: ReaderFilterRule, loader: FeedLoader) async -> LaunchSources {
+    private func workOutSources(
+        for plan: FeedPlan, of selection: Selection, rule: ReaderFilterRule, loader: FeedLoader
+    ) async -> LaunchSources {
         var preset: PresetSources?
         do {
-            preset = try await loader.presetSources()
+            preset = try await loader.presetSources(of: selection.preset, recipe: selection.recipe)
         } catch {
             Log.feed.error("runtime-v2 preset-sources-unreadable error=\(String(describing: error))")
         }
         var recipe: RecipeOfFeed?
         if case .recipe(let asked) = preset {
-            // Named by what was compiled: the feed may have another recipe by the time this ends.
             recipe = RecipeOfFeed(
-                identity: loader.activePreset.identity(digest: asked.digest),
+                identity: selection.preset.identity(digest: asked.digest),
                 compiled: await recipes.compiled(asked, registry: loader.sourceRegistry)
             )
         }
@@ -799,6 +814,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         sessionStartCount += 1
         turningTo = nil
         openingRule = ReaderFilterRule(plan: surface.plan.plan)
+        ownSelection = Selection(loader)
         opensOnAnotherPage = false
         awaitsTopics = false
         refreshEnded()
@@ -848,6 +864,17 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         }
     }
 
+    /// The plan of the session `surface` opened: what the loader asks for, or what the session runs on while the loader
+    /// is on another selection.
+    private func ownPlan(_ full: V2FullRuntime, _ surface: FeedSurfaceContext, _ loader: FeedLoader) -> ResolvedFeedPlan {
+        let asked = surfaceContexts.mainFeed(loader: loader)
+        guard asked.contextKeyText != surface.contextKeyText else {
+            ownSelection = Selection(loader)
+            return asked.plan
+        }
+        return full.currentPlan() ?? surface.plan
+    }
+
     /// Hands the running session the sources it acquires from, now and again whenever they change.
     private func followCatalogue(full: V2FullRuntime, surface: FeedSurfaceContext, loader: FeedLoader) {
         catalogueTask?.cancel()
@@ -875,30 +902,30 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                 try? await Task.sleep(for: .milliseconds(20))
                 guard !Task.isCancelled else { return }
             }
-            // One that moves while its sources are being worked out is read again.
-            var rule: ReaderFilterRule
-            var launch: LaunchSources
-            repeat {
-                let plan = self.surfaceContexts.mainFeed(loader: loader).plan.plan
-                rule = ReaderFilterRule(plan: plan)
-                launch = await self.launchSources(for: plan, loader: loader)
-                guard !Task.isCancelled else { return }
-            } while rule != ReaderFilterRule(plan: self.surfaceContexts.mainFeed(loader: loader).plan.plan)
-            FeedMetrics.stopwatch("sources ready")
-            // The session opened on the plan of the moment it started, and a change that landed while it was
-            // opening had no session to reach.
-            let latest = self.surfaceContexts.mainFeed(loader: loader)
-            if latest.contextKeyText == surface.contextKeyText, full.currentPlan()?.plan != latest.plan.plan {
-                await full.planReplaced(latest.plan)
-            }
-            if full.owesPageForPlan { self.opensOnAnotherPage = true }
-            self.awaitsTopics = false
             await full.reportArrivals { [weak self] arrival in
                 Task { @MainActor in self?.arrivals.add(arrival) }
             }
             await full.reportSitesDown { [weak self] sites in
                 Task { @MainActor in self?.sitesDownChanged(to: sites) }
             }
+            // A filter that moves meanwhile is read again, up to the moment of the watch: sources of the one before
+            // would take the place of its own.
+            var launch: LaunchSources
+            repeat {
+                let plan = self.ownPlan(full, surface, loader).plan
+                launch = await self.launchSources(for: plan, of: self.ownSelection ?? Selection(loader), loader: loader)
+                guard !Task.isCancelled else { return }
+                // The session opened on the plan of the moment it started, and a change that landed while it was
+                // opening had no session to reach.
+                let latest = self.ownPlan(full, surface, loader)
+                if launch.rule == ReaderFilterRule(plan: latest.plan), full.currentPlan()?.plan != latest.plan {
+                    await full.planReplaced(latest)
+                    guard !Task.isCancelled else { return }
+                }
+            } while launch.rule != ReaderFilterRule(plan: self.ownPlan(full, surface, loader).plan)
+            FeedMetrics.stopwatch("sources ready")
+            if full.owesPageForPlan { self.opensOnAnotherPage = true }
+            self.awaitsTopics = false
             self.presentation.sourcesChanged()
             await full.watch(
                 descriptors: launch.descriptors,

@@ -1141,15 +1141,24 @@ final class CuratedFeedStore {
     }
 
     /// Now, without waiting: the feed the app opens with is one row, and nothing else is reading.
-    /// Read once more when it fails.
+    /// Read once more when it fails. `nil` when there is no such feed; one this version cannot read is an error.
     func recipe(id: Int64) throws -> FeedRecipe? {
-        let read = { try self.db.read { try Self.rows($0, id: id).first.flatMap(Self.feed(from:))?.recipe } }
+        let read = { try self.db.read { try Self.rows($0, id: id).first } }
+        var row: Row?
         do {
-            return try read()
+            row = try read()
         } catch {
             Log.db.error("Curated feed \(id) could not be read, trying once more: \(error)")
-            return try read()
+            row = try read()
         }
+        guard let row else { return nil }
+        guard let feed = Self.feed(from: row) else { throw CuratedFeedError.invalidDefinition }
+        return feed.recipe
+    }
+
+    /// Whether the feed is stored, readable or not.
+    func hasFeed(id: Int64) async throws -> Bool {
+        try await db.read { try !Self.rows($0, id: id).isEmpty }
     }
 
     /// Always a new feed: one with the same name gets a number after it, and the first is left as it is.

@@ -1022,7 +1022,9 @@ final class FeedLoader {
 
     var presetSourcesRevision: Int { store.presetSourcesRevision }
 
-    func presetSources() async throws -> PresetSources? { try await store.presetSources() }
+    func presetSources(of preset: PresetSelector, recipe: FeedRecipe?) async throws -> PresetSources? {
+        try await store.presetSources(of: preset, recipe: recipe)
+    }
 
     /// Change the active preset and trigger a feed reload with new scoring.
     func setActivePreset(_ preset: PresetSelector) {

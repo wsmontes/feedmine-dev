@@ -5279,18 +5279,18 @@ final class FeedStore {
     /// Moves when the sources a preset stands for do, without the preset itself changing.
     private(set) var presetSourcesRevision = 0
 
-    /// The sources the active preset narrows the feed to, or `nil` when it narrows nothing.
-    func presetSources() async throws -> PresetSources? {
-        switch activePreset {
+    /// The sources a preset narrows the feed to, or `nil` when it narrows nothing.
+    func presetSources(of preset: PresetSelector, recipe: FeedRecipe?) async throws -> PresetSources? {
+        switch preset {
         case .collection(let id, _):
             let members = try await sourceCollectionStore.members(collectionID: id)
             return .members(members.map { registry.source(forURL: $0.sourceURL) ?? sourceReference(for: $0).feedSource })
         case .curatedFeed:
-            return activeRecipe.map(PresetSources.recipe)
+            return recipe.map(PresetSources.recipe)
         case .editorial(.everything), .everything, .lastClicked, .smartFeed:
             return nil
         case .editorial:
-            return .preferred(by: activePreset)
+            return .preferred(by: preset)
         }
     }
 
@@ -5335,7 +5335,7 @@ final class FeedStore {
         case .curatedFeed(let curatedFeedID, _):
             var isGone = false
             do {
-                isGone = try await curatedFeedStore.curatedFeed(id: curatedFeedID) == nil
+                isGone = try await !curatedFeedStore.hasFeed(id: curatedFeedID)
             } catch {
                 Log.db.error("Curated feed \(curatedFeedID) could not be looked up and stays open: \(error)")
             }

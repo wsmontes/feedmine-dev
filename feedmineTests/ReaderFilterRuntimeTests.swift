@@ -579,6 +579,89 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         await fixture.full.teardown()
     }
 
+    /// A box draws the reader's own posts, and the feed left behind goes on without them.
+    func testAFeedKeepsItsSourcesAfterAVisitToABox() async throws {
+        try await visitBeforeTheCatalogue(leaving: { open in
+            open.loader.selectedBookmarkListID = open.store.bookmarkStore.defaultListID()
+        }, returning: { $0.loader.selectedBookmarkListID = nil })
+    }
+
+    func testAFeedKeepsItsSourcesAfterAVisitToASmartFeed() async throws {
+        var mine = PresetSelector.everything
+        try await visitBeforeTheCatalogue(leaving: { open in
+            mine = open.store.activePreset
+            let smart = try await open.store.createSmartFeed(
+                name: "Goals", query: "goals", includeSources: true, includeContents: true
+            )
+            open.store.setPreset(.smartFeed(smartFeedID: smart.id, smartFeedName: smart.name))
+        }, returning: { $0.store.setPreset(mine) })
+    }
+
+    /// The catalogue arrives while the reader is away from the feed whose session is open.
+    private func visitBeforeTheCatalogue(
+        leaving: (OpenFeed) async throws -> Void, returning: (OpenFeed) -> Void
+    ) async throws {
+        let open = try await openFeed(FeedRecipe(name: "Mine", lanes: [lane("All", 1, .init())]))
+        open.store.registry.sources = []
+        let context = open.plan.context
+        let fixture = try await RunningFixture(plan: try plan())
+        defer { fixture.close() }
+        let runtime = MainFeedRuntime(full: fixture.full, openingFailure: nil, router: MainFeedIntentRouter())
+        LegacyAcquisitionGate.close()
+        defer { runtime.stop() }
+        runtime.attach(loader: open.loader)
+        try await leaving(open)
+        XCTAssertNotEqual(open.plan.context, context)
+
+        open.store.registry.sources = [fixture.english, fixture.spanish]
+        func isWatching() -> Bool { if case .acquiring = runtime.sessionState { true } else { false } }
+        let deadline = Date().addingTimeInterval(10)
+        while !isWatching(), Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(isWatching())
+
+        returning(open)
+        XCTAssertEqual(open.plan.context, context)
+        func titles() throws -> [String] {
+            guard let edition = try fixture.repository.activeEdition(for: context) else { return [] }
+            return try fixture.repository.cards(in: edition.editionID).compactMap(\.payload.title)
+        }
+        let first = Date().addingTimeInterval(5)
+        while try titles().isEmpty, Date() < first { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(try titles().count, 2)
+
+        fixture.publishNews()
+        await fixture.full.refresh()
+        XCTAssertEqual(
+            Set(try titles()), ["Another example post in English", "Otra noticia de ejemplo en español"]
+        )
+        await fixture.full.teardown()
+    }
+
+    /// The sources of the filters before arrive last: the page of the new ones stays owed until its own do.
+    func testSourcesThatArriveLateDoNotPayTheOwedPage() async throws {
+        let recipe = FeedRecipe(name: "All", lanes: [lane("All", 1, .init())])
+        let all = try plan(preset: identity(recipe)), spanish = try plan(languages: ["es"], preset: identity(recipe))
+        let fixture = try await RunningFixture(plan: all)
+        defer { fixture.close() }
+        let compiled = RecipeOfFeed(
+            identity: identity(recipe),
+            compiled: await RecipeCatalogue.compile(recipe, sources: [fixture.english, fixture.spanish])
+        )
+        await fixture.full.planReplaced(spanish)
+        await fixture.full.watch(
+            descriptors: fixture.descriptors, sources: fixture.sources, recipe: compiled, for: ReaderFilterRule(plan: all.plan)
+        ) { _ in }
+        XCTAssertTrue(fixture.full.owesPageForPlan)
+
+        await fixture.full.planReplaced(
+            spanish, descriptors: fixture.descriptors, sources: [fixture.spanish.id: fixture.spanish], recipe: compiled
+        )
+        XCTAssertFalse(fixture.full.owesPageForPlan)
+        let edition = try XCTUnwrap(try fixture.repository.activeEdition(for: all.context))
+        XCTAssertEqual(edition.editorialRevision, spanish.editorialRevision)
+        await fixture.full.teardown()
+    }
+
     private final class ReadCount: @unchecked Sendable {
         private let lock = NSLock()
         private var count = 0
@@ -725,6 +808,28 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         reopened.setActivePreset(mine)
         XCTAssertEqual(reopened.activePreset, mine)
         XCTAssertEqual(reopened.activeRecipe, open.feed.recipe)
+    }
+
+    /// Written by a newer version, for example. It is still in the database, and may be read again one day.
+    func testAFeedOfANewerVersionIsNotForgotten() async throws {
+        let user = try UserStateStore(inMemory: true)
+        let open = try await openFeed(twoLanes, userState: user)
+        let mine = open.store.activePreset
+        let newer = open.feed.recipe.text.replacingOccurrences(of: "\"version\": 1", with: "\"version\": 99")
+        XCTAssertNotEqual(newer, open.feed.recipe.text)
+        try await user.db.write { try $0.execute(sql: "UPDATE curated_feed SET open_recipe = ?", arguments: [newer]) }
+
+        await open.store.rebuildPresetMultipliers()
+        XCTAssertEqual(open.store.activePreset, mine)
+        let reopened = FeedLoader(store: try FeedStore(inMemory: true, userState: user))
+        XCTAssertEqual(reopened.activePreset, .opening)
+        XCTAssertNil(reopened.activeRecipe)
+        XCTAssertEqual(Settings.activePreset, mine)
+
+        // One that was deleted is gone.
+        try await user.db.write { try $0.execute(sql: "DELETE FROM curated_feed") }
+        await open.store.rebuildPresetMultipliers()
+        XCTAssertEqual(open.store.activePreset, .everything)
     }
 
     func testAFeedIsReadOnceMoreWhenTheFirstReadFails() async throws {
