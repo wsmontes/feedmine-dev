@@ -15,12 +15,13 @@ enum RecipeWriter {
     private indirect enum Node {
         case number(Double)
         case text(String)
+        case flag(Bool)
         case list([Node])
         case object([(key: String, value: Node)])
 
         var isPlain: Bool {
             switch self {
-            case .number, .text: true
+            case .number, .text, .flag: true
             case .list, .object: false
             }
         }
@@ -33,9 +34,10 @@ enum RecipeWriter {
         if named { fields.append(("name", .text(recipe.name))) }
         fields += texts("languages", recipe.languages)
         fields.append(("lanes", .list(recipe.lanes.map(node))))
-        fields += weights(recipe.prefer)
+        fields += weights("prefer", recipe.prefer)
         fields += number("discovery", recipe.discovery)
         fields += exclusion(recipe.exclude)
+        fields += look(recipe.look)
         var written = ""
         write(.object(fields), indent: "", into: &written)
         return written
@@ -44,8 +46,8 @@ enum RecipeWriter {
     private static func node(_ lane: FeedRecipe.Lane) -> Node {
         .object(
             [("name", .text(lane.name)), ("share", .number(lane.share)), ("from", node(lane.from))]
-                + texts("languages", lane.languages) + exclusion(lane.exclude) + weights(lane.prefer)
-                + number("discovery", lane.discovery)
+                + texts("languages", lane.languages) + exclusion(lane.exclude) + weights("prefer", lane.prefer)
+                + number("discovery", lane.discovery) + look(lane.look)
         )
     }
 
@@ -58,14 +60,103 @@ enum RecipeWriter {
         fields += texts("media", condition.media)
         fields += texts("nature", condition.nature)
         fields += texts("activity", condition.activity)
-        fields += number("minQuality", condition.minQuality.map(Double.init))
+        fields += number("minQuality", condition.minQuality)
         fields += texts("sources", condition.sources)
         fields += texts("about", condition.about)
-        fields += number("maxAgeHours", condition.maxAgeHours.map(Double.init))
+        fields += number("maxAgeHours", condition.maxAgeHours)
         if !condition.all.isEmpty { fields.append(("all", .list(condition.all.map(node)))) }
         if !condition.any.isEmpty { fields.append(("any", .list(condition.any.map(node)))) }
         if let not = condition.not { fields.append(("not", node(not))) }
         return .object(fields)
+    }
+
+    private static func look(_ look: FeedLook?) -> [(key: String, value: Node)] {
+        guard let look else { return [] }
+        var fields = text("base", look.base?.rawValue)
+        fields += number("image", look.image)
+        fields += number("density", look.density)
+        fields += number("boldness", look.boldness)
+        fields += number("variety", look.variety)
+        fields += object(
+            "rhythm",
+            number("opening", look.rhythm.opening) + number("rest", look.rhythm.rest)
+                + number("settleAfter", look.rhythm.settleAfter) + number("peakEvery", look.rhythm.peakEvery)
+        )
+        fields += object("sets", number("reach", look.reach))
+        fields += weights("forms", look.forms)
+        fields += texts("never", look.never)
+        if !look.rules.isEmpty {
+            fields.append(("rules", .list(look.rules.map { rule in
+                // Both halves always: an empty one still says what the rule does.
+                .object([("when", node(rule.when)), ("use", .list(rule.use.map(Node.text)))])
+            })))
+        }
+        fields += object("custom", look.custom.sorted { $0.key < $1.key }.map { ($0.key, node($0.value)) })
+        fields += weights("prefer", look.prefer)
+        return object("look", fields)
+    }
+
+    private static func node(_ condition: StoryCondition) -> Node {
+        var fields = texts("topic", condition.topic)
+        fields += texts("media", condition.media)
+        fields += texts("picture", condition.picture)
+        fields += texts("shape", condition.shape)
+        fields += texts("shows", condition.shows)
+        fields += texts("names", condition.names)
+        fields += number("titleOver", condition.titleOver)
+        fields += number("titleUnder", condition.titleUnder)
+        fields += number("longerThan", condition.longerThan)
+        if !condition.all.isEmpty { fields.append(("all", .list(condition.all.map(node)))) }
+        if !condition.any.isEmpty { fields.append(("any", .list(condition.any.map(node)))) }
+        if let not = condition.not { fields.append(("not", node(not))) }
+        return .object(fields)
+    }
+
+    private static func node(_ form: CustomForm) -> Node {
+        var fields = text("name", form.name)
+        fields += text("arrange", form.arrange?.rawValue)
+        fields += number("count", form.count)
+        fields += number("columns", form.columns)
+        fields += flag("lead", form.lead)
+        switch form.picture {
+        case nil: break
+        case .noPicture: fields += flag("picture", false)
+        case .styled(let style):
+            // Written even when empty: it asks for a picture.
+            var pieces = text("shape", style.shape?.rawValue)
+            pieces += text("focus", style.focus?.rawValue)
+            pieces += text("size", style.size?.rawValue)
+            pieces += text("frame", style.frame?.rawValue)
+            pieces += number("tilt", style.tilt)
+            fields.append(("picture", .object(pieces)))
+        }
+        if let title = form.title {
+            fields += object(
+                "title",
+                text("place", title.place?.rawValue) + text("size", title.size?.rawValue)
+                    + text("align", title.align?.rawValue)
+            )
+        }
+        fields += text("background", form.background)
+        fields += text("measure", form.measure?.rawValue)
+        fields += number("energy", form.energy)
+        fields += number("weight", form.weight)
+        if let needs = form.needs, needs != StoryCondition() { fields.append(("needs", node(needs))) }
+        fields += text("why", form.why)
+        return .object(fields)
+    }
+
+    /// Left out when nothing is in it.
+    private static func object(_ key: String, _ fields: [(key: String, value: Node)]) -> [(key: String, value: Node)] {
+        fields.isEmpty ? [] : [(key, .object(fields))]
+    }
+
+    private static func text(_ key: String, _ value: String?) -> [(key: String, value: Node)] {
+        value.map { [(key, .text($0))] } ?? []
+    }
+
+    private static func flag(_ key: String, _ value: Bool?) -> [(key: String, value: Node)] {
+        value.map { [(key, .flag($0))] } ?? []
     }
 
     private static func texts(_ key: String, _ values: [String]) -> [(key: String, value: Node)] {
@@ -76,14 +167,18 @@ enum RecipeWriter {
         value.map { [(key, .number($0))] } ?? []
     }
 
-    private static func weights(_ prefer: [String: Double]) -> [(key: String, value: Node)] {
-        let entries = prefer.filter { $0.value != 0 }.sorted { $0.key < $1.key }
-        return entries.isEmpty ? [] : [("prefer", .object(entries.map { ($0.key, .number($0.value)) }))]
+    private static func number(_ key: String, _ value: Int?) -> [(key: String, value: Node)] {
+        number(key, value.map(Double.init))
+    }
+
+    private static func weights(_ key: String, _ weights: [String: Double]) -> [(key: String, value: Node)] {
+        let entries = weights.filter { $0.value != 0 }.sorted { $0.key < $1.key }
+        return object(key, entries.map { ($0.key, .number($0.value)) })
     }
 
     private static func exclusion(_ exclude: FeedRecipe.Exclusion) -> [(key: String, value: Node)] {
         let fields = (exclude.matching.map { [("matching", node($0))] } ?? []) + texts("words", exclude.words)
-        return fields.isEmpty ? [] : [("exclude", .object(fields))]
+        return object("exclude", fields)
     }
 
     private static func write(_ node: Node, indent: String, into text: inout String) {
@@ -94,6 +189,8 @@ enum RecipeWriter {
             text += value == value.rounded() && abs(value) < 1e15 ? String(Int(value)) : String(value)
         case .text(let value):
             write(value, into: &text)
+        case .flag(let value):
+            text += String(value)
         case .list(let items) where items.allSatisfy(\.isPlain):
             // Plain values share a line: a recipe is read on a phone.
             text += "["
