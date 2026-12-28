@@ -47,7 +47,7 @@ enum RecipeWriter {
         .object(
             [("name", .text(lane.name)), ("share", .number(lane.share)), ("from", node(lane.from))]
                 + texts("languages", lane.languages) + exclusion(lane.exclude) + weights("prefer", lane.prefer)
-                + number("discovery", lane.discovery) + look(lane.look)
+                + number("discovery", lane.discovery) + look(lane.look?.ofALane, keepingZeros: true)
         )
     }
 
@@ -70,7 +70,8 @@ enum RecipeWriter {
         return .object(fields)
     }
 
-    private static func look(_ look: FeedLook?) -> [(key: String, value: Node)] {
+    /// `keepingZeros` in a lane, where a weight of 0 cancels the feed's.
+    private static func look(_ look: FeedLook?, keepingZeros: Bool = false) -> [(key: String, value: Node)] {
         guard let look else { return [] }
         var fields = text("base", look.base?.rawValue)
         fields += number("image", look.image)
@@ -83,7 +84,7 @@ enum RecipeWriter {
                 + number("settleAfter", look.rhythm.settleAfter) + number("peakEvery", look.rhythm.peakEvery)
         )
         fields += object("sets", number("reach", look.reach))
-        fields += weights("forms", look.forms)
+        fields += weights("forms", look.forms, keepingZeros: keepingZeros)
         fields += texts("never", look.never)
         if !look.rules.isEmpty {
             fields.append(("rules", .list(look.rules.map { rule in
@@ -92,7 +93,7 @@ enum RecipeWriter {
             })))
         }
         fields += object("custom", look.custom.sorted { $0.key < $1.key }.map { ($0.key, node($0.value)) })
-        fields += weights("prefer", look.prefer)
+        fields += weights("prefer", look.prefer, keepingZeros: keepingZeros)
         return object("look", fields)
     }
 
@@ -122,13 +123,12 @@ enum RecipeWriter {
         case nil: break
         case .noPicture: fields += flag("picture", false)
         case .styled(let style):
-            // Written even when empty: it asks for a picture.
             var pieces = text("shape", style.shape?.rawValue)
             pieces += text("focus", style.focus?.rawValue)
             pieces += text("size", style.size?.rawValue)
             pieces += text("frame", style.frame?.rawValue)
             pieces += number("tilt", style.tilt)
-            fields.append(("picture", .object(pieces)))
+            fields += object("picture", pieces)
         }
         if let title = form.title {
             fields += object(
@@ -141,7 +141,7 @@ enum RecipeWriter {
         fields += text("measure", form.measure?.rawValue)
         fields += number("energy", form.energy)
         fields += number("weight", form.weight)
-        if let needs = form.needs, needs != StoryCondition() { fields.append(("needs", node(needs))) }
+        if let needs = form.needs { fields.append(("needs", node(needs))) }
         fields += text("why", form.why)
         return .object(fields)
     }
@@ -171,8 +171,10 @@ enum RecipeWriter {
         number(key, value.map(Double.init))
     }
 
-    private static func weights(_ key: String, _ weights: [String: Double]) -> [(key: String, value: Node)] {
-        let entries = weights.filter { $0.value != 0 }.sorted { $0.key < $1.key }
+    private static func weights(
+        _ key: String, _ weights: [String: Double], keepingZeros: Bool = false
+    ) -> [(key: String, value: Node)] {
+        let entries = weights.filter { keepingZeros || $0.value != 0 }.sorted { $0.key < $1.key }
         return object(key, entries.map { ($0.key, .number($0.value)) })
     }
 

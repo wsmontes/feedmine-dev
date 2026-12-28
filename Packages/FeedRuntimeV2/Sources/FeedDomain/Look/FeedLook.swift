@@ -79,11 +79,24 @@ public struct FeedLook: Hashable, Codable, Sendable {
     )
     public static let cards = FeedLook(base: .cards)
 
+    /// This look without `variety`, `rhythm` and `reach`: they belong to the whole feed, so a lane has none.
+    var ofALane: FeedLook {
+        var own = self
+        own.variety = nil
+        own.rhythm = Rhythm()
+        own.reach = nil
+        return own
+    }
+
     /// False when the feed is the cards alone, with nothing to choose. Ask a look already filled: one that says no
     /// `base` of its own has not been told it is the cards.
     public var composes: Bool { base != .cards || !rules.isEmpty }
 
-    /// This look with what it leaves out taken from `below`. `never` and `rules` are replaced whole when said;
+    /// A lane's look over its feed's, already filled or not.
+    public func filledAsLane(over feed: FeedLook) -> FeedLook { ofALane.filled(over: feed) }
+
+    /// This look with what it leaves out taken from `below`: the feed's over the app's. A lane's is
+    /// `filledAsLane(over:)`. `never` and `rules` are replaced whole when said;
     /// `forms`, `custom` and `prefer` are joined key by key.
     public func filled(over below: FeedLook) -> FeedLook {
         FeedLook(
@@ -224,8 +237,8 @@ public struct CustomForm: Hashable, Codable, Sendable {
     /// The first story is larger.
     public var lead: Bool?
     /// Nil: not said, which is not the same as no picture.
-    public var picture: Picture?
-    public var title: TitleStyle?
+    public var picture: Picture? { didSet { picture = picture.unless(.styled(PictureStyle())) } }
+    public var title: TitleStyle? { didSet { title = title.unless(TitleStyle()) } }
     /// As written: "paper", "picture", "black", "white" or "#rrggbb".
     public var background: String?
     public var measure: Measure?
@@ -233,7 +246,7 @@ public struct CustomForm: Hashable, Codable, Sendable {
     public var energy: Double?
     /// How strong a candidate it is beside the other forms.
     public var weight: Double?
-    public var needs: StoryCondition?
+    public var needs: StoryCondition? { didSet { needs = needs.unless(StoryCondition()) } }
     /// Said to the reader who asks why a page came out this way.
     public var why: String?
 
@@ -248,13 +261,18 @@ public struct CustomForm: Hashable, Codable, Sendable {
         self.count = count
         self.columns = columns
         self.lead = lead
-        self.picture = picture
-        self.title = title
+        self.picture = picture.unless(.styled(PictureStyle()))
+        self.title = title.unless(TitleStyle())
         self.background = background
         self.measure = measure
         self.energy = energy
         self.weight = weight
-        self.needs = needs
+        self.needs = needs.unless(StoryCondition())
         self.why = why
     }
+}
+
+extension Optional where Wrapped: Equatable {
+    /// A part with nothing in it is one not said: it is not written, so it would not be read back.
+    func unless(_ empty: Wrapped) -> Wrapped? { self == empty ? nil : self }
 }

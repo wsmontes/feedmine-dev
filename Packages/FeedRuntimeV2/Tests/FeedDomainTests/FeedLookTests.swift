@@ -190,12 +190,12 @@ final class FeedLookTests: XCTestCase {
         )
     }
 
-    /// A picture left unsaid, one refused and one asked for with nothing particular are three different things.
+    /// A picture left unsaid, one refused and one described are three different things.
     func testAFormTellsNoPictureFromAPictureNotSaid() {
         func written(_ form: CustomForm) -> String { recipe(look: FeedLook(custom: ["a": form])).text }
         XCTAssertTrue(written(CustomForm()).contains(#""a": {}"#))
         XCTAssertTrue(written(CustomForm(picture: .noPicture)).contains(#""picture": false"#))
-        XCTAssertTrue(written(CustomForm(picture: .styled(.init()))).contains(#""picture": {}"#))
+        XCTAssertTrue(written(CustomForm(picture: .styled(.init(size: .full)))).contains(#""size": "full""#))
     }
 
     func testPartsThatSayNothingAreNotWritten() {
@@ -275,6 +275,76 @@ final class FeedLookTests: XCTestCase {
         // A form is taken whole: the pieces of the one below do not leak into it.
         XCTAssertEqual(filled.custom, ["a": CustomForm(count: 2), "b": CustomForm(name: "kept")])
         XCTAssertEqual(filled.prefer, ["tone:bold": -2, "size:large": 1])
+    }
+
+    func testALaneUndoesAWeightOfTheFeedWithAZero() {
+        let feed = FeedLook(forms: ["plates": 1.5], prefer: ["tone:bold": 1])
+        for lane in [FeedLook(forms: ["plates": 0]), FeedLook(prefer: ["tone:bold": 0])] {
+            let undone = recipe(look: feed, lane: lane)
+            XCTAssertNotEqual(undone.text, recipe(look: feed).text)
+            XCTAssertNotEqual(undone.digest, recipe(look: feed).digest)
+        }
+        let lane = FeedLook(forms: ["plates": 0], prefer: ["tone:bold": 0])
+        XCTAssertTrue(recipe(look: feed, lane: lane).text.contains("""
+              "look": {
+                "forms": {
+                  "plates": 0
+                },
+                "prefer": {
+                  "tone:bold": 0
+                }
+              }
+        """))
+        let filled = lane.filledAsLane(over: feed)
+        XCTAssertEqual(filled.forms, ["plates": 0])
+        XCTAssertEqual(filled.prefer, ["tone:bold": 0])
+    }
+
+    func testALaneDoesNotWriteWhatBelongsToTheWholeFeed() {
+        let lane = FeedLook(image: 1, variety: 0.1, rhythm: .init(opening: 0.2), reach: 5)
+        XCTAssertEqual(recipe(lane: lane).text, recipe(lane: FeedLook(image: 1)).text)
+        let onlyTheFeeds = FeedLook(variety: 0.1, rhythm: .init(rest: 0.2), reach: 5)
+        XCTAssertEqual(recipe(lane: onlyTheFeeds).text, recipe().text)
+    }
+
+    func testALaneDoesNotChangeWhatBelongsToTheWholeFeed() {
+        let lane = FeedLook(image: 1, variety: 0.1, rhythm: .init(opening: 0.2), reach: 5)
+        var expected = FeedLook.magazine
+        expected.image = 1
+        XCTAssertEqual(lane.filledAsLane(over: .magazine), expected)
+        // Not even where the feed leaves them unsaid.
+        XCTAssertEqual(lane.filledAsLane(over: .cards), FeedLook(base: .cards, image: 1))
+        // The feed's own look over the app's does change them.
+        let feed = lane.filled(over: .magazine)
+        XCTAssertEqual(feed.variety, 0.1)
+        XCTAssertEqual(feed.rhythm.opening, 0.2)
+        XCTAssertEqual(feed.reach, 5)
+    }
+
+    func testAnEmptyPartIsOneNotSaid() {
+        XCTAssertEqual(recipe(look: FeedLook(), lane: FeedLook()), recipe())
+        let empty = CustomForm(picture: .styled(.init()), title: .init(), needs: StoryCondition())
+        XCTAssertEqual(empty, CustomForm())
+        XCTAssertNil(empty.picture)
+        XCTAssertNil(empty.title)
+        XCTAssertNil(empty.needs)
+    }
+
+    func testAPartEmptiedLaterIsOneNotSaid() {
+        var changed = recipe(look: FeedLook(image: 1), lane: FeedLook(image: 1))
+        changed.look?.image = nil
+        changed.lanes[0].look?.image = nil
+        XCTAssertEqual(changed, recipe())
+        var form = CustomForm(
+            picture: .styled(.init(tilt: 1)), title: .init(size: .huge), needs: .init(media: ["video"]))
+        form.picture = .styled(.init())
+        form.title?.size = nil
+        form.needs?.media = []
+        XCTAssertEqual(form, CustomForm())
+        form.picture = .noPicture
+        form.needs = StoryCondition(not: StoryCondition())
+        XCTAssertEqual(form.picture, .noPicture)
+        XCTAssertNotNil(form.needs)
     }
 
     func testCardsWithoutRulesDoNotCompose() {

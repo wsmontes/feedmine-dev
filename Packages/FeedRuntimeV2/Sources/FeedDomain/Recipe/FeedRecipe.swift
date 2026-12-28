@@ -17,7 +17,7 @@ public struct FeedRecipe: Hashable, Sendable {
     public var discovery: Double?
     public var exclude: Exclusion
     /// Nil: the app's.
-    public var look: FeedLook?
+    public var look: FeedLook? { didSet { look = look.unless(FeedLook()) } }
 
     public init(
         name: String, languages: [String] = [], lanes: [Lane], prefer: [String: Double] = [:],
@@ -29,7 +29,7 @@ public struct FeedRecipe: Hashable, Sendable {
         self.prefer = prefer
         self.discovery = discovery
         self.exclude = exclude
-        self.look = look
+        self.look = look.unless(FeedLook())
     }
 
     public struct Lane: Hashable, Sendable {
@@ -46,7 +46,7 @@ public struct FeedRecipe: Hashable, Sendable {
         /// Nil: the feed's.
         public var discovery: Double?
         /// What it says replaces the feed's. Nil: the feed's.
-        public var look: FeedLook?
+        public var look: FeedLook? { didSet { look = look.unless(FeedLook()) } }
 
         public init(
             name: String, share: Double, from: Condition = Condition(), languages: [String] = [],
@@ -60,7 +60,7 @@ public struct FeedRecipe: Hashable, Sendable {
             self.exclude = exclude
             self.prefer = prefer
             self.discovery = discovery
-            self.look = look
+            self.look = look.unless(FeedLook())
         }
     }
 
