@@ -198,6 +198,18 @@ final class LookReaderTests: XCTestCase {
                        ["look.never[0]", "look.rules[0].use[0]"])
     }
 
+    /// What else a list with something other than text holds is not known, so nothing is concluded from it.
+    func testAValueThatIsNotTextIsTheOnlyProblem() {
+        func found(_ look: String) -> [String] { problems(recipe(look: look)).map(\.path) }
+        XCTAssertEqual(found(#"{"never":["plates"],"rules":[{"when":{},"use":["plates",5]}]}"#), ["look.rules[0].use[1]"])
+        for (needs, at) in [
+            (#"{"media":["text",5]}"#, "media[1]"), (#"{"all":[{"media":[5,"text"]}]}"#, "all[0].media[0]"),
+            (#"{"any":[{"media":["text"]},{"media":["forum",null]}]}"#, "any[1].media[1]"),
+        ] {
+            XCTAssertEqual(found(#"{"custom":{"mine":{"measure":"duration","needs":\#(needs)}}}"#), ["look.custom.mine.needs.\(at)"])
+        }
+    }
+
     func testATitleHasRoomForOneLength() {
         func found(_ over: Int, _ under: Int) -> [String] {
             problems(recipe(look: #"{"rules":[{"when":{"titleOver":\#(over),"titleUnder":\#(under)},"use":["card"]}]}"#)).map(\.path)

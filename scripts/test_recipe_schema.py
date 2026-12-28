@@ -172,6 +172,15 @@ class RecipeSchemaTests(unittest.TestCase):
             form = {"measure": "duration", "needs": needs}
             self.assertEqual(not problems(recipe(look={"custom": {"mine": form}})), fits, needs)
 
+    def test_a_value_that_is_not_text_is_the_only_problem(self):
+        def found(look):
+            return [p.split(": ")[0] for p in problems({**recipe(), "look": look})]
+        self.assertEqual(found({"never": ["plates"], "rules": [{"when": {}, "use": ["plates", 5]}]}), ["look.rules[0].use[1]"])
+        for needs, at in [({"media": ["text", 5]}, "media[1]"), ({"all": [{"media": [5, "text"]}]}, "all[0].media[0]"),
+                          ({"any": [{"media": ["text"]}, {"media": ["forum", None]}]}, "any[1].media[1]")]:
+            form = {"measure": "duration", "needs": needs}
+            self.assertEqual(found({"custom": {"mine": form}}), [f"look.custom.mine.needs.{at}"])
+
     def test_compact_schema_stays_within_its_bound(self):
         schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
         self.assertLess(len(json.dumps(schema, ensure_ascii=False, separators=(",", ":"))), 64_000)

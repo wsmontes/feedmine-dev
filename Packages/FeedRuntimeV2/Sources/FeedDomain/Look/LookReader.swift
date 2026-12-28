@@ -95,6 +95,7 @@ extension RecipeWalk {
         rule.use = texts(object, "use", path, most: Self.maximumNames, isRequired: true) { known.contains($0) } advice: {
             known.advice(on: $0)
         }
+        if !Self.isAllText(object, "use", rule.use) { rule.use = [] }
         checkFields(object, path, ["when", "use"])
         return rule
     }
@@ -104,6 +105,7 @@ extension RecipeWalk {
         guard let object = object(value, path), mayRead(path, level: level) else { return condition }
         condition.topic = values(object, "topic", path, .topic, most: 50)
         condition.media = values(object, "media", path, .media, most: 50)
+        if !Self.isAllText(object, "media", condition.media) { condition.media = [] }
         condition.picture = facts(object, "picture", path, Self.pictures)
         condition.shape = facts(object, "shape", path, Self.shapes)
         condition.shows = facts(object, "shows", path, Self.subjects)
@@ -232,6 +234,12 @@ extension RecipeWalk {
         guard let value = owner[key], let object = object(value, join(path, key)) else { return nil }
         if object.count == 0 { say(join(path, key), "is empty; leave it out") }
         return object
+    }
+
+    /// False when `read` lacks something that was not text. That is said already, and nothing should be concluded from
+    /// what is left of the list.
+    private static func isAllText(_ owner: NSDictionary, _ key: String, _ read: [String]) -> Bool {
+        ((owner[key] as? NSArray)?.count ?? 0) == read.count
     }
 
     private mutating func choice<Value: RawRepresentable & CaseIterable>(
