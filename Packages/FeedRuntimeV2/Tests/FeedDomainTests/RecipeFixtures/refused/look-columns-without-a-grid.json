@@ -1,0 +1,23 @@
+{
+  "at": "look.custom.poster.columns",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "custom": {
+        "poster": {
+          "arrange": "stack",
+          "columns": 2
+        }
+      }
+    }
+  }
+}

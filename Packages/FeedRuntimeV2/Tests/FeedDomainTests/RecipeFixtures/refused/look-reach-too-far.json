@@ -1,0 +1,20 @@
+{
+  "at": "look.sets.reach",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "sets": {
+        "reach": 121
+      }
+    }
+  }
+}

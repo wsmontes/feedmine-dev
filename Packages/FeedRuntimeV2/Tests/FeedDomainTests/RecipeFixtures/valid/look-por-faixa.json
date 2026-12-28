@@ -1,0 +1,169 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "Um visual por faixa",
+  "lanes": [
+    {
+      "name": "Fotos",
+      "share": 50,
+      "from": {
+        "topic": [
+          "nature-animals"
+        ]
+      },
+      "look": {
+        "image": 1,
+        "density": 0.2,
+        "forms": {
+          "plates": 0,
+          "full-page": 2
+        },
+        "never": [
+          "comic"
+        ],
+        "rules": [
+          {
+            "when": {
+              "shows": [
+                "face"
+              ]
+            },
+            "use": [
+              "large-face"
+            ]
+          }
+        ],
+        "custom": {
+          "large-face": {
+            "arrange": "stack",
+            "count": 1,
+            "lead": false,
+            "picture": {
+              "shape": "4:5",
+              "focus": "face",
+              "size": "full",
+              "frame": "none",
+              "tilt": -2
+            },
+            "title": {
+              "place": "over",
+              "size": "huge",
+              "align": "center"
+            },
+            "background": "black",
+            "energy": 1,
+            "weight": 90,
+            "needs": {
+              "shows": [
+                "face"
+              ]
+            },
+            "why": "há um rosto só"
+          }
+        },
+        "prefer": {
+          "tone:bold": 0
+        }
+      }
+    },
+    {
+      "name": "Podcasts",
+      "share": 30,
+      "from": {
+        "media": [
+          "audio"
+        ]
+      },
+      "look": {
+        "base": "cards",
+        "rules": [
+          {
+            "when": {
+              "longerThan": 30,
+              "not": {
+                "picture": [
+                  "own"
+                ]
+              }
+            },
+            "use": [
+              "by-length"
+            ]
+          },
+          {
+            "when": {
+              "any": [
+                {
+                  "titleUnder": 40
+                },
+                {
+                  "all": [
+                    {
+                      "titleOver": 80
+                    },
+                    {
+                      "names": [
+                        "Aeon"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "use": [
+              "voice"
+            ]
+          }
+        ],
+        "custom": {
+          "by-length": {
+            "arrange": "stack",
+            "count": 4,
+            "picture": false,
+            "title": {
+              "size": "small"
+            },
+            "measure": "duration"
+          }
+        }
+      }
+    },
+    {
+      "name": "Resto",
+      "share": 20,
+      "from": {}
+    }
+  ],
+  "look": {
+    "base": "magazine",
+    "forms": {
+      "plates": 1.5,
+      "faces": 1
+    },
+    "custom": {
+      "faces": {
+        "name": "Rostos",
+        "arrange": "grid",
+        "columns": 3,
+        "count": 3,
+        "picture": {
+          "shape": "circle",
+          "focus": "face"
+        },
+        "title": {
+          "size": "small"
+        },
+        "background": "#f2c14e",
+        "energy": 0.6,
+        "needs": {
+          "shows": [
+            "face"
+          ]
+        }
+      }
+    },
+    "prefer": {
+      "tone:bold": 1
+    }
+  }
+}

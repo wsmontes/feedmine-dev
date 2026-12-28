@@ -310,7 +310,7 @@ final class RecipeInboxTests: XCTestCase {
         XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(compact.utf8)) as? NSDictionary,
                        try JSONSerialization.jsonObject(with: Data(Self.schema.utf8)) as? NSDictionary)
         // Small enough for the message box of any AI.
-        XCTAssertLessThan(RecipeRequest.text(wish: "whales", startingFrom: [], schema: Self.schema).utf8.count, 60_000)
+        XCTAssertLessThan(RecipeRequest.text(wish: "whales", startingFrom: [], schema: Self.schema).utf8.count, 64_000)
         // The manual comes before the rules it explains, and the values keep their order.
         let manual = try XCTUnwrap(compact.range(of: "HOW TO ANSWER")).lowerBound
         XCTAssertLessThan(manual, try XCTUnwrap(compact.range(of: "\"properties\":")).lowerBound)

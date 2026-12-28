@@ -1,0 +1,15 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "x",
+  "lanes": [
+    {
+      "name": "x",
+      "share": 1,
+      "from": {}
+    }
+  ],
+  "look": {
+    "base": "cards"
+  }
+}

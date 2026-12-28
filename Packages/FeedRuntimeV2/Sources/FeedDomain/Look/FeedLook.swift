@@ -3,7 +3,7 @@ import Foundation
 /// How a feed is drawn: the `look` block of a recipe, of the whole feed or of one lane. A field left out is taken
 /// from the look below (the lane's from the feed's, the feed's from the app's), so nothing here has a default.
 public struct FeedLook: Hashable, Codable, Sendable {
-    public enum Base: String, Codable, Sendable {
+    public enum Base: String, Codable, Sendable, CaseIterable {
         /// The cards, in order of arrival.
         case cards
         /// The composer chooses among the forms.
@@ -166,9 +166,9 @@ public struct StoryCondition: Hashable, Codable, Sendable {
 
 /// A form made of pieces. What is left out is for whoever draws it to choose.
 public struct CustomForm: Hashable, Codable, Sendable {
-    public enum Arrangement: String, Codable, Sendable { case stack, grid, mural, side, zigzag, cascade }
+    public enum Arrangement: String, Codable, Sendable, CaseIterable { case stack, grid, mural, side, zigzag, cascade }
     /// What the form draws besides the title: a bar for the duration, or the day.
-    public enum Measure: String, Codable, Sendable { case duration, date }
+    public enum Measure: String, Codable, Sendable, CaseIterable { case duration, date }
 
     public enum Picture: Hashable, Codable, Sendable {
         /// `false` in the text: the form has no picture.
@@ -186,9 +186,9 @@ public struct CustomForm: Hashable, Codable, Sendable {
             case wide = "2:1"
             case circle
         }
-        public enum Focus: String, Codable, Sendable { case subject, face }
-        public enum Size: String, Codable, Sendable { case small, half, full }
-        public enum Frame: String, Codable, Sendable { case none, white, black, shadow, round }
+        public enum Focus: String, Codable, Sendable, CaseIterable { case subject, face }
+        public enum Size: String, Codable, Sendable, CaseIterable { case small, half, full }
+        public enum Frame: String, Codable, Sendable, CaseIterable { case none, white, black, shadow, round }
 
         public var shape: Shape?
         public var focus: Focus?
@@ -209,13 +209,13 @@ public struct CustomForm: Hashable, Codable, Sendable {
     }
 
     public struct TitleStyle: Hashable, Codable, Sendable {
-        public enum Place: String, Codable, Sendable { case above, below, over }
-        public enum Size: String, Codable, Sendable {
+        public enum Place: String, Codable, Sendable, CaseIterable { case above, below, over }
+        public enum Size: String, Codable, Sendable, CaseIterable {
             case small, medium, large, huge
             /// Smaller with each story of the page.
             case descending
         }
-        public enum Alignment: String, Codable, Sendable { case left, center, right }
+        public enum Alignment: String, Codable, Sendable, CaseIterable { case left, center, right }
 
         public var place: Place?
         public var size: Size?

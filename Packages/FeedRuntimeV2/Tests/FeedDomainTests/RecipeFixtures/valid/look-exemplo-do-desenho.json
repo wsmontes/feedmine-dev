@@ -1,0 +1,76 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "x",
+  "lanes": [
+    {
+      "name": "x",
+      "share": 1,
+      "from": {}
+    }
+  ],
+  "look": {
+    "base": "magazine",
+    "image": 0.6,
+    "density": 0.5,
+    "boldness": 0.6,
+    "variety": 0.8,
+    "rhythm": {
+      "opening": 1,
+      "rest": 0.4,
+      "settleAfter": 4,
+      "peakEvery": 7
+    },
+    "sets": {
+      "reach": 60
+    },
+    "forms": {
+      "plates": 1.5,
+      "headline": -1
+    },
+    "never": [
+      "comic"
+    ],
+    "rules": [
+      {
+        "when": {
+          "shows": [
+            "face"
+          ],
+          "picture": [
+            "own"
+          ]
+        },
+        "use": [
+          "faces"
+        ]
+      }
+    ],
+    "custom": {
+      "faces": {
+        "name": "Rostos",
+        "arrange": "grid",
+        "columns": 3,
+        "count": 3,
+        "picture": {
+          "shape": "circle",
+          "focus": "face"
+        },
+        "title": {
+          "size": "small"
+        },
+        "background": "#f2c14e",
+        "energy": 0.6,
+        "needs": {
+          "shows": [
+            "face"
+          ]
+        }
+      }
+    },
+    "prefer": {
+      "lead:picture": 0.6,
+      "company:grouped": 0.3
+    }
+  }
+}

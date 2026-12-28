@@ -1,0 +1,22 @@
+{
+  "at": "look.custom.My Faces",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "custom": {
+        "My Faces": {
+          "count": 3
+        }
+      }
+    }
+  }
+}

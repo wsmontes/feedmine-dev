@@ -3,9 +3,10 @@
 
     scripts/recipe_check.py file.feedmine ...
 
-It knows only the keywords that schema uses, and stops if it meets another one. Four things a
-JSON Schema cannot state are checked here: how deep conditions nest, how many conditions and how
-many addresses the whole recipe holds, and that no key is written twice.
+It knows only the keywords that schema uses, and stops if it meets another one. What a JSON
+Schema cannot state, or not plainly, is checked here: how deep conditions nest, how many conditions
+and how many addresses the whole recipe holds, that no key is written twice, that a look names only
+forms that exist, and which pieces of a form cannot work together.
 """
 import json
 import re
@@ -17,6 +18,9 @@ SCHEMA = json.loads((Path(__file__).resolve().parent.parent / "feedmine/Resource
 MAX_DEPTH = 5
 MAX_ADDRESSES = 500
 MAX_CONDITIONS = 300
+FORMS = {form["const"] for form in SCHEMA["$defs"]["form"]["oneOf"]}
+(FORM_NAME, OWN_FORM), = SCHEMA["$defs"]["look"]["properties"]["custom"]["patternProperties"].items()
+ARRANGEMENTS = OWN_FORM["properties"]["arrange"]["enum"]
 KNOWN = {"type", "additionalProperties", "required", "properties", "patternProperties", "items", "minItems",
          "maxItems", "uniqueItems", "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum",
          "maxProperties", "minProperties", "const", "enum", "pattern", "format", "oneOf", "$ref", "title",
@@ -24,7 +28,8 @@ KNOWN = {"type", "additionalProperties", "required", "properties", "patternPrope
 # "format": "uri" for the addresses of feeds: with a host and no spaces. RecipeReader.swift has the same expression.
 ADDRESS = (r"""^https?://([^\s\x00-\x20/?#@]*@)?(\[[0-9A-Fa-f:.]+\]|[^\s\x00-\x20/?#@:\[\]<>"%{}|\\^`]+)"""
            r"""(:[0-9]*)?([/?#][^\s\x00-\x20]*)?$""")
-TYPES = {"object": dict, "array": list, "string": str, "integer": int, "number": (int, float)}
+TYPES = {"object": dict, "array": list, "string": str, "integer": int, "number": (int, float),
+         "boolean": bool}
 
 
 class Object(dict):
@@ -48,7 +53,7 @@ def is_a(value, kind):
     if kind == "integer" and isinstance(value, float):
         return value.is_integer()
     # Python counts true and false as integers; JSON does not.
-    return isinstance(value, TYPES[kind]) and not isinstance(value, bool)
+    return isinstance(value, TYPES[kind]) and isinstance(value, bool) == (kind == "boolean")
 
 
 def matches(pattern, text):
@@ -61,6 +66,8 @@ def join(path, key):
 
 
 def check(value, schema, path):
+    if schema is False:
+        return [f"{path}: belongs to the whole feed, not here"]
     unknown = set(schema) - KNOWN
     assert not unknown, f"the schema uses keywords this check ignores: {unknown}"
     found = []
@@ -73,12 +80,17 @@ def check(value, schema, path):
     if "type" in schema and not is_a(value, schema["type"]):
         say(f"not of type {schema['type']}")
         return found
-    if "const" in schema and (value != schema["const"] or isinstance(value, bool)):
+    if "const" in schema and (value != schema["const"] or isinstance(value, bool) != isinstance(schema["const"], bool)):
         say(f"must be {schema['const']}")
     if "enum" in schema and value not in schema["enum"]:
         say(f"{value!r} is not in the list")
     if "oneOf" in schema and sum(not check(value, option, path) for option in schema["oneOf"]) != 1:
-        say(f"{value!r} is not in the list")
+        # What is wrong inside an object, when an object is one of the options.
+        objects = [option for option in schema["oneOf"] if option.get("type") == "object" and isinstance(value, dict)]
+        if objects:
+            found += check(value, objects[0], path)
+        else:
+            say(f"{value!r} is not in the list")
     if isinstance(value, str):
         if not schema.get("minLength", 0) <= len(value) <= schema.get("maxLength", len(value)):
             say("too short or too long")
@@ -113,12 +125,26 @@ def check(value, schema, path):
     return found
 
 
+def part(owner, key, kind):
+    """What is under `key`, or an empty one when it is missing or of another type."""
+    value = owner.get(key) if isinstance(owner, dict) else None
+    return value if isinstance(value, kind) else kind()
+
+
 def conditions(recipe):
-    """Every condition with its path and level, lanes first. Walked without recursion, so that
+    """Every condition with its path and level, lanes first and each look last. Walked without recursion, so that
     a hostile file cannot exhaust the stack."""
     def of(owner, key, path):
         value = owner.get(key) if isinstance(owner, dict) else None
         return [(value, join(path, key), 1)] if isinstance(value, dict) else []
+
+    def of_look(look, path):
+        found = []
+        for index, rule in enumerate(part(look, "rules", list)):
+            found += of(rule, "when", f"{path}.rules[{index}]")
+        for name, form in sorted(part(look, "custom", dict).items()):
+            found += of(form, "needs", f"{path}.custom.{name}")
+        return found
 
     lanes = recipe.get("lanes") if isinstance(recipe, dict) else None
     pending = []
@@ -126,8 +152,9 @@ def conditions(recipe):
         if isinstance(lane, dict):
             path = f"lanes[{index}]"
             pending += of(lane, "from", path) + of(lane.get("exclude"), "matching", f"{path}.exclude")
+            pending += of_look(lane.get("look"), f"{path}.look")
     if isinstance(recipe, dict):
-        pending += of(recipe.get("exclude"), "matching", "exclude")
+        pending += of(recipe.get("exclude"), "matching", "exclude") + of_look(recipe.get("look"), "look")
     pending.reverse()
     while pending:
         condition, path, level = pending.pop()
@@ -151,6 +178,38 @@ def written_twice(recipe):
     return found
 
 
+def look_problems(look, path, of_the_feed):
+    """The names a look uses, and the pieces of its own forms that cannot work together."""
+    found, own = [], part(look, "custom", dict)
+    known = FORMS | set(own) | set(of_the_feed)
+
+    def names(owner, key, where):
+        return [f"{where}.{key}[{index}]: {name!r} is not a form"
+                for index, name in enumerate(part(owner, key, list)) if isinstance(name, str) and name not in known]
+
+    found += [f"{path}.forms.{name}: is not a form" for name in part(look, "forms", dict)
+              if name not in known and matches(FORM_NAME, name)]
+    found += names(look, "never", path)
+    for index, rule in enumerate(part(look, "rules", list)):
+        found += names(rule, "use", f"{path}.rules[{index}]")
+    for name, form in own.items():
+        where = f"{path}.custom.{name}"
+        if name in FORMS:
+            found.append(f"{where}: already exists as a form of the app")
+        if not isinstance(form, dict):
+            continue
+        # An "arrange" that is wrong by itself says so already.
+        arrange = form.get("arrange", "stack")
+        if "columns" in form and arrange != "grid" and arrange in ARRANGEMENTS:
+            found.append(f"{where}.columns: only a grid has columns")
+        if form.get("picture") is False and part(form, "title", dict).get("place") == "over":
+            found.append(f"{where}.title.place: \"over\" writes on the picture, and \"picture\" is false")
+        media = part(part(form, "needs", dict), "media", list)
+        if form.get("measure") == "duration" and media and all(value in ("text", "forum") for value in media):
+            found.append(f"{where}.measure: the formats in \"needs\" have no duration")
+    return found
+
+
 def problems(recipe):
     """A recipe read with `load` is also checked for keys written twice."""
     # A newer format may hold anything, so its other fields are not judged, not even how deep they nest.
@@ -169,7 +228,11 @@ def problems(recipe):
             addresses += len(sources)
             if addresses > MAX_ADDRESSES and not over:
                 over = [f"{path}.sources: more than {MAX_ADDRESSES} addresses in the recipe"]
-    return written_twice(recipe) + check(recipe, SCHEMA, "") + over
+    top = part(recipe, "look", dict)
+    looks = [(top, "look")] + [(part(lane, "look", dict), f"lanes[{index}].look")
+                               for index, lane in enumerate(part(recipe, "lanes", list))]
+    named = [problem for look, path in looks for problem in look_problems(look, path, part(top, "custom", dict))]
+    return written_twice(recipe) + check(recipe, SCHEMA, "") + named + over
 
 
 if __name__ == "__main__":

@@ -1,0 +1,23 @@
+{
+  "at": "lanes[0].look.forms",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {},
+        "look": {
+          "forms": {}
+        }
+      }
+    ],
+    "look": {
+      "forms": {
+        "plates": 1
+      }
+    }
+  }
+}

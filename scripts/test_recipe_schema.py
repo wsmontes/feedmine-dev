@@ -30,19 +30,22 @@ def nested(levels):
 class RecipeSchemaTests(unittest.TestCase):
     def test_every_valid_fixture_is_accepted(self):
         valid = fixtures("valid")
-        self.assertEqual(len(valid), 27)
+        self.assertEqual(len(valid), 35)
         for name, value in valid.items():
             with self.subTest(name):
                 self.assertEqual(problems(value), [])
 
     def test_every_refused_fixture_is_refused_where_it_says(self):
         refused = fixtures("refused")
-        self.assertEqual(len(refused), 17)
+        self.assertEqual(len(refused), 45)
         for name, value in refused.items():
             with self.subTest(name):
                 self.assertEqual(sorted(value), ["at", "recipe"])
                 found = problems(value["recipe"])
                 self.assertTrue(any(p.startswith(value["at"]) for p in found), found)
+                # RecipeReader.swift is held to the same: this problem and no other.
+                if name.startswith("look-"):
+                    self.assertEqual([p.split(": ")[0] for p in found], [value["at"]])
 
     def test_the_limits_themselves_are_accepted(self):
         self.assertEqual(problems(recipe(**{"from": nested(5)})), [])
@@ -105,6 +108,35 @@ class RecipeSchemaTests(unittest.TestCase):
         self.assertTrue(problems(recipe(**{"from": {"minQuality": 70.5}})))
         self.assertTrue(problems(recipe(**{"from": {"minQuality": float("inf")}})))
 
+    def test_a_lane_may_use_the_own_forms_of_the_feed(self):
+        lane = {"forms": {"mine": 1}, "never": ["mine"], "rules": [{"when": {}, "use": ["mine"]}]}
+        value = recipe(look=lane)
+        self.assertEqual(len(problems(value)), 3)
+        self.assertEqual(problems({**value, "look": {"custom": {"mine": {"count": 2}}}}), [])
+
+    def test_no_part_of_a_look_is_read_as_another_type(self):
+        for look, at in [(None, "look"), ([], "look"), ({}, "look"), ({"base": True}, "look.base"),
+                         ({"rhythm": 1}, "look.rhythm"), ({"never": "comic"}, "look.never"), ({"rules": [1]}, "look.rules[0]"),
+                         ({"rules": [{"when": {}, "use": [["card"]]}]}, "look.rules[0].use[0]"),
+                         ({"custom": []}, "look.custom"), ({"custom": {"mine": 1}}, "look.custom.mine"),
+                         ({"custom": {"mine": {"lead": 1}}}, "look.custom.mine.lead"),
+                         ({"custom": {"mine": {"picture": True}}}, "look.custom.mine.picture"),
+                         ({"custom": {"mine": {"picture": 0}}}, "look.custom.mine.picture"),
+                         ({"custom": {"mine": {"picture": {}}}}, "look.custom.mine.picture"),
+                         ({"custom": {"mine": {"arrange": ["grid"], "columns": 2}}}, "look.custom.mine.arrange"),
+                         ({"custom": {"mine": {"columns": 2}}}, "look.custom.mine.columns")]:
+            with self.subTest(look):
+                self.assertEqual([p.split(": ")[0] for p in problems({**recipe(), "look": look})], [at])
+
+    def test_the_looks_of_the_guide_are_accepted(self):
+        guide = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]["look"]["description"]
+        examples = [line for line in guide.split("\n") if line.startswith("- ") and line.endswith("}")]
+        self.assertEqual(len(examples), 7)
+        for example in examples:
+            with self.subTest(example):
+                look = json.loads(example[example.index(": {") + 2:])
+                self.assertEqual(problems({**recipe(), "look": look}), [])
+
     def test_schema_matches_the_catalogue(self):
         run = subprocess.run([sys.executable, str(ROOT / "scripts/recipe_schema.py"), "--check"],
                              cwd=ROOT, capture_output=True, text=True)
@@ -112,7 +144,7 @@ class RecipeSchemaTests(unittest.TestCase):
 
     def test_compact_schema_fits_a_chat(self):
         schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
-        self.assertLess(len(json.dumps(schema, ensure_ascii=False, separators=(",", ":"))), 60_000)
+        self.assertLess(len(json.dumps(schema, ensure_ascii=False, separators=(",", ":"))), 64_000)
 
 
 if __name__ == "__main__":

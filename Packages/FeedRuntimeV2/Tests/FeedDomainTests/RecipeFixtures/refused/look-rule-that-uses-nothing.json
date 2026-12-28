@@ -1,0 +1,23 @@
+{
+  "at": "look.rules[0].use",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "rules": [
+        {
+          "when": {},
+          "use": []
+        }
+      ]
+    }
+  }
+}

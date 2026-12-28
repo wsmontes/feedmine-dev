@@ -1,0 +1,18 @@
+{
+  "at": "lanes[0].look.variety",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {},
+        "look": {
+          "variety": 1
+        }
+      }
+    ]
+  }
+}

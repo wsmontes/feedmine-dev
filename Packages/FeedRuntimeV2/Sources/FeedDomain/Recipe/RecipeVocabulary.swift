@@ -61,14 +61,18 @@ public struct RecipeVocabulary: Sendable {
 
     /// Up to three accepted values that `value` may have meant, the likeliest first.
     func closest(to value: String, in field: Field) -> [String] {
-        let wanted = Self.words(value)
+        Self.closest(to: value, among: values(of: field))
+    }
+
+    static func closest(to value: String, among accepted: [String]) -> [String] {
+        let wanted = words(value)
         guard !wanted.isEmpty, wanted.count <= 80 else { return [] }
-        let ranked = values(of: field).compactMap { candidate -> (rank: Int, value: String)? in
-            let whole = Self.words(candidate)
-            let last = Self.words(String(candidate.split(separator: "/").last ?? ""))
+        let ranked = accepted.compactMap { candidate -> (rank: Int, value: String)? in
+            let whole = words(candidate)
+            let last = words(String(candidate.split(separator: "/").last ?? ""))
             if wanted == whole || wanted == last { return (0, candidate) }
             if "-\(whole)-".contains("-\(wanted)-") { return (1, candidate) }
-            let distance = min(Self.distance(wanted, whole), Self.distance(wanted, last))
+            let distance = min(distance(wanted, whole), distance(wanted, last))
             return distance <= max(1, wanted.count / 4) ? (1 + distance, candidate) : nil
         }
         return ranked

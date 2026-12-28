@@ -1,0 +1,74 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "x",
+  "lanes": [
+    {
+      "name": "x",
+      "share": 1,
+      "from": {}
+    }
+  ],
+  "look": {
+    "base": "cards",
+    "custom": {
+      "faces": {
+        "name": "Rostos",
+        "arrange": "grid",
+        "columns": 3,
+        "count": 3,
+        "picture": {
+          "shape": "circle",
+          "focus": "face"
+        },
+        "title": {
+          "size": "small"
+        },
+        "background": "#f2c14e",
+        "energy": 0.6,
+        "needs": {
+          "shows": [
+            "face"
+          ]
+        }
+      }
+    },
+    "rules": [
+      {
+        "when": {
+          "shows": [
+            "face"
+          ],
+          "picture": [
+            "own"
+          ]
+        },
+        "use": [
+          "faces"
+        ]
+      },
+      {
+        "when": {
+          "media": [
+            "audio"
+          ]
+        },
+        "use": [
+          "duration-bars",
+          "records"
+        ]
+      },
+      {
+        "when": {
+          "topic": [
+            "arts-culture/books-literature"
+          ]
+        },
+        "use": [
+          "shelf",
+          "object"
+        ]
+      }
+    ]
+  }
+}

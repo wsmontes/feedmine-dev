@@ -44,7 +44,7 @@ public enum RecipeReader {
                 RecipeProblem(path: "version", message: "this recipe is from a newer version of FeedMine"),
             ], kind: .newerVersion)
         }
-        var walk = Walk(vocabulary: vocabulary, isStored: isStored)
+        var walk = RecipeWalk(vocabulary: vocabulary, isStored: isStored)
         let repeated = RecipeRepeatedKeys.paths(in: data, most: maximumProblems)
         for path in repeated.first { walk.say(path, "written twice") }
         walk.notShown += repeated.count - repeated.first.count
@@ -54,13 +54,25 @@ public enum RecipeReader {
     }
 
     /// JSON tells true from 1, `NSNumber` does not.
-    fileprivate static func number(_ value: Any?) -> Double? {
+    static func number(_ value: Any?) -> Double? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         return number.doubleValue
     }
 
+    static func flag(_ value: Any) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
     static func join(_ path: String, _ key: String) -> String {
         path.isEmpty ? shortened(key) : "\(path).\(shortened(key))"
+    }
+
+    static func quoted(_ value: String) -> String { "\"\(shortened(value))\"" }
+
+    /// Sorted, so that the same file always gives the same report.
+    static func keys(_ object: NSDictionary) -> [String] {
+        object.allKeys.compactMap { $0 as? String }.sorted()
     }
 }
 
@@ -68,7 +80,9 @@ public enum RecipeReader {
 ///
 /// Objects stay `NSDictionary`: turning one into a Swift dictionary stops the app when two keys differ only in how
 /// an accent is encoded.
-private struct Walk {
+///
+/// The look of a feed or lane is read in LookReader.swift.
+struct RecipeWalk {
     let vocabulary: RecipeVocabulary
     let isStored: Bool
     private(set) var problems: [RecipeProblem] = []
@@ -77,6 +91,8 @@ private struct Walk {
     private var addresses = 0
     private var saidTooManyAddresses = false
     private var conditions = 0
+    /// The names of the forms the feed itself declares, which its lanes may use too.
+    private(set) var formsOfTheFeed: Set<String> = []
 
     init(vocabulary: RecipeVocabulary, isStored: Bool) {
         self.vocabulary = vocabulary
@@ -98,15 +114,17 @@ private struct Walk {
         } else {
             say("version", "missing; it must be \(FeedRecipe.version)")
         }
+        formsOfTheFeed = Set(((object["look"] as? NSDictionary)?["custom"] as? NSDictionary).map(keys) ?? [])
         let name = name(object, "", most: 80)
         let languages = values(object, "languages", "", .language, most: 30)
         let lanes = items(object, "lanes", "", most: RecipeReader.maximumLanes, isRequired: true)
             .map { lane($0.value, $0.path) }
         let recipe = FeedRecipe(
             name: name, languages: languages, lanes: lanes, prefer: prefer(object, ""),
-            discovery: discovery(object, ""), exclude: exclude(object, "")
+            discovery: number(object, "discovery", "", 0...1), exclude: exclude(object, ""),
+            look: look(object, "", isLane: false)
         )
-        checkFields(object, "", ["format", "version", "name", "languages", "lanes", "prefer", "discovery", "exclude"])
+        checkFields(object, "", ["format", "version", "name", "languages", "lanes", "prefer", "discovery", "exclude", "look"])
         return recipe
     }
 
@@ -133,25 +151,15 @@ private struct Walk {
         lane.languages = values(object, "languages", path, .language, most: 30)
         lane.exclude = exclude(object, path)
         lane.prefer = prefer(object, path)
-        lane.discovery = discovery(object, path)
-        checkFields(object, path, ["name", "share", "from", "languages", "exclude", "prefer", "discovery"])
+        lane.discovery = number(object, "discovery", path, 0...1)
+        lane.look = look(object, path, isLane: true)
+        checkFields(object, path, ["name", "share", "from", "languages", "exclude", "prefer", "discovery", "look"])
         return lane
     }
 
     private mutating func condition(_ value: Any, _ path: String, level: Int) -> FeedRecipe.Condition {
         var condition = FeedRecipe.Condition()
-        guard let object = object(value, path) else { return condition }
-        guard level <= RecipeReader.maximumDepth else {
-            say(path, "conditions nest more than \(RecipeReader.maximumDepth) levels")
-            return condition
-        }
-        conditions += 1
-        guard conditions <= RecipeReader.maximumConditions else {
-            if conditions == RecipeReader.maximumConditions + 1 {
-                say(path, "more than \(RecipeReader.maximumConditions) conditions in the recipe")
-            }
-            return condition
-        }
+        guard let object = object(value, path), mayRead(path, level: level) else { return condition }
         condition.names = texts(object, "names", path, most: 200, longest: 120)
         condition.topic = values(object, "topic", path, .topic, most: 50)
         condition.tags = texts(object, "tags", path, most: 50, longest: 80)
@@ -173,6 +181,19 @@ private struct Walk {
             "about", "maxAgeHours", "all", "any", "not",
         ])
         return condition
+    }
+
+    /// Whether one more condition is within the limits, which are the same for sources and for the look.
+    mutating func mayRead(_ path: String, level: Int) -> Bool {
+        guard level <= RecipeReader.maximumDepth else {
+            say(path, "conditions nest more than \(RecipeReader.maximumDepth) levels")
+            return false
+        }
+        conditions += 1
+        if conditions == RecipeReader.maximumConditions + 1 {
+            say(path, "more than \(RecipeReader.maximumConditions) conditions in the recipe")
+        }
+        return conditions <= RecipeReader.maximumConditions
     }
 
     private mutating func exclude(_ owner: NSDictionary, _ path: String) -> FeedRecipe.Exclusion {
@@ -197,12 +218,8 @@ private struct Walk {
                 say(place, Self.preferenceAdvice(key, vocabulary))
                 continue
             }
-            guard let weight = RecipeReader.number(object[key]), (-3...3).contains(weight) else {
-                say(place, "must be a number from -3 to 3")
-                continue
-            }
             // No weight and a weight of zero are the same recipe.
-            if weight != 0 { weights[key] = weight }
+            if let weight = number(object, key, path, -3...3), weight != 0 { weights[key] = weight }
         }
         return weights
     }
@@ -231,29 +248,33 @@ private struct Walk {
     // MARK: - Fields
 
     private mutating func name(_ owner: NSDictionary, _ path: String, most: Int) -> String {
-        let place = join(path, "name")
-        guard let value = owner["name"] else {
-            say(place, "missing")
-            return ""
-        }
-        guard let name = value as? String else {
-            say(place, "must be text")
-            return ""
-        }
-        if !(1...most).contains(name.unicodeScalars.count) { say(place, "must have 1 to \(most) characters") }
-        return name
+        if owner["name"] == nil { say(join(path, "name"), "missing") }
+        return text(owner, "name", path, most: most) ?? ""
     }
 
-    private mutating func discovery(_ owner: NSDictionary, _ path: String) -> Double? {
-        guard let value = owner["discovery"] else { return nil }
-        guard let discovery = RecipeReader.number(value), (0...1).contains(discovery) else {
-            say(join(path, "discovery"), "must be a number from 0 to 1")
+    mutating func text(_ owner: NSDictionary, _ key: String, _ path: String, most: Int) -> String? {
+        guard let value = owner[key] else { return nil }
+        guard let text = value as? String else {
+            say(join(path, key), "must be text")
             return nil
         }
-        return discovery
+        if !(1...most).contains(text.unicodeScalars.count) { say(join(path, key), "must have 1 to \(most) characters") }
+        return text
     }
 
-    private mutating func integer(
+    mutating func number(
+        _ owner: NSDictionary, _ key: String, _ path: String, _ range: ClosedRange<Int>
+    ) -> Double? {
+        guard let value = owner[key] else { return nil }
+        guard let number = RecipeReader.number(value),
+              number >= Double(range.lowerBound), number <= Double(range.upperBound) else {
+            say(join(path, key), "must be a number from \(range.lowerBound) to \(range.upperBound)")
+            return nil
+        }
+        return number
+    }
+
+    mutating func integer(
         _ owner: NSDictionary, _ key: String, _ path: String, _ range: ClosedRange<Int>
     ) -> Int? {
         guard let value = owner[key] else { return nil }
@@ -265,7 +286,7 @@ private struct Walk {
     }
 
     /// Free text.
-    private mutating func texts(
+    mutating func texts(
         _ owner: NSDictionary, _ key: String, _ path: String, most: Int, longest: Int
     ) -> [String] {
         texts(owner, key, path, most: most) {
@@ -276,7 +297,7 @@ private struct Walk {
     }
 
     /// Values from the schema.
-    private mutating func values(
+    mutating func values(
         _ owner: NSDictionary, _ key: String, _ path: String, _ field: RecipeVocabulary.Field, most: Int
     ) -> [String] {
         // Only these two follow the catalogue; the others are part of the format.
@@ -289,15 +310,15 @@ private struct Walk {
     }
 
     /// - Parameter advice: what to say of a value that is not accepted. Costly, so only asked for what is shown.
-    private mutating func texts(
-        _ owner: NSDictionary, _ key: String, _ path: String, most: Int, accepts: (String) -> Bool,
-        advice: (String) -> String
+    mutating func texts(
+        _ owner: NSDictionary, _ key: String, _ path: String, most: Int, isRequired: Bool = false,
+        accepts: (String) -> Bool, advice: (String) -> String
     ) -> [String] {
         var values: [String] = []
         // Bytes, not `String`: Swift takes two encodings of an accent for one text, the schema does not.
         var seen: Set<[UInt8]> = []
         var saidRepeated = false
-        for item in items(owner, key, path, most: most) {
+        for item in items(owner, key, path, most: most, isRequired: isRequired) {
             guard let value = item.value as? String else {
                 say(item.path, "must be text")
                 continue
@@ -312,7 +333,7 @@ private struct Walk {
         return values
     }
 
-    private mutating func items(
+    mutating func items(
         _ owner: NSDictionary, _ key: String, _ path: String, most: Int, isRequired: Bool = false
     ) -> [(value: Any, path: String)] {
         let place = join(path, key)
@@ -329,13 +350,13 @@ private struct Walk {
         return list.enumerated().map { ($0.element, "\(place)[\($0.offset)]") }
     }
 
-    private mutating func object(_ value: Any, _ path: String) -> NSDictionary? {
+    mutating func object(_ value: Any, _ path: String) -> NSDictionary? {
         if let object = value as? NSDictionary { return object }
         say(path, "must be an object, { }")
         return nil
     }
 
-    private mutating func checkFields(_ object: NSDictionary, _ path: String, _ known: [String]) {
+    mutating func checkFields(_ object: NSDictionary, _ path: String, _ known: [String]) {
         for key in keys(object) where !known.contains(key) {
             say(join(path, key), Self.fieldAdvice(key, known))
         }
@@ -391,21 +412,18 @@ private struct Walk {
             + "\"region:global\" or \"editorial:reference\", with the values listed in the schema"
     }
 
-    private static func listed(_ values: [String]) -> String {
+    static func listed(_ values: [String]) -> String {
         let quoted = values.map { "\"\($0)\"" }
         guard let last = quoted.last, quoted.count > 1 else { return quoted.first ?? "" }
         return quoted.dropLast().joined(separator: ", ") + " or " + last
     }
 }
 
-/// Sorted, so that the same file always gives the same report.
-private func keys(_ object: NSDictionary) -> [String] {
-    object.allKeys.compactMap { $0 as? String }.sorted()
-}
+private func keys(_ object: NSDictionary) -> [String] { RecipeReader.keys(object) }
 
 private func join(_ path: String, _ key: String) -> String { RecipeReader.join(path, key) }
 
-private func quoted(_ value: String) -> String { "\"\(shortened(value))\"" }
+private func quoted(_ value: String) -> String { RecipeReader.quoted(value) }
 
 /// Fit to be shown: short, and with signs that would break the line or not be seen written as JSON writes them.
 private func shortened(_ value: String) -> String {

@@ -1,0 +1,36 @@
+{
+  "at": "look.custom.poster.needs.not.not.not.not.not",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "custom": {
+        "poster": {
+          "needs": {
+            "not": {
+              "not": {
+                "not": {
+                  "not": {
+                    "not": {
+                      "media": [
+                        "video"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

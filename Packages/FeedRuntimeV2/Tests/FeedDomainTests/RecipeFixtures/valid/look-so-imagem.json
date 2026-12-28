@@ -1,0 +1,25 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "x",
+  "lanes": [
+    {
+      "name": "x",
+      "share": 1,
+      "from": {}
+    }
+  ],
+  "look": {
+    "base": "magazine",
+    "image": 1,
+    "density": 0.2,
+    "boldness": 0.8,
+    "variety": 0.8,
+    "rhythm": {
+      "opening": 1,
+      "rest": 0.7,
+      "settleAfter": 6,
+      "peakEvery": 4
+    }
+  }
+}

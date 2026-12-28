@@ -98,6 +98,137 @@ lane={'type':'object','title':'Lane','additionalProperties':False,'required':['n
   'exclude':{'$ref':'#/$defs/exclude','description':'What never appears in this lane. The feed\'s own `exclude` still applies.'},
   'prefer':{'$ref':'#/$defs/prefer','description':'Preferences for this lane only, added to the feed\'s `prefer`.'},
   'discovery':{'type':'number','minimum':0,'maximum':1,'description':'Replaces the feed\'s `discovery` for this lane.'}}}
+# How a feed is drawn. FormName.swift has the same names.
+FORMS=[
+('card','The plain card: picture, title below. 1 story of any kind.'),
+('front-page','A wide photo opens, four headlines follow. 5 news stories, the first with its own wide photo.'),
+('plates','Round photos on a table. 3 photos of food, no faces.'),
+('shelf','Whole covers side by side. 4 book stories with upright or square pictures.'),
+('records','Each cover is a record leaving its sleeve. 4 music stories; repeated covers will do.'),
+('film-strip','Wide frames on black, one below the other. 3 film stories with own pictures.'),
+('portraits','Close crops of faces. 4 own photos with one face each.'),
+('slanted','Slanted bands. 3 sports stories with own photos.'),
+('postcards','White-bordered photos, scattered. 3 travel stories with own photos.'),
+('horizon','A landscape, two stories below. 3 nature stories, the first with a large photo of animals or landscape.'),
+('magnifier','A photo with a lens over its detail. 1 science story with a large photo and no face.'),
+('field-notes','Rows with the picture as a specimen. 4 science stories with pictures.'),
+('bench','Equal tiles to compare. 4 technology stories with own pictures.'),
+('gallery-wall','Whole works with a label beside. 3 arts stories with own pictures.'),
+('album','Photos on a dark page, captioned. 3 history stories with own photos.'),
+('questions','Large titles, questions first, each with a small round face. 3 stories of ideas with short titles.'),
+('fading-titles','Titles that shrink down the page. 4 storytelling podcasts with short titles.'),
+('comic','Three panels, titles in speech balloons. 3 humour stories with pictures and short titles.'),
+('ledger','Short aligned lines. 5 money stories.'),
+('level-select','One large screen, three small. 4 games stories, the first with a wide picture.'),
+('title-behind','The title passes behind the subject. 1 photo with a clear subject and calm space above, short title.'),
+('text-around','The text flows around a cut-out object. 1 long article with a photo of one whole object.'),
+('full-page','A photo fills the screen, title over its calm part. 1 large upright photo without text.'),
+('melting-photo','The photo dissolves into the page. 1 large wide or square photo with a calm lower edge.'),
+('bite','The title cuts a corner out of the photo. 1 own photo with a free lower corner.'),
+('tall-column','A photo beside its title. 1 upright photo.'),
+('object','A cover or poster, whole, on its color. 1 article with an upright picture with text in it.'),
+('close-up','A detail, and the whole photo beside it. 1 article with a very large photo and no face.'),
+('photo-essay','Three photos, each in its proportion. 3 own photos from one source.'),
+('diptych','Two pictures side by side. 2 upright or square pictures alike in shape, from one source.'),
+('full-photo','The photo edge to edge, with a caption. 1 own wide or square photo without text.'),
+('framed-photo','Title first, then the photo with margins. 1 article with its own photo.'),
+('cinema','The cover edge to edge on black. 1 video with its own cover.'),
+('frames','The cover and three moments of the video. 1 video that brings them.'),
+('tall-poster','The poster fills the screen. 1 short upright video.'),
+('stairs','Posters in steps, on black. 3 short upright videos.'),
+('episode-cover','The art of that episode, whole. 1 podcast episode with its own art.'),
+('cover-mosaic','Four covers in a square. 4 episodes of one podcast, each with its own art.'),
+('series','One small cover and the titles. 3 episodes of one podcast whose cover repeats.'),
+('three-covers','Three covers in a row, titles below. 3 podcasts whose covers repeat.'),
+('voice','The title larger than the cover. 1 podcast episode whose cover repeats.'),
+('band','A thin strip, to rest. 1 podcast episode without its own picture.'),
+('first-lines','The text starts right on the page. 1 long article without a picture.'),
+('headline','Large type instead of a picture. 1 article without a picture, with a short title.'),
+('poem','Titles set like verse. 4 articles from one source without pictures, with very short titles.'),
+('notes','Short items together. 3 articles without pictures.'),
+('small-pair','Two pictures share the width. 2 articles with small pictures.'),
+('stamp','The picture stays small, the title leads. 1 article with a small or poor picture.'),
+('title-and-thumb','A large title and a thumbnail. 1 featured story with a small or poor picture.'),
+('lead-and-list','Titles that shrink, no pictures. 4 stories with repeated, poor or no pictures.'),
+('duration-bars','Titles, each over a bar as long as its episode. 4 podcast episodes.'),
+('dates','Titles by day. 4 stories with repeated, poor or no pictures.'),
+('title-columns','Short titles in two columns. 4 stories with repeated, poor or no pictures.'),
+('mural','Photos fitted together, each in its proportion. 4 own pictures.'),
+('beside','Picture and title side by side, changing sides. 2 own upright or square pictures.'),
+('tall-pair','Two posters on black. 2 upright videos.'),
+('quiet-photo','A photo and a small title, no effects. 1 own photo.'),
+('fallback','Picture and title. 1 story of any kind, when nothing else fits.')]
+GUIDE=[
+('calm',{'base':'magazine','image':.65,'density':.35,'boldness':.15,'rhythm':{'opening':.6,'rest':.25,'settleAfter':2,'peakEvery':12},'never':['comic','questions','slanted','headline']}),
+('dense',{'base':'magazine','image':.35,'density':1,'boldness':.4}),
+('led by pictures',{'base':'magazine','image':1,'density':.2,'boldness':.8}),
+('plain cards',{'base':'cards'}),
+('podcasts as a list by length',{'rules':[{'when':{'media':['audio']},'use':['duration-bars']}]}),
+('a magazine but no comic',{'base':'magazine','never':['comic']}),
+('plain cards, but faces in circles, three across',{'base':'cards','rules':[{'when':{'shows':['face'],'picture':['own']},'use':['faces']}],'custom':{'faces':{'arrange':'grid','columns':3,'count':3,'picture':{'shape':'circle','focus':'face'},'title':{'size':'small'},'background':'#f2c14e','needs':{'shows':['face']}}}})]
+unit=lambda d:{'type':'number','minimum':0,'maximum':1,'description':d}
+whole=lambda a,b,d:{'type':'integer','minimum':a,'maximum':b,'description':d}
+oneOf=lambda values,d=None:{'enum':values.split()}|({'description':d} if d else {})
+part=lambda props,d=None:{'type':'object','additionalProperties':False,'minProperties':1}|({'description':d} if d else {})|{'properties':props}
+some=lambda values,d:{'type':'array','minItems':1,'uniqueItems':True,'items':{'enum':values.split()},'description':d}
+formNames=lambda d:{'type':'array','minItems':1,'uniqueItems':True,'items':{'type':'string'},'description':d}
+weight={'type':'number','minimum':-3,'maximum':3}
+FORM_NAME='^[a-z0-9-]{2,40}$'
+story={'type':'object','additionalProperties':False,
+ 'description':'Combined as in `condition`, within the same limits of 5 levels and 300 conditions; {} is every story. The phone works out what pictures show and may miss some.',
+ 'properties':{
+  'topic':arr({'$ref':'#/$defs/topic'},'As in `condition`.'),
+  'media':arr({'$ref':'#/$defs/media'},'A podcast is "audio".'),
+  'picture':some('own repeated none small poor drawing','own: of this story. repeated: the same cover on many stories of the source. small, poor: cannot be enlarged. drawing: a simple graphic.'),
+  'shape':some('tall square wide','Of the picture.'),
+  'shows':some('face food animal landscape building book vehicle text','What is seen in the picture. "text" is writing inside it.'),
+  'names':arr({'type':'string','minLength':2,'maxLength':120},'As in `condition`.',200),
+  'titleOver':whole(1,500,'The title has more characters than this.'),
+  'titleUnder':whole(1,500,'The title has fewer. 40 is short, 90 long.'),
+  'longerThan':whole(0,1440,'Audio or video longer than so many minutes. 0: any known duration.'),
+  'all':{'type':'array','minItems':1,'maxItems':20,'items':{'$ref':'#/$defs/story'}},
+  'any':{'type':'array','minItems':1,'maxItems':20,'items':{'$ref':'#/$defs/story'}},
+  'not':{'$ref':'#/$defs/story'}}}
+ownForm={'type':'object','additionalProperties':False,'properties':{
+ 'name':{'type':'string','minLength':1,'maxLength':80,'description':'For the reader, in their language.'},
+ 'arrange':oneOf('stack grid mural side zigzag cascade','stack: one below the other. grid: equal columns. mural: fitted together, pictures uncut. side: picture beside title. zigzag: side, alternating. cascade: each one further in.'),
+ 'count':whole(1,6,'Stories on the page.'),
+ 'columns':whole(1,3,'Only with "arrange": "grid".'),
+ 'lead':{'type':'boolean','description':'The first story is larger.'},
+ 'picture':{'description':'false for none, or how it is drawn. A picture with text in it is never cut.','oneOf':[{'const':False},part({
+  'shape':oneOf('own 1:1 4:5 3:2 16:9 2:1 circle','own: uncut.'),
+  'focus':oneOf('subject face','What a cut keeps.'),
+  'size':oneOf('small half full'),'frame':oneOf('none white black shadow round'),
+  'tilt':{'type':'number','minimum':-10,'maximum':10,'description':'Degrees.'}})]},
+ 'title':part({'place':oneOf('above below over','over: on the picture, so not with "picture": false.'),'size':oneOf('small medium large huge descending','descending: each smaller than the last.'),'align':oneOf('left center right')}),
+ 'background':{'type':'string','pattern':'^(paper|picture|black|white|#[0-9A-Fa-f]{6})$','description':'paper: the page. picture: a color taken from the picture. Or a color, "#f2c14e". The app keeps the type readable.'},
+ 'measure':oneOf('duration date','duration: a bar as long as the episode; not for text or forum alone. date: the day.'),
+ 'energy':unit('Strength of the page. 0.2 rests, 0.5 normal, 1 opens the feed.'),
+ 'weight':{'type':'number','minimum':0,'maximum':100,'description':'Strength as a candidate. The app\'s forms are mostly 60 to 95.'},
+ 'needs':{'$ref':'#/$defs/story','description':'Only stories like this enter the form.'},
+ 'why':{'type':'string','minLength':1,'maxLength':200,'description':'Why the page came out this way, for the reader.'}}}
+look={'type':'object','additionalProperties':False,'minProperties':1,
+ 'description':"""How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as the reader has it in the app, so write a look only when the person speaks of appearance.
+The app makes pages of 1 to 6 stories, each in a FORM from `form` or `custom`. A form needs its material (three photos of food, four episodes) and without it is never forced: the stories are drawn in another one, and the app says when a rule found nothing.
+
+FROM A WISH TO A LOOK
+"""+'\n'.join(f'- {wish}: {json.dumps(value,separators=(",",":"))}' for wish,value in GUIDE)+"""
+Start from the nearest and change only what was asked. Not at all = `never`; more or less often = `forms`; this kind of story like that = `rules`; a page the app does not have = `custom`.""",
+ 'properties':{
+  'base':oneOf('cards magazine','cards: plain cards in order of arrival, other forms only where a rule asks. image, density, boldness, variety and rhythm then change nothing. magazine: the app chooses among all forms.'),
+  'image':unit('How much pictures lead. 0 type, 1 pictures.'),
+  'density':unit('Stories per screen. 0 one at a time, 1 many.'),
+  'boldness':unit('Strength of color, cuts and type. 0.15 quiet, 0.8 loud.'),
+  'variety':unit('How long until a form comes back. 1: longest. Top of the recipe only.'),
+  'rhythm':part({'opening':unit('Strength at the start.'),'rest':unit('Strength afterwards.'),'settleAfter':whole(0,40,'Screens until the opening ends.'),'peakEvery':whole(0,40,'Then a strong page every so many screens. 0: none.')},'Top of the recipe only.'),
+  'sets':part({'reach':whole(1,120,'Stories ahead to look through for a page. 60 is normal; less stays closer to the order of arrival.')},'Top of the recipe only.'),
+  'forms':{'type':'object','additionalProperties':False,'minProperties':1,'description':'Form to weight, -3 to 3: more or less often, but never excluded. 0 does nothing, except in a lane, where it cancels the feed\'s weight. Example: {"plates": 1.5, "headline": -1}.','patternProperties':{FORM_NAME:weight}},
+  'never':formNames('Forms that must not appear. It wins over `rules`.'),
+  'rules':{'type':'array','minItems':1,'maxItems':30,'description':'A story like `when` is drawn in one of the forms in `use`. The first rule that fits counts: narrow ones first.','items':{'type':'object','additionalProperties':False,'required':['when','use'],'properties':{'when':{'$ref':'#/$defs/story'},'use':formNames('Names from `form` or `custom`; a lane may also use the `custom` of the top.')}}},
+  'custom':{'type':'object','additionalProperties':False,'minProperties':1,'maxProperties':20,'description':'New forms. The key is a name that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. The magazine mixes them in; cards need a rule.','patternProperties':{FORM_NAME:ownForm}},
+  'prefer':{'type':'object','additionalProperties':False,'minProperties':1,'description':'As `forms`, for a trait of all forms. Example: {"lead:picture": 0.6}.','patternProperties':{'^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$':weight}}}}
+WHOLE_FEED={k:False for k in('variety','rhythm','sets')}
+lane['properties']['look']={'$ref':'#/$defs/look','description':'It replaces only the fields it writes; `forms`, `custom` and `prefer` join the feed\'s, name by name. `variety`, `rhythm` and `sets` are refused here: they belong to the whole feed.','properties':WHOLE_FEED}
 one=lambda pairs:[{'const':a,'description':b} for a,b in pairs]
 N=lambda k,v:n(V[k][v])+' sources. '
 schema={
@@ -137,9 +268,11 @@ HOW TO ANSWER. One JSON object in a code block, valid against this schema, with 
  'lanes':{'type':'array','minItems':1,'maxItems':50,'items':{'$ref':'#/$defs/lane'},'description':'The ingredients, in order of priority for stories that fit more than one. A feed that follows a single subject has one lane.'},
  'prefer':{'$ref':'#/$defs/prefer'},
  'discovery':{'type':'number','minimum':0,'maximum':1,'default':0.5,'description':'How far the feed strays from `prefer` INSIDE the lanes. 0 keeps to the preferred sources, 1 almost ignores the preferences and gives every allowed source a chance. It never brings in anything a lane does not allow. 0.2 for "only what I like", 0.5 normal, 0.8 for "surprise me". No effect without `prefer`.'},
- 'exclude':{'$ref':'#/$defs/exclude'}},
+ 'exclude':{'$ref':'#/$defs/exclude'},
+ 'look':{'$ref':'#/$defs/look'}},
 'examples':[],
-'$defs':{'lane':lane,'condition':cond,'exclude':exclude,'prefer':prefer,
+'$defs':{'lane':lane,'condition':cond,'exclude':exclude,'prefer':prefer,'look':look,'story':story,
+ 'form':{'description':'Closed list: what each looks like, then the material it needs.','oneOf':one(FORMS)},
  'topic':{'title':'Topics and subtopics','description':'Closed list. Use the counts by language to see whether a lane will have enough sources. "unstated" sources do not say their language; the app keeps those whose country or stories fit the feed. A language that is not in a line has fewer sources than those listed.','oneOf':topicDefs},
  'region':{'title':'Region','description':'Closed list. Country names are in English with underscores: "countries/united_kingdom", "countries/usa", "countries/south_korea", "countries/uae". A country missing here has no local sources; use `about` with its name.','enum':['global']+['countries/'+c for c in sorted(countries)]},
  'language':{'title':'Language code','type':'string','pattern':'^[a-z]{2,3}$','description':'ISO 639 code without country: "pt", never "pt-BR". Sources that state each of the larger ones: '+langText+'. Others work too and have fewer.','examples':['en','pt']},

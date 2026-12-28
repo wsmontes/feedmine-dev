@@ -1,0 +1,82 @@
+{
+  "at": "look.custom",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "custom": {
+        "form-0": {
+          "count": 1
+        },
+        "form-1": {
+          "count": 1
+        },
+        "form-2": {
+          "count": 1
+        },
+        "form-3": {
+          "count": 1
+        },
+        "form-4": {
+          "count": 1
+        },
+        "form-5": {
+          "count": 1
+        },
+        "form-6": {
+          "count": 1
+        },
+        "form-7": {
+          "count": 1
+        },
+        "form-8": {
+          "count": 1
+        },
+        "form-9": {
+          "count": 1
+        },
+        "form-10": {
+          "count": 1
+        },
+        "form-11": {
+          "count": 1
+        },
+        "form-12": {
+          "count": 1
+        },
+        "form-13": {
+          "count": 1
+        },
+        "form-14": {
+          "count": 1
+        },
+        "form-15": {
+          "count": 1
+        },
+        "form-16": {
+          "count": 1
+        },
+        "form-17": {
+          "count": 1
+        },
+        "form-18": {
+          "count": 1
+        },
+        "form-19": {
+          "count": 1
+        },
+        "form-20": {
+          "count": 1
+        }
+      }
+    }
+  }
+}

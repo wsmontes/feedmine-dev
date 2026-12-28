@@ -1,0 +1,22 @@
+{
+  "at": "look.custom.plates",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "custom": {
+        "plates": {
+          "count": 3
+        }
+      }
+    }
+  }
+}
