@@ -1,0 +1,24 @@
+{
+  "name": "Cavernas e o Mundo Subterrâneo",
+  "definition": {
+    "query": "cave -nick -duck -time -boys -bear -mental -viral",
+    "requiredSearchTerms": [
+      "cave"
+    ],
+    "excludedSearchTerms": [
+      "nick",
+      "duck",
+      "time",
+      "boys",
+      "bear",
+      "mental",
+      "viral"
+    ],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

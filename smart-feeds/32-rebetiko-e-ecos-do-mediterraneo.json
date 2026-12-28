@@ -1,0 +1,16 @@
+{
+  "name": "Rebetiko e Ecos do Mediterrâneo",
+  "definition": {
+    "query": "rebetiko",
+    "requiredSearchTerms": [
+      "rebetiko"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Astrofotografia e Céu Noturno",
+  "definition": {
+    "query": "astrophotography",
+    "requiredSearchTerms": [
+      "astrophotography"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

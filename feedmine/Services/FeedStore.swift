@@ -202,6 +202,23 @@ final class FeedStore {
     /// keep consumed items, so this set replaces the normal consumed-item
     /// exclusion while the preset is open.
     private var activeSmartFeedItemIDs: Set<String> = []
+    /// The cached Smart Feed items that survived the active filters and were
+    /// handed to the display. Empty while nothing matched is an answer, not a
+    /// page still being prepared.
+    private var activeSmartFeedFilteredItemIDs: Set<String> = []
+    /// A Smart Feed created inside a collection keeps the collection's own
+    /// members, including sources outside the catalogue, so it does not apply
+    /// the catalogue's source-enablement toggles.
+    private var activeSmartFeedIsCollectionScoped = false
+    /// True while the active Smart Feed is asking its sources for matches.
+    private(set) var isRefreshingSmartFeed = false
+    /// Measured arrivals for the waiting screen while a Smart Feed is refreshing.
+    private(set) var smartFeedArrivals = FeedArrivals()
+    private(set) var smartFeedArrivalKinds: [MediaKind: Int] = [:]
+    /// The source funnel of the active Smart Feed's current filter combination.
+    private(set) var smartFeedFilterReport: SmartFeedFilterReport?
+    private var smartFeedArrivalWatch = 0
+    private var lastSmartFeedTailRefreshAt: Date?
 
     /// Handle for the in-flight rebuildPresetMultipliers task. Cancelled before
     /// starting a new rebuild to prevent stale writes from the previous preset.
@@ -564,6 +581,7 @@ final class FeedStore {
         let sourceFilter: Set<String>?
         let isClickHistory: Bool
         let isSmartFeed: Bool
+        let smartFeedIsCollectionScoped: Bool
         let clickIDs: Set<String>
         let smartFeedIDs: Set<String>
         let consumedIDs: Set<String>
@@ -612,7 +630,17 @@ final class FeedStore {
                     ?? (isExplicitCatalogueQuery
                         ? !input.explicitlyDisabledSourceURLs.contains(normalizedSourceURL)
                         : !input.disabledSourceURLs.contains(normalizedSourceURL))
-                let sourceEnabled = input.isClickHistory || input.isSmartFeed || enabledByUser
+                let sourceEnabled: Bool
+                if input.isClickHistory {
+                    sourceEnabled = true
+                } else if input.isSmartFeed {
+                    // Collection-fed Smart Feeds keep their members; a catalogue
+                    // Smart Feed also obeys the Countries/source toggles.
+                    sourceEnabled = input.smartFeedIsCollectionScoped
+                        || !input.disabledSourceURLs.contains(normalizedSourceURL)
+                } else {
+                    sourceEnabled = enabledByUser
+                }
                 guard sourceEnabled else { return false }
                 guard !input.isClickHistory || input.clickIDs.contains(item.id) else { return false }
                 guard !input.isSmartFeed || input.smartFeedIDs.contains(item.id) else { return false }
@@ -748,6 +776,7 @@ final class FeedStore {
             sourceFilter: presetSourceFilter,
             isClickHistory: activePreset.isLastClicked,
             isSmartFeed: activePreset.isSmartFeed,
+            smartFeedIsCollectionScoped: activeSmartFeedIsCollectionScoped,
             clickIDs: clickedItemIDs,
             smartFeedIDs: activeSmartFeedItemIDs,
             consumedIDs: consumedItemIDs,
@@ -821,9 +850,16 @@ final class FeedStore {
 
         return items.filter { item in
             let normalizedSourceURL = OPMLParser.normalizeURL(item.sourceURL)
-            let isEligibleSource = isClickHistory || isSmartFeed
-                || (sourceFilter?.contains(normalizedSourceURL)
-                    ?? (searching ? !registry.isSourceExplicitlyDisabled(item.sourceURL) : isItemEnabled(item)))
+            let isEligibleSource: Bool
+            if isClickHistory {
+                isEligibleSource = true
+            } else if isSmartFeed {
+                isEligibleSource = activeSmartFeedIsCollectionScoped
+                    || registry.isSourceEnabled(item.sourceURL)
+            } else {
+                isEligibleSource = sourceFilter?.contains(normalizedSourceURL)
+                    ?? (searching ? !registry.isSourceExplicitlyDisabled(item.sourceURL) : isItemEnabled(item))
+            }
             guard isEligibleSource else { return false }
             guard !isClickHistory || clickIDs.contains(item.id) else { return false }
             guard !isSmartFeed || smartFeedIDs.contains(item.id) else { return false }
@@ -1031,7 +1067,19 @@ final class FeedStore {
     private var isCoverageMiningActive = false
     private(set) var backgroundRefreshTask: Task<Void, Never>?
     private var smartFeedMaintenanceTask: Task<Void, Never>?
-    private var smartFeedRefreshesInFlight: Set<Int64> = []
+    private struct SmartRefreshKey: Hashable {
+        let id: Int64
+        let preset: Int64?
+        let filters: Int64?
+        let enablement: UInt64
+    }
+    private struct SmartSourceSelection {
+        let revision: UInt64
+        let allowed: Set<String>?
+        let urls: Set<String>
+    }
+    @ObservationIgnored private var smartSourceSelections: [SmartFeedDefinition: SmartSourceSelection] = [:]
+    private var smartFeedRefreshesInFlight: [SmartRefreshKey: Task<Bool, Never>] = [:]
     private var activityState: FeedActivityState = .active
     private var isRegularBackgroundFetchActive = false
     private var regionToggleTask: Task<Void, Never>?
@@ -2330,7 +2378,7 @@ final class FeedStore {
             Log.feed.info("restored cached page (late): items=\(stamped.count) withMedia=\(withMedia) generation=\(cached.generation)")
         }
         if let smartFeedID = activePreset.smartFeedID, visibleItems.isEmpty {
-            await loadSmartFeedFeed(id: smartFeedID)
+            await openSmartFeed(id: smartFeedID)
         } else if activePreset.isLastClicked, visibleItems.isEmpty {
             await loadLastClickedFeed()
         } else if let collectionID = activePreset.collectionID,
@@ -3397,10 +3445,78 @@ final class FeedStore {
     /// The work is still bounded the same way: a 300 ms throttle that rejects the rapid-fire updates a
     /// scroll produces, one append of a reservoir page, and a trim debounce. The observation itself
     /// performs no selection, decode or fetch.
+    private func loadMoreSmartFeedIfNeeded(
+        viewportLastVisibleOrdinal: Int,
+        publishedOrdinalCount: Int
+    ) async {
+        guard !isSearching, let id = activePreset.smartFeedID else { return }
+        let now = Date()
+        if let last = lastLoadMoreAttempt, now.timeIntervalSince(last) < 0.3 { return }
+        let smartEpoch = presentationEpoch
+        let itemIndex = viewportLastVisibleOrdinal
+        guard publishedOrdinalCount > 0, itemIndex >= 0 else { return }
+        guard itemIndex >= publishedOrdinalCount - Reservoir.loadMoreThreshold else { return }
+        lastLoadMoreAttempt = now
+
+        if usePreparedPipeline {
+            let aheadBefore = await preparationCoordinator.editorialAheadCount
+            guard smartEpoch == presentationEpoch else { return }
+            if aheadBefore > 0 {
+                let ctx = display.activePresentationContext
+                await preparationCoordinator.fillRunway(
+                    targetRenderReady: runwayPolicy.renderReadyTarget,
+                    context: ctx
+                )
+                guard !Task.isCancelled, smartEpoch == presentationEpoch else { return }
+                let before = visibleItems.count
+                await promotePreparedCards(
+                    context: ctx,
+                    isAppend: true,
+                    maxCount: Reservoir.pageSize
+                )
+                let grew = visibleItems.count > before
+                let ahead = await preparationCoordinator.editorialAheadCount
+                guard smartEpoch == presentationEpoch else { return }
+                if grew {
+                    hasReachedTheEnd = false
+                    return
+                }
+                if ahead > 0 { scheduleTailTopUp(); return }
+            }
+        }
+
+        // No cached match left ahead: ask fresh sources, scoped by the active
+        // filters, for new content and append what comes back.
+        guard !isRefreshingSmartFeed, !networkMonitor.isKnownOffline else { return }
+        let since = Date().timeIntervalSince(lastSmartFeedTailRefreshAt ?? .distantPast)
+        guard since >= 12 else { return }
+        lastSmartFeedTailRefreshAt = Date()
+        let before = visibleItems.count
+        let succeeded = await refreshSmartFeed(
+            id: id,
+            sourceLimit: 48,
+            maxConcurrent: 8,
+            presentWhenActive: false,
+            merge: .appendNew
+        )
+        let queued = usePreparedPipeline ? await preparationCoordinator.editorialAheadCount : 0
+        guard smartEpoch == presentationEpoch, !Task.isCancelled else { return }
+        if !succeeded { lastSmartFeedTailRefreshAt = nil }
+        if queued > 0 { scheduleTailTopUp() }
+        hasReachedTheEnd = succeeded && queued == 0 && visibleItems.count == before && !isPreparingSmartFeedPage
+            && smartFeedFilterReport?.failed == 0 && smartFeedFilterReport?.shared == 0
+    }
+
     func loadMoreIfNeeded(viewportLastVisibleOrdinal: Int, publishedOrdinalCount: Int) async {
         guard !isSearching else { return }
         guard !isBookmarkFeed else { return }
-        guard !activePreset.isSmartFeed else { return }
+        if activePreset.isSmartFeed {
+            await loadMoreSmartFeedIfNeeded(
+                viewportLastVisibleOrdinal: viewportLastVisibleOrdinal,
+                publishedOrdinalCount: publishedOrdinalCount
+            )
+            return
+        }
         guard !activePreset.isLastClicked else { return }
 
         // Fast reject: if the last load-more was within 300ms, skip the O(1) threshold check.
@@ -3494,7 +3610,7 @@ final class FeedStore {
         guard usePreparedPipeline else { return }
         guard tailTopUpAttempts < Self.tailTopUpMaxAttempts else {
             Log.feed.info("[LoadMore] top-up stopped attempt=\(self.tailTopUpAttempts) published=\(self.display.visibleItems.count) reservoir=\(self.reservoir.reservoirCount)")
-            if self.reservoir.reservoirCount == 0, !self.visibleItems.isEmpty {
+            if !self.activePreset.isSmartFeed, self.reservoir.reservoirCount == 0, !self.visibleItems.isEmpty {
                 self.hasReachedTheEnd = true
             }
             return
@@ -3519,6 +3635,9 @@ final class FeedStore {
                 if self.reservoir.reservoirCount > 0 || ahead > 0 {
                     self.scheduleTailTopUp()
                 }
+            } else if self.activePreset.isSmartFeed {
+                let ahead = await self.preparationCoordinator.editorialAheadCount
+                if ahead > 0, ctx == self.display.activePresentationContext { self.scheduleTailTopUp() }
             } else if self.reservoir.reservoirCount > 0 {
                 self.scheduleTailTopUp()
             }
@@ -3528,11 +3647,12 @@ final class FeedStore {
     // MARK: - Stale refresh
     func refreshIfStale() async {
         if let smartFeedID = activePreset.smartFeedID {
-            let shouldFetch = lastRefreshDate.map {
-                Date().timeIntervalSince($0) > 900
-            } ?? true
-            if shouldFetch {
-                await refreshSmartFeed(id: smartFeedID)
+            let epoch = presentationEpoch
+            let states = (try? await smartFeedStore.refreshStates()) ?? []
+            guard epoch == presentationEpoch, !Task.isCancelled else { return }
+            let lastSuccess = states.first { $0.id == smartFeedID }?.lastSuccessAt
+            if Date().timeIntervalSince(lastSuccess ?? .distantPast) > 900 {
+                await refreshSmartFeed(id: smartFeedID, presentWhenActive: false, merge: .appendNew)
             }
             return
         }
@@ -3702,6 +3822,7 @@ final class FeedStore {
         // Increment generation BEFORE updating state — every async operation
         // captures this and discards results if a newer filter supersedes it.
         filterGeneration &+= 1
+        if activePreset.isSmartFeed { resetSmartFeedProgress() }
         let (oldContext, newContext) = display.advanceEpoch(
             mode: currentMode,
             filterGeneration: filterGeneration,
@@ -3744,7 +3865,7 @@ final class FeedStore {
         // Language buffer: if switching TO a previously-used language,
         // restore buffered items instantly instead of clearing.
         var publishedFromLanguageBuffer = false
-        if oldLanguages != activeLanguages,
+        if !activePreset.isSmartFeed, oldLanguages != activeLanguages,
            let buffered = restoreLanguageBuffer(for: self.activeLanguages),
            !buffered.isEmpty {
             // Apply any additional filters before publishing.
@@ -3784,7 +3905,7 @@ final class FeedStore {
         // Persistent storage only. In-memory mode is the unit-test affordance (`usePreparedPipeline`) and must never
         // publish a page it did not compose: the cache file lives in the host's caches directory, shared across tests.
         // The language buffer wins when it published — its items are in memory and fresher than any cached page.
-        if usePreparedPipeline, !publishedFromLanguageBuffer, !runtimeComposesPage {
+        if usePreparedPipeline, !activePreset.isSmartFeed, !publishedFromLanguageBuffer, !runtimeComposesPage {
             Task { [weak self] in
                 guard let self else { return }
                 _ = await self.restorePreparedPageIfAny(generation: generation, reason: "filter")
@@ -3915,7 +4036,7 @@ final class FeedStore {
             if let smartFeedID = capturedPreset.smartFeedID,
                capturedPreset == self.activePreset,
                capturedPresetGen == self.presetGeneration {
-                await self.loadSmartFeedFeed(id: smartFeedID)
+                await self.openSmartFeed(id: smartFeedID)
                 return
             }
 
@@ -3974,6 +4095,7 @@ final class FeedStore {
     func clearAllFilters() {
         leaveBookmarkBox()
         filterGeneration &+= 1
+        if activePreset.isSmartFeed { resetSmartFeedProgress() }
         _ = display.advanceEpoch(mode: currentMode, filterGeneration: filterGeneration, presetGeneration: presetGeneration)
         let generation = filterGeneration
 
@@ -4794,6 +4916,10 @@ final class FeedStore {
     func toggleSource(_ sourceURL: String) {
         let wasEnabled = registry.isSourceEnabled(sourceURL)
         registry.toggleSource(sourceURL)
+        if activePreset.isSmartFeed {
+            scheduleSourceEnablementRefresh()
+            return
+        }
         if !wasEnabled {
             // Enabling a single feed — fetch it immediately
             if !LegacyAcquisitionGate.isClosed, let source = registry.sources.first(where: { $0.url == sourceURL }) {
@@ -4862,6 +4988,18 @@ final class FeedStore {
     /// and triggers a feed reload so the new ordering takes effect.
     /// For collection presets, eagerly fetches all member content (same as
     /// "Open Collection Feed") and seeds the main feed with results.
+    private func resetSmartFeedProgress() {
+        for (key, task) in smartFeedRefreshesInFlight where key.preset != nil { task.cancel() }
+        hasReachedTheEnd = false
+        tailTopUpTask?.cancel()
+        tailTopUpAttempts = 0
+        smartFeedFilterReport = nil
+        isRefreshingSmartFeed = false
+        smartFeedArrivalKinds = [:]
+        smartFeedArrivals = FeedArrivals()
+        lastSmartFeedTailRefreshAt = nil
+    }
+
     func setPreset(_ preset: PresetSelector) {
         guard preset != activePreset else { return }
         leaveBookmarkBox()
@@ -4876,12 +5014,16 @@ final class FeedStore {
         // Update presentation mode for the new preset
         switch preset {
         case .collection(let id, _): currentMode = .collection(id)
-        case .smartFeed: break  // Set when feed loads
+        case .smartFeed(let id, _): currentMode = .smartFeed(id)
         case .lastClicked: currentMode = .lastClicked
         default: currentMode = .main
         }
-        if !preset.isSmartFeed {
-            activeSmartFeedItemIDs = []
+        activeSmartFeedItemIDs = []
+        activeSmartFeedFilteredItemIDs = []
+        activeSmartFeedIsCollectionScoped = false
+        resetSmartFeedProgress()
+        if preset.isSmartFeed, !visibleItems.isEmpty {
+            setVisibleItems([], settlesPhase: false, isUserInitiated: true)
         }
         presetGeneration &+= 1
         let (oldContext, newContext) = display.advanceEpoch(
@@ -5087,6 +5229,7 @@ final class FeedStore {
 
     /// Reads the page of a selection made of stored posts, which no feed runtime composes.
     private func loadStoredSelection() async {
+        let epoch = presentationEpoch
         if let smartFeedID = activePreset.smartFeedID {
             await openSmartFeed(id: smartFeedID)
         } else if activePreset.isLastClicked {
@@ -5094,6 +5237,7 @@ final class FeedStore {
         } else {
             return
         }
+        guard epoch == presentationEpoch else { return }
         display.setIsPreparingInitialRunway(false)
         display.setLoadingState(.idle)
         display.setFeedDisplayPhase(
@@ -5205,6 +5349,15 @@ final class FeedStore {
         generation: Int64 = 0
     ) {
         sourceEnablementRefreshTask?.cancel()
+        if activePreset.isSmartFeed {
+            resetSmartFeedProgress()
+            _ = display.advanceEpoch(mode: currentMode, filterGeneration: filterGeneration, presetGeneration: presetGeneration)
+            sourceEnablementRefreshTask = Task { [weak self] in
+                guard !Task.isCancelled else { return }
+                await self?.loadStoredSelection()
+            }
+            return
+        }
         guard !LegacyAcquisitionGate.isClosed else {
             sourceEnablementRefreshTask = Task { [weak self] in await self?.loadStoredSelection() }
             return
@@ -5219,7 +5372,7 @@ final class FeedStore {
                 return
             }
             if let smartFeedID = activePreset.smartFeedID {
-                await loadSmartFeedFeed(id: smartFeedID)
+                await openSmartFeed(id: smartFeedID)
                 return
             }
             guard !runtimeComposesPage else { return }
@@ -6399,7 +6552,8 @@ final class FeedStore {
 
     private func performNextSmartFeedRefresh(
         mode: SmartFeedRefreshMode,
-        presentWhenActive: Bool = true
+        presentWhenActive: Bool = false,
+        window: SmartBackgroundWindow? = nil
     ) async -> Bool? {
         let states: [SmartFeedRefreshState]
         do {
@@ -6414,7 +6568,8 @@ final class FeedStore {
             mode: mode
         )
         guard let candidate = due.first(where: {
-            !smartFeedRefreshesInFlight.contains($0.id)
+            state in !smartFeedRefreshesInFlight.keys.contains { $0.id == state.id }
+                && window?.visited.contains(state.id) != true
         }) else { return nil }
         let isActive = candidate.id == activePreset.smartFeedID
         let budget = SmartFeedRefreshPolicy.budget(
@@ -6425,11 +6580,15 @@ final class FeedStore {
         Log.feed.info(
             "Smart Feed maintenance id=\(candidate.id) active=\(isActive) mode=\(String(describing: mode)) sources=\(budget.sourceLimit)"
         )
+        guard !Task.isCancelled else { return nil }
+        window?.visited.insert(candidate.id)
         return await refreshSmartFeed(
             id: candidate.id,
-            sourceLimit: budget.sourceLimit,
-            maxConcurrent: budget.maxConcurrent,
-            presentWhenActive: presentWhenActive && isActive
+            sourceLimit: min(budget.sourceLimit, window?.remaining ?? budget.sourceLimit),
+            maxConcurrent: min(budget.maxConcurrent, window?.demand.maxConcurrency ?? budget.maxConcurrent),
+            presentWhenActive: presentWhenActive && isActive,
+            merge: .appendNew,
+            window: window
         )
     }
 
@@ -6453,7 +6612,53 @@ final class FeedStore {
                 sharedCountrySourceURLs: registry.sharedCountrySourceURLs
             )
         }
-        activePreset = Settings.activePreset
+        if !hasStarted { activePreset = Settings.activePreset }
+    }
+
+    @MainActor
+    private final class SmartBackgroundWindow {
+        let demand: BackgroundRefreshDemand
+        var report = BackgroundRefreshDemandReport()
+        var visited = Set<Int64>()
+        var claimed = Set<String>()
+        var remaining: Int { max(0, demand.sourceLimit - report.led) }
+        init(_ demand: BackgroundRefreshDemand) { self.demand = demand }
+    }
+
+    // A single system grant covers the whole window, including a second saved
+    // query. A nil result leaves the grant available to the general feed.
+    func refreshDueSmartFeeds(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport? {
+        guard demand.isAllowed, demand.deadline > .zero, !Task.isCancelled else {
+            var report = BackgroundRefreshDemandReport()
+            report.cancelled = Task.isCancelled
+            return report
+        }
+        let window = SmartBackgroundWindow(demand)
+        let work = Task { @MainActor in
+            guard let states = try? await smartFeedStore.refreshStates(),
+                  !SmartFeedRefreshPolicy.orderedDueStates(states, activeSmartFeedID: activePreset.smartFeedID,
+                                                           mode: .background).isEmpty else { return }
+            await prepareForBackgroundSmartFeedRefresh()
+            for _ in 0..<(demand.appliedSignals.isEmpty ? 2 : 1) {
+                guard !Task.isCancelled, window.remaining > 0 else { break }
+                let attempts = window.report.attempted
+                guard let succeeded = await performNextSmartFeedRefresh(mode: .background, window: window) else { break }
+                if succeeded {
+                    window.report.smartFeedsRefreshed += 1
+                } else if window.report.attempted > attempts {
+                    window.report.smartFeedsFailed += 1
+                }
+            }
+        }
+        let timeout = Task {
+            do { try await Task.sleep(for: demand.deadline) } catch { return }
+            work.cancel()
+        }
+        defer { timeout.cancel() }
+        await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        window.report.cancelled = Task.isCancelled || work.isCancelled
+        if window.visited.isEmpty && !window.report.cancelled { return nil }
+        return window.report
     }
 
     /// One bounded background refresh, on behalf of a `BGAppRefreshTask` (plan §14 PR-15).
@@ -6474,6 +6679,7 @@ final class FeedStore {
     func runBackgroundRefreshDemand(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport {
         var report = BackgroundRefreshDemandReport()
         guard demand.isAllowed else { return report }
+        if let smart = await refreshDueSmartFeeds(demand) { return smart }
         // No `usesPersistentStorage` guard: the demand is driven by tests as well as by the system, and
         // an in-memory store serves it through the same ledger, fetcher and persistence. The one thing
         // that does need durable storage is the catalogue preparation below, which guards itself.
@@ -6483,28 +6689,6 @@ final class FeedStore {
             report.cancelled = true
             return report
         }
-
-        // Any condition that shrank the demand means one preset rather than two: a background window
-        // is short, and a constrained device should spend it on less, not on the same amount twice.
-        let maximumFeeds = demand.appliedSignals.isEmpty ? 2 : 1
-        var refreshedPreset = false
-        for _ in 0..<maximumFeeds {
-            guard !Task.isCancelled else {
-                report.cancelled = true
-                return report
-            }
-            guard let succeeded = await performNextSmartFeedRefresh(
-                mode: .background,
-                presentWhenActive: false
-            ) else { break }
-            refreshedPreset = true
-            if succeeded {
-                report.smartFeedsRefreshed += 1
-            } else {
-                report.smartFeedsFailed += 1
-            }
-        }
-        guard !refreshedPreset else { return report }
 
         await refillEnabledSet(for: demand, into: &report)
         return report
@@ -7196,6 +7380,10 @@ final class FeedStore {
         // Match exact region + sub-regions (e.g. "countries/brazil/sao-paulo")
         let sourceURLs = registry.sourceURLs(inRegionTree: region)
         registry.setRegionEnabled(region, enabled: enabled)
+        if activePreset.isSmartFeed {
+            scheduleSourceEnablementRefresh()
+            return
+        }
         if enabled {
             // Enabling: seed fresh content then reload.
             // Keep current content on screen (optimistic) — don't clear until
@@ -7247,6 +7435,10 @@ final class FeedStore {
 
     func setAllCountriesEnabled(_ enabled: Bool) {
         registry.setAllCountriesEnabled(enabled)
+        if activePreset.isSmartFeed {
+            scheduleSourceEnablementRefresh()
+            return
+        }
         if !enabled {
             // Disabling all countries — purge their items from the reservoir
             // and all visible items. Unlike individual toggleRegion, this
@@ -7558,10 +7750,7 @@ final class FeedStore {
             includeSources: includeSources,
             includeContents: includeContents
         )
-        let id = try await smartFeedStore.createSmartFeed(
-            name: name,
-            definition: definition
-        )
+        let (id, created) = try await smartFeedStore.save(name: name, definition: definition, reuse: true)
         do {
             try await rebuildSmartFeedCache(id: id)
             guard let smartFeed = try await smartFeedStore.smartFeed(id: id) else {
@@ -7570,7 +7759,7 @@ final class FeedStore {
             startSmartFeedMaintenance(initialDelay: 5)
             return smartFeed
         } catch {
-            try? await smartFeedStore.deleteSmartFeed(id: id)
+            if created { try? await smartFeedStore.deleteSmartFeed(id: id) }
             throw error
         }
     }
@@ -7583,7 +7772,7 @@ final class FeedStore {
         startSmartFeedMaintenance(initialDelay: 30)
     }
 
-    private func rebuildSmartFeedCache(id: Int64) async throws {
+    private func rebuildSmartFeedCache(id: Int64, matchingURLs: Set<String>? = nil) async throws {
         guard let smartFeed = try await smartFeedStore.smartFeed(id: id) else { return }
         let allowedURLs = try await smartFeedAllowedSourceURLs(smartFeed.definition)
         if smartFeed.definition.includeContents {
@@ -7591,7 +7780,8 @@ final class FeedStore {
         }
         let records = try await smartFeedCandidateRecords(
             definition: smartFeed.definition,
-            allowedSourceURLs: allowedURLs
+            allowedSourceURLs: allowedURLs,
+            matchingURLs: matchingURLs
         )
         let matches = records.compactMap { record -> String? in
             let item = record.toFeedItem()
@@ -7681,9 +7871,8 @@ final class FeedStore {
         if let allowedSourceURLs, !allowedSourceURLs.contains(sourceURL) {
             return false
         }
-        // As in the search: only a source the reader switched off is left out.
-        if definition.sourceCollectionID == nil,
-           registry.isSourceExplicitlyDisabled(item.sourceURL) || removedSourceURLs.contains(sourceURL) { return false }
+        // A temporary switch affects visibility and fetching, not cached membership.
+        if definition.sourceCollectionID == nil, removedSourceURLs.contains(sourceURL) { return false }
         if let region = definition.region,
            item.region != region,
            !item.region.hasPrefix(region + "/") {
@@ -7728,17 +7917,14 @@ final class FeedStore {
             definition.includeContents ? contentText : "",
             definition.includeSources ? sourceText : "",
         ].joined(separator: " ")
-        if expression.excludedTerms.contains(where: {
-            searchedText.contains(Self.normalizedSmartFeedText($0))
-        }) {
-            return false
-        }
+        if expression.excludesWords(in: searchedText) { return false }
         return contentMatch || sourceMatch
     }
 
     private func smartFeedCandidateRecords(
         definition: SmartFeedDefinition,
-        allowedSourceURLs: Set<String>?
+        allowedSourceURLs: Set<String>?,
+        matchingURLs: Set<String>?
     ) async throws -> [FeedItemRecord] {
         let cutoff = Int(
             Date().addingTimeInterval(-SmartFeedStore.retentionInterval)
@@ -7761,10 +7947,14 @@ final class FeedStore {
         }
 
         if definition.includeSources {
-            let matchingSourceURLs = await smartFeedMatchingSourceURLs(
-                definition: definition,
-                allowedSourceURLs: allowedSourceURLs
-            )
+            let matchingSourceURLs: Set<String>
+            if let matchingURLs {
+                matchingSourceURLs = matchingURLs
+            } else {
+                matchingSourceURLs = await smartFeedMatchingSourceURLs(
+                    definition: definition, allowedSourceURLs: allowedSourceURLs
+                )
+            }
             if !matchingSourceURLs.isEmpty {
                 let sourceRecords = try await db.read { db in
                     var result: [FeedItemRecord] = []
@@ -7794,12 +7984,27 @@ final class FeedStore {
         allowedSourceURLs: Set<String>?
     ) async -> Set<String> {
         guard definition.searchExpression.canSearch else { return [] }
+        if let id = definition.sourceCollectionID {
+            guard let members = try? await sourceCollectionStore.members(collectionID: id) else { return [] }
+            let sources = members.map { registry.source(forURL: $0.sourceURL) ?? sourceReference(for: $0).feedSource }
+            return await Self.sourceURLs(matching: definition, allowed: allowedSourceURLs,
+                                         sources: sources, normalizedURLs: sources.map(\.id), switchedOff: [])
+        }
+        // Cache only the durable match. Source switches and temporary filters
+        // are applied to that set at the point of use.
+        let revision = registry.sourceRevision
+        if let cached = smartSourceSelections[definition], cached.revision == revision,
+           cached.allowed == allowedSourceURLs { return cached.urls }
         let catalogue = registry.eligibilityInputs()
-        return await Self.sourceURLs(
+        let urls = await Self.sourceURLs(
             matching: definition, allowed: allowedSourceURLs, sources: catalogue.sources,
-            normalizedURLs: catalogue.normalizedURLs,
-            switchedOff: definition.sourceCollectionID == nil ? registry.lookupSnapshot().explicitlyDisabledURLs : []
+            normalizedURLs: catalogue.normalizedURLs, switchedOff: []
         )
+        if revision == registry.sourceRevision, !Task.isCancelled {
+            if smartSourceSelections.count >= 64 { smartSourceSelections.removeAll(keepingCapacity: true) }
+            smartSourceSelections[definition] = SmartSourceSelection(revision: revision, allowed: allowedSourceURLs, urls: urls)
+        }
+        return urls
     }
 
     /// Away from the main actor: it reads the texts of the whole catalogue.
@@ -7815,6 +8020,7 @@ final class FeedStore {
         let type = FeedLoader.ContentType(rawValue: definition.contentType) ?? .all
         var matching = Set<String>()
         for (index, source) in sources.enumerated() {
+            if index.isMultiple(of: 256), Task.isCancelled { return [] }
             if let region = definition.region, source.region != region, !source.region.hasPrefix(region + "/") { continue }
             switch type {
             case .all: break
@@ -7823,7 +8029,8 @@ final class FeedStore {
             case .audio: guard source.mediaKind == .audio else { continue }
             case .forum: guard source.mediaKind == .forum else { continue }
             }
-            guard expression.matchesWords(smartFeedText(of: source)) || expression.isJoined(in: source.title) else { continue }
+            let text = smartFeedText(of: source)
+            guard expression.matchesWords(text) || (expression.isJoined(in: source.title) && !expression.excludesWords(in: text)) else { continue }
             let url = index < normalizedURLs.count ? normalizedURLs[index] : OPMLParser.normalizeURL(source.url)
             if allowed?.contains(url) != false, !switchedOff.contains(url) { matching.insert(url) }
         }
@@ -7865,22 +8072,44 @@ final class FeedStore {
 
     /// Its stories are known and their pictures are not ready yet: the page is about to be drawn, not empty.
     var isPreparingSmartFeedPage: Bool {
-        activePreset.isSmartFeed && visibleItems.isEmpty && !activeSmartFeedItemIDs.isEmpty
+        activePreset.isSmartFeed && visibleItems.isEmpty && !activeSmartFeedFilteredItemIDs.isEmpty
+    }
+
+    /// The Smart Feed waiting surface is the same animated arrival page as the
+    /// main feed while it has nothing to show and is still searching/preparing.
+    var isSmartFeedLoading: Bool {
+        guard activePreset.isSmartFeed, visibleItems.isEmpty else { return false }
+        if isRefreshingSmartFeed || loadingState == .refreshing || loadingState == .initial
+            || isPreparingSmartFeedPage { return true }
+        if case .preparing = display.feedDisplayPhase { return true }
+        return false
     }
 
     /// A term followed before anything about it was downloaded asks for it now, and says so meanwhile.
     private func openSmartFeed(id: Int64) async {
+        let epoch = presentationEpoch
         let canAsk = searchesOnline && !networkMonitor.isKnownOffline
         await loadSmartFeedFeed(id: id, asksWhenEmpty: canAsk)
-        if canAsk, activePreset.smartFeedID == id, activeSmartFeedItemIDs.isEmpty { await refreshSmartFeed(id: id) }
+        if !Task.isCancelled, epoch == presentationEpoch, canAsk, activePreset.smartFeedID == id, activeSmartFeedFilteredItemIDs.isEmpty {
+            await refreshSmartFeed(id: id)
+        }
     }
 
     private func loadSmartFeedFeed(id: Int64, asksWhenEmpty: Bool = false) async {
+        let epoch = presentationEpoch
+        guard activePreset.smartFeedID == id else { return }
         do {
             guard let smartFeed = try await smartFeedStore.smartFeed(id: id) else {
+                guard epoch == presentationEpoch else { return }
                 activePreset = .everything
                 Settings.activePreset = .everything
                 activeSmartFeedItemIDs = []
+                activeSmartFeedFilteredItemIDs = []
+                activeSmartFeedIsCollectionScoped = false
+                isRefreshingSmartFeed = false
+                smartFeedArrivals = FeedArrivals()
+                smartFeedArrivalKinds = [:]
+                smartFeedFilterReport = nil
                 scheduleSourceEnablementRefresh()
                 return
             }
@@ -7895,45 +8124,223 @@ final class FeedStore {
                 items.removeAll { strangers.contains($0.id) }
             }
             guard case .smartFeed(let activeID, _) = activePreset,
-                  activeID == id else { return }
+                  !Task.isCancelled, activeID == id, epoch == presentationEpoch else { return }
             activeSmartFeedItemIDs = Set(items.map(\.id))
+            activeSmartFeedIsCollectionScoped = smartFeed.definition.sourceCollectionID != nil
+            // The Smart Feed is the saved term; the active filters narrow it too.
+            let filteredItems = applyFilters(items)
+            activeSmartFeedFilteredItemIDs = Set(filteredItems.map(\.id))
             currentMode = .smartFeed(id)
             pendingReservoirItems = []
             reservoirFlushTask?.cancel()
             reservoir.clear()
             reservoirCount = 0
-            setVisibleItems(items)
+            setVisibleItems(filteredItems, isUserInitiated: true)
+            hasReachedTheEnd = false
             display.setIsPreparingInitialRunway(false)
-            display.setLoadingState(asksWhenEmpty && items.isEmpty ? .refreshing : .idle)
+            display.setLoadingState(asksWhenEmpty && filteredItems.isEmpty ? .refreshing : .idle)
+            display.setFeedDisplayPhase(
+                filteredItems.isEmpty
+                    ? .empty(contextID: presentationEpoch)
+                    : .ready(contextID: presentationEpoch)
+            )
             Log.feed.info(
-                "Smart Feed '\(smartFeed.name)' loaded \(items.count) cached items"
+                "Smart Feed '\(smartFeed.name)' loaded \(items.count) cached items (\(filteredItems.count) after filters)"
             )
         } catch {
+            guard epoch == presentationEpoch else { return }
             display.setLoadingState(.idle)
             Log.db.error("Smart Feed load failed: \(error.localizedDescription)")
         }
     }
+
+    private enum SmartFeedRefreshMerge { case replace, appendNew }
 
     @discardableResult
     private func refreshSmartFeed(
         id: Int64,
         sourceLimit: Int = 80,
         maxConcurrent: Int = 12,
-        presentWhenActive: Bool = true
+        presentWhenActive: Bool = true,
+        merge: SmartFeedRefreshMerge = .replace,
+        window: SmartBackgroundWindow? = nil
     ) async -> Bool {
-        guard smartFeedRefreshesInFlight.insert(id).inserted else { return true }
-        defer { smartFeedRefreshesInFlight.remove(id) }
+        let active = window == nil && activePreset.smartFeedID == id
+        let key = SmartRefreshKey(id: id, preset: active ? presetGeneration : nil,
+                                  filters: active ? filterGeneration : nil, enablement: registry.enablementRevision)
+        if let existing = smartFeedRefreshesInFlight[key] { return await existing.value }
+        let task = Task {
+            await performSmartRefresh(key, sourceLimit: sourceLimit, maxConcurrent: maxConcurrent,
+                                      presentWhenActive: presentWhenActive, merge: merge, window: window)
+        }
+        smartFeedRefreshesInFlight[key] = task
+        defer { smartFeedRefreshesInFlight[key] = nil }
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    private func smartSourceFilters(
+        _ definition: SmartFeedDefinition, isActive: Bool
+    ) -> [(id: String, label: String, matches: (FeedSource) -> Bool)] {
+        refreshCachedTaxonomyFeedURLsIfNeeded()
+        let activeRegionSnapshot = isActive ? activeRegion : nil
+        let activeLanguagesSnapshot = isActive ? activeLanguages : []
+        let activeTypeSnapshot = isActive ? activeContentType : .all
+        let activeTaxonomyURLs = isActive ? cachedTaxonomyFeedURLs : []
+        var activeFilters: [(id: String, label: String, matches: (FeedSource) -> Bool)] = []
+        if let region = activeRegionSnapshot {
+            let label = region.hasPrefix("countries/")
+                ? CountryStore.countryName(for: String(region.dropFirst("countries/".count)))
+                : region
+            activeFilters.append((
+                id: "region",
+                label: label,
+                matches: { source in
+                    source.region == region || source.region.hasPrefix(region + "/")
+                }
+            ))
+        }
+        if !activeLanguagesSnapshot.isEmpty {
+            let label = activeLanguagesSnapshot.sorted().map { code in
+                Locale.current.localizedString(forLanguageCode: code)?.capitalized ?? code
+            }.joined(separator: ", ")
+            activeFilters.append((
+                id: "language",
+                label: label,
+                matches: { source in
+                    guard let language = Self.normalizedLanguageCode(source.language), language != "und" else { return true }
+                    return activeLanguagesSnapshot.contains(language)
+                }
+            ))
+        }
+        if activeTypeSnapshot != .all {
+            activeFilters.append((
+                id: "contentType",
+                label: activeTypeSnapshot.rawValue.shown,
+                matches: { source in
+                    switch activeTypeSnapshot {
+                    case .all: return true
+                    case .text: return source.mediaKind == .text
+                    case .video: return source.mediaKind == .video || source.isYouTube
+                    case .audio: return source.mediaKind == .audio
+                    case .forum: return source.mediaKind == .forum
+                    }
+                }
+            ))
+        }
+        if !activeTaxonomyURLs.isEmpty {
+            let names = TaxonomyStore.shared.selectedNodeNames
+            activeFilters.append((
+                id: "topics",
+                label: names.isEmpty ? "Topics".shown : names.prefix(3).joined(separator: ", "),
+                matches: { source in activeTaxonomyURLs.contains(source.id) }
+            ))
+        }
+        if definition.sourceCollectionID == nil {
+            let inputs = registry.eligibilityInputs()
+            activeFilters.append((
+                id: "sources",
+                label: "Sources".shown,
+                matches: { source in
+                    SourceRegistry.isEnabled(source: source, ownKey: "url:" + source.id, inCatalogue: true,
+                                             disabled: inputs.disabled, enabledOverrides: inputs.enabledOverrides)
+                }
+            ))
+        }
+        return activeFilters
+    }
+
+    private struct SmartPublisherSelection {
+        let matches: Set<String>
+        let eligible: [FeedSource]
+        let steps: [SmartFeedFilterStep]
+    }
+
+    // Preview, collection export and network planning all start with the same IDs.
+    private func smartPublishers(
+        _ definition: SmartFeedDefinition, allowed: Set<String>?, isActive: Bool
+    ) async throws -> SmartPublisherSelection {
+        let urls = await smartFeedMatchingSourceURLs(definition: definition, allowedSourceURLs: allowed)
+        try Task.checkCancellation()
+        var remaining: [FeedSource]
+        if let collection = definition.sourceCollectionID {
+            let members = try await sourceCollectionStore.members(collectionID: collection)
+            remaining = members.map { registry.source(forURL: $0.sourceURL) ?? sourceReference(for: $0).feedSource }
+                .filter { urls.contains($0.id) }
+        } else {
+            let byURL = registry.lookupSnapshot().sourcesByNormalizedURL
+            remaining = urls.sorted().compactMap { byURL[$0] }
+        }
+        var steps: [SmartFeedFilterStep] = []
+        for filter in smartSourceFilters(definition, isActive: isActive) {
+            let filtered = remaining.filter(filter.matches)
+            if filter.id != "sources" || filtered.count != remaining.count {
+                steps.append(SmartFeedFilterStep(id: filter.id, label: filter.label, remaining: filtered.count))
+            }
+            remaining = filtered
+        }
+        return SmartPublisherSelection(matches: urls, eligible: remaining, steps: steps)
+    }
+
+    func smartSourcePreview(_ definition: SmartFeedDefinition) async throws -> SmartFeedFilterReport {
+        let allowed = try await smartFeedAllowedSourceURLs(definition)
+        let selection = try await smartPublishers(definition, allowed: allowed, isActive: true)
+        return SmartFeedFilterReport(term: definition.query, termSources: selection.matches.count,
+                                     steps: selection.steps, remainingSources: selection.eligible.count,
+                                     contentSources: nil)
+    }
+
+    // Source subscriptions include matching publishers even before their first
+    // post arrives. For article searches only contributing publishers qualify.
+    func smartCollectionSources(id: Int64) async throws -> [SourceReference] {
+        let epoch = presentationEpoch
+        guard let feed = try await smartFeedStore.smartFeed(id: id) else { return [] }
+        let definition = feed.definition
+        let sources: [SourceReference]
+        if definition.includeContents {
+            guard epoch == presentationEpoch, activePreset.smartFeedID == id else { return [] }
+            let items = try await smartFeedStore.cachedItems(smartFeedID: id)
+            guard epoch == presentationEpoch, activePreset.smartFeedID == id else { return [] }
+            sources = applyFilters(items).map { sourceReference(for: $0) }
+        } else {
+            let allowed = try await smartFeedAllowedSourceURLs(definition)
+            let selection = try await smartPublishers(definition, allowed: allowed, isActive: true)
+            sources = selection.eligible.map { SourceReference(source: $0) }
+        }
+        guard epoch == presentationEpoch, activePreset.smartFeedID == id else { return [] }
+        var seen = Set<String>()
+        return sources.filter { seen.insert(OPMLParser.normalizeURL($0.feedURL)).inserted }
+    }
+
+    private func performSmartRefresh(
+        _ key: SmartRefreshKey, sourceLimit: Int, maxConcurrent: Int,
+        presentWhenActive: Bool, merge: SmartFeedRefreshMerge, window: SmartBackgroundWindow?
+    ) async -> Bool {
+        let id = key.id
+        var isActive: Bool {
+            activePreset.smartFeedID == id && key.preset == presetGeneration && key.filters == filterGeneration
+                && key.enablement == registry.enablementRevision
+        }
+        guard !Task.isCancelled, key.preset == nil || isActive else { return false }
+        let shouldPresent = presentWhenActive && isActive
+        if shouldPresent { display.setLoadingState(.refreshing) }
+        if isActive {
+            smartFeedArrivalWatch &+= 1
+            smartFeedArrivals = FeedArrivals()
+            smartFeedArrivalKinds = [:]
+            smartFeedFilterReport = nil
+            isRefreshingSmartFeed = true
+            hasReachedTheEnd = false
+        }
+        defer {
+            if (shouldPresent || visibleItems.isEmpty) && isActive { display.setLoadingState(.idle) }
+            if isActive { isRefreshingSmartFeed = false }
+        }
 
         guard let smartFeed = try? await smartFeedStore.smartFeed(id: id) else {
-            if activePreset.smartFeedID == id {
+            if isActive {
                 await loadSmartFeedFeed(id: id)
             }
             return false
-        }
-        let shouldPresent = presentWhenActive && activePreset.smartFeedID == id
-        if shouldPresent { display.setLoadingState(.refreshing) }
-        defer {
-            if shouldPresent { display.setLoadingState(.idle) }
         }
         try? await smartFeedStore.markRefreshStarted(smartFeedID: id)
 
@@ -7941,8 +8348,19 @@ final class FeedStore {
             let allowedURLs = try await smartFeedAllowedSourceURLs(smartFeed.definition)
             let definition = smartFeed.definition
             let contentType = FeedLoader.ContentType(rawValue: definition.contentType) ?? .all
+            // The refresh asks only sources that answer the saved term and the
+            // reader's current filters; Countries/source toggles are included
+            // unless the Smart Feed belongs to a source collection.
+            guard key.preset == nil || isActive else { return false }
+            let activeLanguagesSnapshot = isActive ? activeLanguages : Set(definition.languages)
+            let activeFilters = smartSourceFilters(definition, isActive: isActive)
+            let activeScope: (FeedSource) -> Bool = { source in
+                activeFilters.allSatisfy { $0.matches(source) }
+            }
             let sourcePool: [FeedSource]
-            if let collectionID = definition.sourceCollectionID {
+            if !definition.includeContents {
+                sourcePool = []
+            } else if let collectionID = definition.sourceCollectionID {
                 let members = try await sourceCollectionStore.members(
                     collectionID: collectionID
                 )
@@ -7950,26 +8368,16 @@ final class FeedStore {
                     registry.source(forURL: member.sourceURL)
                         ?? sourceReference(for: member).feedSource
                 }
-            } else if !definition.taxonomyNodeIDs.isEmpty || contentType != .all {
-                let lookup = registry.lookupSnapshot()
-                sourcePool = lookup.sourcesByNormalizedURL.compactMap { url, source in
-                    lookup.explicitlyDisabledURLs.contains(url) ? nil : source
-                }
             } else {
                 sourcePool = registry.enabledSources
             }
-            var candidates = sourcePool.filter { source in
+            var candidates = (definition.includeContents ? sourcePool : []).filter { source in
                 let normalizedURL = source.id
                 if let allowedURLs, !allowedURLs.contains(normalizedURL) { return false }
+                guard activeScope(source) else { return false }
                 if let region = definition.region,
                    source.region != region,
                    !source.region.hasPrefix(region + "/") { return false }
-                if !definition.languages.isEmpty {
-                    let language = Self.normalizedLanguageCode(source.language)
-                    if language.map({ definition.languages.contains($0) }) != true {
-                        return false
-                    }
-                }
                 switch contentType {
                 case .all: return true
                 case .text: return source.mediaKind == .text
@@ -7978,26 +8386,44 @@ final class FeedStore {
                 case .forum: return source.mediaKind == .forum
                 }
             }
+            let activeContentPoolCount = candidates.count
+            var matchedURLs: Set<String>?
             var named: [FeedSource] = []
+            var termSourceCount = 0
+            var namedSteps: [SmartFeedFilterStep] = []
             if definition.includeSources {
-                let matchingURLs = await smartFeedMatchingSourceURLs(
-                    definition: definition,
-                    allowedSourceURLs: allowedURLs
-                )
-                named = matchingURLs.compactMap { registry.source(forURL: $0) }
-                    .sorted { (scheduler.lastFetchedAt[$0.url] ?? .distantPast) < (scheduler.lastFetchedAt[$1.url] ?? .distantPast) }
+                let selection = try await smartPublishers(definition, allowed: allowedURLs, isActive: isActive)
+                matchedURLs = selection.matches
+                termSourceCount = selection.matches.count
+                namedSteps = selection.steps
+                let remaining = selection.eligible
                 let expression = definition.searchExpression
-                let isTitled = { (source: FeedSource) in
-                    expression.matchesWords(source.title) || expression.isJoined(in: source.title)
-                }
-                named = named.filter(isTitled) + named.filter { !isTitled($0) }
-                if !definition.includeContents { candidates = [] }
+                named = remaining.map { source in
+                    let rank = expression.isSubject(ofSourceNamed: source.title, tags: source.tags) ? 0
+                        : (expression.matchesWords(source.title) ? 1 : 2)
+                    let language = Self.normalizedLanguageCode(source.language)
+                    let preferred = activeLanguagesSnapshot.isEmpty || language.map(activeLanguagesSnapshot.contains) == true
+                    let fetched = scheduler.lastFetchedAt[source.url] ?? .distantPast
+                    return (source, rank + (preferred ? 0 : 3), fetched)
+                }.sorted {
+                    ($0.1, $0.2, $0.0.id) < ($1.1, $1.2, $1.0.id)
+                }.map { $0.0 }
+            }
+            if isActive {
+                smartFeedFilterReport = SmartFeedFilterReport(
+                    term: definition.searchExpression.displayQuery,
+                    termSources: termSourceCount,
+                    steps: namedSteps,
+                    remainingSources: named.count,
+                    contentSources: definition.includeContents ? activeContentPoolCount : nil,
+                    followsSources: definition.includeSources
+                )
             }
             // The sources about the term itself go first, and are on screen before the rest is asked. Those that do
             // not fit wait their turn with the others.
             let lead = Array(named.prefix(definition.includeContents ? max(1, sourceLimit / 4) : sourceLimit))
-            let leadURLs = Set(lead.map(\.url))
-            candidates.removeAll { leadURLs.contains($0.url) }
+            let leadURLs = Set(lead.map(\.id))
+            candidates.removeAll { leadURLs.contains($0.id) }
             let affinityURLs = try await smartFeedStore.prioritizedSourceURLs(
                 smartFeedID: id
             )
@@ -8012,12 +8438,22 @@ final class FeedStore {
                     affinityRank[$0.id, default: .max]
                         < affinityRank[$1.id, default: .max]
                 }
-            let unexplored = candidates
-                .filter { affinityRank[$0.id] == nil }
-                .sorted {
-                    (scheduler.lastFetchedAt[$0.url] ?? .distantPast)
-                        < (scheduler.lastFetchedAt[$1.url] ?? .distantPast)
+            let unranked = candidates.filter { affinityRank[$0.id] == nil }
+            let unexplored: [FeedSource]
+            if definition.includeContents && !definition.includeSources {
+                let matches = await Self.sourceURLs(matching: definition, allowed: allowedURLs,
+                                                    sources: unranked, normalizedURLs: unranked.map(\.id), switchedOff: [])
+                let topical = unranked.filter { matches.contains($0.id) }.sorted {
+                    (scheduler.lastFetchedAt[$0.url] ?? .distantPast) < (scheduler.lastFetchedAt[$1.url] ?? .distantPast)
                 }
+                unexplored = Self.searchOrder(listed: [], onSubject: topical, gaveResults: [],
+                                              eligible: unranked, languages: activeLanguagesSnapshot,
+                                              lastFetched: scheduler.lastFetchedAt)
+            } else {
+                unexplored = unranked.sorted {
+                    (scheduler.lastFetchedAt[$0.url] ?? .distantPast) < (scheduler.lastFetchedAt[$1.url] ?? .distantPast)
+                }
+            }
             // Learned sources lead each refresh, while reserving capacity for
             // discovery so a Smart Feed can adapt when the topic moves.
             let limit = max(0, sourceLimit - lead.count)
@@ -8029,51 +8465,166 @@ final class FeedStore {
                 batch.append(contentsOf: learned.dropFirst(learnedAlreadyIncluded)
                     .prefix(limit - batch.count))
             }
-            let groups = [Array(lead.prefix(4)), Array(lead.dropFirst(4)), batch].filter { !$0.isEmpty }
-            var refreshSucceeded = groups.isEmpty
-            for batch in groups {
+            guard key.preset == nil || isActive else { return false }
+            // Keep a small probe budget for publishers without a declared language.
+            // The article itself still has to pass the reader's language filter.
+            var seen = Set<String>()
+            var probes = 0
+            let probeLimit = min(3, max(1, sourceLimit / 8))
+            let groups = [Array(lead.prefix(4)), Array(lead.dropFirst(4)), batch].map { group in
+                group.filter { source in
+                    guard seen.insert(source.id).inserted else { return false }
+                    if !activeLanguagesSnapshot.isEmpty {
+                        let language = Self.normalizedLanguageCode(source.language)
+                        if language == nil || language == "und" {
+                            guard probes < probeLimit else { return false }
+                            probes += 1
+                        }
+                    }
+                    return true
+                }
+            }.filter { !$0.isEmpty }
+            if isActive {
+                var kinds: [MediaKind: Int] = [:]
+                for source in groups.flatMap({ $0 }) {
+                    let kind: MediaKind = source.mediaKind == .forum ? .text : source.mediaKind
+                    kinds[kind, default: 0] += 1
+                }
+                smartFeedArrivalKinds = kinds
+                smartFeedFilterReport?.planned = groups.reduce(0) { $0 + $1.count }
+                smartFeedFilterReport?.unknownLanguage = probes
+                if groups.isEmpty, smartFeedFilterReport?.hasNothingToSearch == true {
+                    // Let the measured funnel appear before settling on "nothing".
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+            }
+            var refreshSucceeded = false
+            var attempted = false
+            for group in groups {
+                guard !Task.isCancelled, key.preset == nil || isActive,
+                      key.enablement == registry.enablementRevision else { return false }
+                let requested = group.filter { window?.claimed.contains($0.id) != true }
+                let grant = claimSourceDemand(requested.map(\.url), purpose: .smartFeed)
+                let led = Set(grant.led)
+                window?.claimed.formUnion(led)
+                window?.report.led += led.count
+                window?.report.shared += grant.shared.count
+                let batch = requested.filter { led.contains(OPMLParser.normalizeURL($0.url)) }
+                var outcomes: [String: FeedFetchOutcome] = [:]
+                defer { finishSourceDemand(grant, outcomes: outcomes) }
+                if isActive {
+                    smartFeedFilterReport?.shared += grant.shared.count
+                    smartFeedFilterReport?.requested += batch.count
+                }
+                if batch.isEmpty {
+                    if window == nil, let shared = grant.shared.first { await waitForRefill(of: shared) }
+                    continue
+                }
                 let result = await RSSFetcher.$sharesAnswers.withValue(false) {
                     await LegacyAcquisitionGate.$readerAsked.withValue(true) {
                         await fetcher.fetchAll(batch, maxConcurrent: min(max(1, maxConcurrent), batch.count))
                     }
                 }
+                let answers = result.sourceOutcomes.values.filter { !$0.isFailed }.count
+                let failures = batch.count - answers
+                attempted = true
+                if isActive {
+                    smartFeedFilterReport?.answered += answers
+                    smartFeedFilterReport?.failed += failures
+                }
+                window?.report.attempted += result.sourceOutcomes.count
+                window?.report.failed += result.sourceOutcomes.count - answers
                 guard !Task.isCancelled else { return false }
-                refreshSucceeded = refreshSucceeded || result.failedSourceCount < batch.count
+                refreshSucceeded = refreshSucceeded || answers > 0
                 for source in batch {
                     scheduler.recordFetch(sourceURL: source.url, outcome: result.sourceOutcomes[source.url] ?? .failed(URLError(.unknown)))
                 }
                 let actualNew = await persistFetchedItems(result.items)
+                outcomes = result.sourceOutcomes
+                window?.report.committed += answers
+                window?.report.newItems += actualNew.count
+                guard !Task.isCancelled, key.preset == nil || isActive else { return false }
                 if !actualNew.isEmpty {
                     await matchPersistentSearches(actualNew)
                     await capSourceItemsBatch(Array(Set(actualNew.map(\.sourceURL))))
                 }
-                if activePreset.smartFeedID == id, activeSmartFeedItemIDs.isEmpty {
-                    try await rebuildSmartFeedCache(id: id)
-                    await loadSmartFeedFeed(id: id, asksWhenEmpty: shouldPresent)
+                if isActive {
+                    if !actualNew.isEmpty {
+                        let matchedNew = actualNew.filter {
+                            smartFeedMatches($0, definition: definition, allowedSourceURLs: allowedURLs)
+                        }
+                        if !matchedNew.isEmpty {
+                            activeSmartFeedItemIDs.formUnion(matchedNew.map(\.id))
+                            let shownNew = applyFilters(matchedNew)
+                            if !shownNew.isEmpty {
+                                smartFeedFilterReport?.accepted += shownNew.count
+                                let grouped = Dictionary(grouping: shownNew, by: \.sourceTitle)
+                                for (sourceTitle, items) in grouped {
+                                    let fingerprint = items.map(\.id).sorted().joined(separator: "\n")
+                                    smartFeedArrivals.add(FeedArrival(
+                                        watch: smartFeedArrivalWatch,
+                                        source: sourceTitle,
+                                        fingerprint: fingerprint,
+                                        items: items.count
+                                    ))
+                                }
+                            }
+                        }
+                    }
+                    if visibleItems.isEmpty {
+                        await loadSmartFeedFeed(id: id, asksWhenEmpty: shouldPresent)
+                    }
                 }
             }
-            try await rebuildSmartFeedCache(id: id)
-            try? await smartFeedStore.markRefreshFinished(
-                smartFeedID: id,
-                succeeded: refreshSucceeded
-            )
-            if activePreset.smartFeedID == id {
-                lastRefreshDate = .now
-                if shouldPresent {
+            guard !Task.isCancelled, key.preset == nil || isActive else { return false }
+            try await rebuildSmartFeedCache(id: id, matchingURLs: matchedURLs)
+            guard !Task.isCancelled, key.preset == nil || isActive else { return false }
+            // An empty selection or a shared request isn't a transport failure.
+            if attempted {
+                try? await smartFeedStore.markRefreshFinished(smartFeedID: id, succeeded: refreshSucceeded)
+            }
+            if isActive {
+                if merge == .appendNew || (!shouldPresent && !visibleItems.isEmpty) {
+                    await appendNewSmartFeedItems(id: id)
+                } else {
                     await loadSmartFeedFeed(id: id)
                 }
             }
             return refreshSucceeded
         } catch {
+            guard !Task.isCancelled, key.preset == nil || isActive else { return false }
             try? await smartFeedStore.markRefreshFinished(
                 smartFeedID: id,
                 succeeded: false
             )
             Log.feed.error("Smart Feed refresh failed: \(error.localizedDescription)")
-            if shouldPresent {
+            if isActive && merge == .replace {
                 await loadSmartFeedFeed(id: id)
             }
             return false
+        }
+    }
+
+    /// Tail refresh: keep what the reader is reading and append the newly
+    /// matching items instead of replacing the page from the top.
+    private func appendNewSmartFeedItems(id: Int64) async {
+        let preset = presetGeneration
+        let filters = filterGeneration
+        guard let smartFeed = try? await smartFeedStore.smartFeed(id: id) else { return }
+        let cached = (try? await smartFeedStore.cachedItems(smartFeedID: id)) ?? []
+        guard activePreset.smartFeedID == id, preset == presetGeneration, filters == filterGeneration else { return }
+        activeSmartFeedItemIDs = Set(cached.map(\.id))
+        activeSmartFeedIsCollectionScoped = smartFeed.definition.sourceCollectionID != nil
+        let filtered = applyFilters(cached)
+        let newItems = filtered.filter { !activeSmartFeedFilteredItemIDs.contains($0.id) }
+        guard !newItems.isEmpty else { return }
+        activeSmartFeedFilteredItemIDs.formUnion(newItems.map(\.id))
+        hasReachedTheEnd = false
+        if usePreparedPipeline {
+            setVisibleItems(newItems, isAppend: true)
+            await cardPreparationTask?.value
+        } else {
+            setVisibleItems(visibleItems + newItems, isUserInitiated: true)
         }
     }
 
@@ -8157,8 +8708,8 @@ final class FeedStore {
     }
 
     @discardableResult
-    func createSourceCollection(name: String) async throws -> Int64 {
-        try await sourceCollectionStore.createCollection(name: name)
+    func createSourceCollection(name: String, sources: [SourceReference] = []) async throws -> Int64 {
+        try await sourceCollectionStore.createCollection(name: name, sources: sources)
     }
 
     func renameSourceCollection(id: Int64, name: String) async throws {

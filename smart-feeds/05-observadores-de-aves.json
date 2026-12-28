@@ -1,0 +1,16 @@
+{
+  "name": "Observadores de Aves",
+  "definition": {
+    "query": "birdwatching",
+    "requiredSearchTerms": [
+      "birdwatching"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

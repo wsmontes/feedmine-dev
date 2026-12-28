@@ -1,0 +1,22 @@
+{
+  "name": "Tango e Milongas",
+  "definition": {
+    "query": "tango -hermitcraft -jlpt -veterans -n4 -日本語",
+    "requiredSearchTerms": [
+      "tango"
+    ],
+    "excludedSearchTerms": [
+      "hermitcraft",
+      "jlpt",
+      "veterans",
+      "n4",
+      "日本語"
+    ],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

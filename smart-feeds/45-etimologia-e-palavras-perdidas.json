@@ -1,0 +1,16 @@
+{
+  "name": "Etimologia e Palavras Perdidas",
+  "definition": {
+    "query": "etymology",
+    "requiredSearchTerms": [
+      "etymology"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

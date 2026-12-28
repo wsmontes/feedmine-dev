@@ -1,0 +1,16 @@
+{
+  "name": "Caligrafia e Manuscritos",
+  "definition": {
+    "query": "calligraphy",
+    "requiredSearchTerms": [
+      "calligraphy"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -20,8 +20,26 @@ struct ShakeDetector: UIViewControllerRepresentable {
 
         required init?(coder: NSCoder) { fatalError() }
 
+        override var canBecomeFirstResponder: Bool { true }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            becomeFirstResponder()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            if view.window != nil, !isFirstResponder {
+                becomeFirstResponder()
+            }
+        }
+
         override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
-            if motion == .motionShake { onShake() }
+            if motion == .motionShake {
+                onShake()
+            } else {
+                super.motionEnded(motion, with: event)
+            }
         }
     }
 }

@@ -1,0 +1,16 @@
+{
+  "name": "Ilusionismo e Magia de Palco",
+  "definition": {
+    "query": "illusion",
+    "requiredSearchTerms": [
+      "illusion"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

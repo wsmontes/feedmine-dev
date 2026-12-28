@@ -1,0 +1,19 @@
+{
+  "name": "Origami e Arte em Papel",
+  "definition": {
+    "query": "origami -mario -gameplay",
+    "requiredSearchTerms": [
+      "origami"
+    ],
+    "excludedSearchTerms": [
+      "mario",
+      "gameplay"
+    ],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

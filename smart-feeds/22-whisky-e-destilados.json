@@ -1,0 +1,16 @@
+{
+  "name": "Whisky e Destilados",
+  "definition": {
+    "query": "whisky",
+    "requiredSearchTerms": [
+      "whisky"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

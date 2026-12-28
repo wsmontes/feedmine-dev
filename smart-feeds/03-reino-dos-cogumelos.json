@@ -1,0 +1,16 @@
+{
+  "name": "Reino dos Cogumelos",
+  "definition": {
+    "query": "mushroom",
+    "requiredSearchTerms": [
+      "mushroom"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

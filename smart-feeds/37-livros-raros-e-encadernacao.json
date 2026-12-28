@@ -1,0 +1,16 @@
+{
+  "name": "Livros Raros e Encadernação",
+  "definition": {
+    "query": "\"rare books\"",
+    "requiredSearchTerms": [
+      "rare books"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

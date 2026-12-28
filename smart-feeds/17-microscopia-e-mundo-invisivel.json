@@ -1,0 +1,16 @@
+{
+  "name": "Microscopia e Mundo Invisível",
+  "definition": {
+    "query": "microscopy",
+    "requiredSearchTerms": [
+      "microscopy"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "Geometria e Formas Impossíveis",
+  "definition": {
+    "query": "geometry -dash -roblox -minecraft -tarot -uruguay -urugodd -guitar -robtop -gd",
+    "requiredSearchTerms": [
+      "geometry"
+    ],
+    "excludedSearchTerms": [
+      "dash",
+      "roblox",
+      "minecraft",
+      "tarot",
+      "uruguay",
+      "urugodd",
+      "guitar",
+      "robtop",
+      "gd"
+    ],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

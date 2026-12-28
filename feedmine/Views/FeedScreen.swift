@@ -40,6 +40,8 @@ struct FeedScreen: View {
     @State private var pendingCollectionSources: [SourceReference] = []
     @State private var showCreateSmartFeedPrompt = false
     @State private var createSmartFeedName = ""
+    @State private var savingSmartFeed = false
+    @State private var sourcePreview: SmartFeedFilterReport?
     @State private var showDeleteSmartFeedConfirmation = false
     @State private var showCuratedOnboarding = false
     @State private var showCuratedInspector = false
@@ -246,28 +248,46 @@ struct FeedScreen: View {
     /// whole feed when the runtime's database cannot open. It is the old store's own page.
     @ViewBuilder
     private var legacyFeedContent: some View {
-        switch loader.feedDisplayPhase {
-        case .preparing where !loader.items.isEmpty:
-            // The store keeps the displayed page while a rebuild runs, and setFilter /
-            // manualRefresh both enter `.preparing`. Swapping to the loading screen here
-            // would blank a feed the user is already reading; the page stays until the new
-            // composition lands.
-            feedScrollView(legacyPageFallback: !loader.items.isEmpty)
-        case .preparing where loader.activePreset.isSmartFeed:
-            FeedEmptyStateView(mode: emptyMode)
-        case .preparing:
-            InitialFeedLoadingView()
-        case .ready where loader.items.isEmpty:
-            FeedEmptyStateView(mode: emptyMode)
-        case .ready:
-            feedScrollView(legacyPageFallback: !loader.items.isEmpty)
-        case .empty where loader.items.isEmpty:
-            FeedEmptyStateView(mode: emptyMode)
-        case .empty:
-            feedScrollView(legacyPageFallback: !loader.items.isEmpty)
-        case .failed:
-            FeedEmptyStateView(mode: .generic)
+        if loader.isSmartFeedLoading {
+            InitialFeedLoadingView(
+                arrivals: loader.smartFeedArrivals,
+                kinds: loader.smartFeedArrivalKinds,
+                showsArrivals: true,
+                titleOverride: loader.isRefreshingSmartFeed
+                    ? String(localized: "Searching for \(loader.activePreset.displayName)…")
+                    : nil,
+                filterReport: loader.smartFeedFilterReport
+            )
+        } else {
+            switch loader.feedDisplayPhase {
+            case .preparing where !loader.items.isEmpty:
+                // The store keeps the displayed page while a rebuild runs, and setFilter /
+                // manualRefresh both enter `.preparing`. Swapping to the loading screen here
+                // would blank a feed the user is already reading; the page stays until the new
+                // composition lands.
+                feedScrollView(legacyPageFallback: !loader.items.isEmpty)
+            case .preparing:
+                InitialFeedLoadingView()
+            case .ready where loader.items.isEmpty:
+                FeedEmptyStateView(mode: emptyMode, contextNote: smartFeedEmptyNote)
+            case .ready:
+                feedScrollView(legacyPageFallback: !loader.items.isEmpty)
+            case .empty where loader.items.isEmpty:
+                FeedEmptyStateView(mode: emptyMode, contextNote: smartFeedEmptyNote)
+            case .empty:
+                feedScrollView(legacyPageFallback: !loader.items.isEmpty)
+            case .failed:
+                FeedEmptyStateView(mode: .generic)
+            }
         }
+    }
+
+    private var smartFeedEmptyNote: String? {
+        guard loader.activePreset.isSmartFeed, let report = loader.smartFeedFilterReport else { return nil }
+        if report.requested > 0 && report.failed == report.requested {
+            return String(localized: "No source responded. Try again.") + "\n" + report.chain
+        }
+        return report.chain
     }
 
     private var lifecycleObservedScreen: some View {
@@ -475,7 +495,7 @@ struct FeedScreen: View {
                 .disabled(createSmartFeedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("New matching content will be added automatically. Seen items stay available at the end of the feed.")
+            Text(smartFeedScopeDescription)
         }
         .alert("Delete Smart Bookmark?", isPresented: $showDeleteSmartFeedConfirmation) {
             Button("Delete", role: .destructive) {
@@ -633,7 +653,7 @@ struct FeedScreen: View {
                                 }
                             }
                             if shouldOfferCreateCollection {
-                                Button { prepareCollectionFromContext() } label: {
+                                Button { Task { await prepareCollectionFromContext() } } label: {
                                     Label("Collect these sources", systemImage: "folder.badge.plus")
                                 }
                             }
@@ -750,14 +770,46 @@ struct FeedScreen: View {
 
             if !searchTerms.isEmpty {
                 SearchProgressLine(accent: engine.ink, onFollow: { Task { await followSearch() } })
+                    .disabled(savingSmartFeed)
+                let request = searchIncludesSources && !searchIncludesContents
+                    ? loader.smartPreviewRequest(terms: searchTerms) : nil
+                Text(smartFeedScopeDescription)
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("smart-feed-scope")
+                    .task(id: request) {
+                        sourcePreview = nil
+                        guard let request, request.definition.searchExpression.canSearch else { return }
+                        do {
+                            try await Task.sleep(for: .milliseconds(350))
+                            let preview = try await loader.smartSourcePreview(request)
+                            try Task.checkCancellation()
+                            sourcePreview = preview
+                        } catch { /* A changed draft replaces this preview. */ }
+                    }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 8)
-        .onAppear { searchFocused = searchTerms.isEmpty }
+        .onAppear {
+            if !searchIncludesSources && !searchIncludesContents { searchIncludesContents = true }
+            searchFocused = searchTerms.isEmpty
+        }
         .task(id: searchText) { await searchWhileTyping() }
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { searchControlsHeight = $0 }
+    }
+
+    private var smartFeedScopeDescription: String {
+        if !searchIncludesContents {
+            if let preview = sourcePreview, preview.term == SearchExpression(terms: searchTerms).displayQuery {
+                let summary = String(localized: "Follow all posts from \(preview.remainingSources) of \(preview.termSources) matching sources.")
+                if let step = preview.blockingStep { return summary + " " + String(localized: "Limited by \(step.label).") }
+                return summary
+            }
+            return String(localized: "Follow every post from matching sources.")
+        }
+        if !searchIncludesSources { return String(localized: "Follow only articles matching your search.") }
+        return String(localized: "Follow matching articles and all posts from sources dedicated to this topic.")
     }
 
     private func searchScopeButton(
@@ -766,6 +818,7 @@ struct FeedScreen: View {
         accessibilityID: String
     ) -> some View {
         Button {
+            guard !isOn.wrappedValue || (searchIncludesSources && searchIncludesContents) else { return }
             isOn.wrappedValue.toggle()
         } label: {
             Label(
@@ -971,7 +1024,11 @@ struct FeedScreen: View {
                     .equatable()
                 }
                 .refreshable {
-                    await runtime.refresh()
+                    if runtime.sessionSurface != nil {
+                        await runtime.refresh()
+                    } else {
+                        await loader.pullToRefresh()
+                    }
                 }
                 .scrollDismissesKeyboard(.interactively)
                 // The viewport observation (PR-13). It replaces the per-card `onAppear` that used to
@@ -1068,7 +1125,7 @@ struct FeedScreen: View {
     }
 
     private var shouldOfferCreateCollection: Bool {
-        hasCommittedSearch || loader.activeFilterCount >= 2
+        hasCommittedSearch || loader.activePreset.isSmartFeed || loader.activeFilterCount >= 2
     }
 
     private var shouldOfferCreateSmartFeed: Bool {
@@ -1086,7 +1143,7 @@ struct FeedScreen: View {
             candidates.append(contentsOf: (results.savedItems + results.localItems).map {
                 loader.sourceReference(for: $0)
             })
-        } else if loader.activePreset.collectionID == nil {
+        } else if !loader.activePreset.isSmartFeed && loader.activePreset.collectionID == nil {
             candidates.append(contentsOf: loader.activeSources.map {
                 SourceReference(source: $0)
             })
@@ -1102,8 +1159,21 @@ struct FeedScreen: View {
         }
     }
 
-    private func prepareCollectionFromContext() {
-        pendingCollectionSources = currentContextSources
+    private func prepareCollectionFromContext() async {
+        if let id = loader.activePreset.smartFeedID, !isSearching {
+            do {
+                let sources = try await loader.smartCollectionSources(id: id)
+                guard loader.activePreset.smartFeedID == id, !isSearching else { return }
+                pendingCollectionSources = sources
+            } catch {
+                toastMessage = error.localizedDescription
+                toastIcon = "exclamationmark.triangle"
+                withAnimation { showToast = true }
+                return
+            }
+        } else {
+            pendingCollectionSources = currentContextSources
+        }
         guard !pendingCollectionSources.isEmpty else {
             toastMessage = String(localized: "No matching sources to collect")
             toastIcon = "folder.badge.questionmark"
@@ -1111,17 +1181,16 @@ struct FeedScreen: View {
             return
         }
         let query = SearchExpression(terms: searchTerms).displayQuery
-        createCollectionName = query.isEmpty ? String(localized: "Filtered feeds") : query
+        createCollectionName = loader.activePreset.isSmartFeed && !isSearching
+            ? loader.activePreset.displayName
+            : (query.isEmpty ? String(localized: "Filtered feeds") : query)
         showCreateCollectionPrompt = true
     }
 
     private func createCollectionFromContext() async {
         do {
             let name = createCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let id = try await loader.createSourceCollection(name: name)
-            for source in pendingCollectionSources {
-                try await loader.addSource(source, toCollectionID: id)
-            }
+            _ = try await loader.createSourceCollection(name: name, sources: pendingCollectionSources)
             toastMessage = String(localized: "Sources added to \(name): \(pendingCollectionSources.count)")
             toastIcon = "folder.badge.plus"
             pendingCollectionSources = []
@@ -1148,11 +1217,6 @@ struct FeedScreen: View {
         let written = SearchExpression.words(of: searchText)
         if SearchExpression(terms: written).canSearch { searchTerms = written }
         let query = SearchExpression(terms: searchTerms).displayQuery
-        if let followed = try? await loader.loadSmartFeeds().first(where: { $0.definition.query == query }) {
-            loader.setActivePreset(.smartFeed(smartFeedID: followed.id, smartFeedName: followed.name))
-            closeSearch()
-            return
-        }
         createSmartFeedName = query
         await createSmartFeedFromSearch()
     }
@@ -1160,7 +1224,10 @@ struct FeedScreen: View {
     private func createSmartFeedFromSearch() async {
         let name = createSmartFeedName.trimmingCharacters(in: .whitespacesAndNewlines)
         let expression = SearchExpression(terms: searchTerms)
-        guard !name.isEmpty, expression.canSearch else { return }
+        guard !savingSmartFeed, !name.isEmpty, expression.canSearch,
+              searchIncludesSources || searchIncludesContents else { return }
+        savingSmartFeed = true
+        defer { savingSmartFeed = false }
         do {
             let smartFeed = try await loader.createSmartFeed(
                 name: name,
@@ -1307,15 +1374,39 @@ struct FeedScreen: View {
     private func handleViewportChanged(_ visibleIDs: [String]) {
         if FeedHealth.shared.isListening { FeedHealth.shared.viewportChanged(visibleIDs) }
         guard !visibleIDs.isEmpty else { return }
-        runtime.viewportChanged(visibleItemIDs: visibleIDs)
-        var last: (id: String, ordinal: Int)?
-        for id in visibleIDs {
-            guard let ordinal = runtime.presentation.ordinalByItemID[id] else { continue }
-            if last == nil || ordinal > last!.ordinal { last = (id, ordinal) }
+        if runtime.sessionSurface != nil {
+            runtime.viewportChanged(visibleItemIDs: visibleIDs)
+            var last: (id: String, ordinal: Int)?
+            for id in visibleIDs {
+                guard let ordinal = runtime.presentation.ordinalByItemID[id] else { continue }
+                if last == nil || ordinal > last!.ordinal { last = (id, ordinal) }
+            }
+            guard let last else { return }
+            lastVisibleItemID = last.id
+            loader.noteViewport(lastVisibleOrdinal: last.ordinal)
+            return
         }
-        guard let last else { return }
-        lastVisibleItemID = last.id
-        loader.noteViewport(lastVisibleOrdinal: last.ordinal)
+        // The legacy page's own order is `loader.items`; its rows may be
+        // presented by the runtime's bridge, but the ordinals are the store's.
+        let items = loader.items
+        let visible = Set(visibleIDs)
+        let lastIndex = items.lastIndex { visible.contains($0.id) }
+        guard let lastIndex else {
+            runtime.viewportChanged(visibleItemIDs: visibleIDs)
+            return
+        }
+        lastVisibleItemID = items[lastIndex].id
+        loader.noteViewport(lastVisibleOrdinal: lastIndex)
+        if runtime.ownsAcquisition {
+            Task {
+                await loader.loadMoreIfNeeded(
+                    viewportLastVisibleOrdinal: lastIndex,
+                    publishedOrdinalCount: items.count
+                )
+            }
+        } else {
+            runtime.viewportChanged(visibleItemIDs: visibleIDs)
+        }
     }
 
     /// Scroll offset (points) beyond which the scroll-to-top button appears.
@@ -2260,12 +2351,19 @@ struct InitialFeedLoadingView: View {
     var session: MainFeedLoadingStatement? = nil
     var arrivals = FeedArrivals()
     var kinds: [MediaKind: Int] = [:]
+    /// Legacy surfaces that measure their own arrivals (Smart Feeds) use the
+    /// same arrival board as the runtime's waiting screen instead of a spinner.
+    var showsArrivals = false
+    var titleOverride: String? = nil
+    var filterReport: SmartFeedFilterReport? = nil
 
     /// What this surface draws. It is the only thing the body reads, so the legacy counters are read on
     /// exactly one lane and the session's lane cannot read them at all.
     private var display: FeedLoadingDisplay {
         FeedLoadingDisplay.forSurface(session: session, loader: loader)
     }
+
+    private var displayTitle: String { titleOverride ?? display.title }
 
     var body: some View {
         GeometryReader { proxy in
@@ -2280,7 +2378,7 @@ struct InitialFeedLoadingView: View {
                 .frame(width: 152, height: 72)
                 .drawingGroup()  // Offload wave rendering to GPU/Metal, keeps main thread free
 
-                Text(display.title)
+                Text(displayTitle)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
@@ -2288,7 +2386,12 @@ struct InitialFeedLoadingView: View {
                     .animation(.smooth, value: display.displayedCount)
                     .padding(.top, 22)
 
-                if session != nil {
+                if let filterReport {
+                    SmartFeedFilterReportView(report: filterReport)
+                        .padding(.top, 16)
+                }
+
+                if session != nil || showsArrivals {
                     FeedArrivalsView(arrivals: arrivals, kinds: kinds, accent: engine.ink, reduceMotion: reduceMotion)
                         .padding(.top, 20)
                 } else {
@@ -2359,7 +2462,7 @@ struct InitialFeedLoadingView: View {
         .disabled(true)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("initial-feed-loading")
-        .accessibilityLabel(display.title)
+        .accessibilityLabel(displayTitle)
         .accessibilityValue(
             arrivals.items > 0
                 ? String(localized: "\(arrivals.items.formatted()) stories and episodes so far")
@@ -2372,7 +2475,7 @@ struct InitialFeedLoadingView: View {
         // window is covered by instruments the harness cannot block.
         .onAppear {
             Log.ui.info(
-                "surface[initial-loading] appear source=\(display.source) label=\(display.title) value=\(display.accessibilityValue)"
+                "surface[initial-loading] appear source=\(display.source) label=\(displayTitle) value=\(display.accessibilityValue)"
             )
         }
         .onDisappear { Log.ui.info("surface[initial-loading] disappear") }
@@ -2381,7 +2484,7 @@ struct InitialFeedLoadingView: View {
         // where "which lane, and what does it say" is readable after the fact.
         .onChange(of: display) { _, next in
             Log.ui.info(
-                "surface[initial-loading] statement source=\(next.source) label=\(next.title) value=\(next.accessibilityValue)"
+                "surface[initial-loading] statement source=\(next.source) label=\(displayTitle) value=\(next.accessibilityValue)"
             )
         }
         .task {
@@ -2403,6 +2506,61 @@ struct InitialFeedLoadingView: View {
                 try? await Task.sleep(for: .milliseconds(900))
             }
         }
+    }
+}
+
+/// The Smart Feed's own funnel: what the saved term matches and what each
+/// active filter leaves, so the bottleneck is visible while it searches.
+private struct SmartFeedFilterReportView: View {
+    let report: SmartFeedFilterReport
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if report.followsSources {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .frame(width: 16)
+                    Text(verbatim: report.term)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(verbatim: "\(report.termSources)")
+                        .monospacedDigit()
+                }
+                ForEach(report.steps) { step in
+                    HStack(spacing: 8) {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .frame(width: 16)
+                            .opacity(0)
+                        Text(step.label)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(verbatim: "\(step.remaining)")
+                            .monospacedDigit()
+                            .foregroundStyle(step.remaining == 0 ? Color.red : Color.primary)
+                    }
+                }
+            }
+            if let contentSources = report.contentSources {
+                HStack(spacing: 8) {
+                    Label("Eligible for article search", systemImage: "doc.text.magnifyingglass")
+                    Spacer(minLength: 8)
+                    Text(verbatim: "\(contentSources)")
+                        .monospacedDigit()
+                }
+            }
+            Divider().opacity(0.4)
+            if report.planned > 0 {
+                Text(report.progress)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: 300)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("smart-feed-filter-report")
     }
 }
 

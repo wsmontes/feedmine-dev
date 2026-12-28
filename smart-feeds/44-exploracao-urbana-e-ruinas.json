@@ -1,0 +1,16 @@
+{
+  "name": "Exploração Urbana e Ruínas",
+  "definition": {
+    "query": "\"urban exploration\"",
+    "requiredSearchTerms": [
+      "urban exploration"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Fermentação Artesanal",
+  "definition": {
+    "query": "fermentation",
+    "requiredSearchTerms": [
+      "fermentation"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

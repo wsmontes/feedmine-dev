@@ -1,0 +1,16 @@
+{
+  "name": "Tipografia e Design de Letras",
+  "definition": {
+    "query": "typography",
+    "requiredSearchTerms": [
+      "typography"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Insetos e Outras Criaturas",
+  "definition": {
+    "query": "entomology",
+    "requiredSearchTerms": [
+      "entomology"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Relojoaria e Mecanismos",
+  "definition": {
+    "query": "horology",
+    "requiredSearchTerms": [
+      "horology"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

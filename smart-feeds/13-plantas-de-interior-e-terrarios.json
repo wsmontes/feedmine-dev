@@ -1,0 +1,16 @@
+{
+  "name": "Plantas de Interior e Terrários",
+  "definition": {
+    "query": "houseplants",
+    "requiredSearchTerms": [
+      "houseplants"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

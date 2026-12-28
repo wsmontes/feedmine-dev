@@ -1,0 +1,16 @@
+{
+  "name": "Rádio Amador e Ondas Curtas",
+  "definition": {
+    "query": "shortwave",
+    "requiredSearchTerms": [
+      "shortwave"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

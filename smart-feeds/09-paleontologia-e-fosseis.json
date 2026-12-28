@@ -1,0 +1,16 @@
+{
+  "name": "Paleontologia e Fósseis",
+  "definition": {
+    "query": "paleontology",
+    "requiredSearchTerms": [
+      "paleontology"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

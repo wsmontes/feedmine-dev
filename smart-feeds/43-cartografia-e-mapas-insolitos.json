@@ -1,0 +1,16 @@
+{
+  "name": "Cartografia e Mapas Insólitos",
+  "definition": {
+    "query": "cartography",
+    "requiredSearchTerms": [
+      "cartography"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

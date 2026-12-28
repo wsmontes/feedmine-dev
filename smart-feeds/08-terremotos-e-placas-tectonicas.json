@@ -1,0 +1,16 @@
+{
+  "name": "Terremotos e Placas Tectônicas",
+  "definition": {
+    "query": "earthquake",
+    "requiredSearchTerms": [
+      "earthquake"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

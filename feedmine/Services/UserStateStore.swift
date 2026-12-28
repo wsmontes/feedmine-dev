@@ -685,6 +685,10 @@ final class SmartFeedStore {
 
     @discardableResult
     func createSmartFeed(name: String, definition: SmartFeedDefinition) async throws -> Int64 {
+        try await save(name: name, definition: definition, reuse: false).id
+    }
+
+    func save(name: String, definition: SmartFeedDefinition, reuse: Bool) async throws -> (id: Int64, created: Bool) {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else { throw SmartFeedError.emptyName }
         guard definition.searchExpression.canSearch else { throw SmartFeedError.emptyQuery }
@@ -696,6 +700,21 @@ final class SmartFeedStore {
             throw SmartFeedError.invalidDefinition
         }
         return try await userDB.write { db in
+            var displayName = cleanName
+            if reuse {
+                let rows = try Row.fetchAll(db, sql: "SELECT id, name, definition_json FROM smart_feed ORDER BY id")
+                for row in rows {
+                    if let saved = Self.decodeDefinition(row["definition_json"]), saved.hasSameRules(as: definition) {
+                        return (row["id"] as Int64, false)
+                    }
+                }
+                let names = Set(rows.map { ($0["name"] as String).lowercased() })
+                var suffix = 2
+                while names.contains(displayName.lowercased()) {
+                    displayName = "\(cleanName) (\(suffix))"
+                    suffix += 1
+                }
+            }
             let order = try Int.fetchOne(
                 db,
                 sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM smart_feed"
@@ -705,8 +724,8 @@ final class SmartFeedStore {
                 INSERT INTO smart_feed
                     (name, definition_json, sort_order, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?)
-                """, arguments: [cleanName, json, order, now, now])
-            return db.lastInsertedRowID
+                """, arguments: [displayName, json, order, now, now])
+            return (db.lastInsertedRowID, true)
         }
     }
 
@@ -731,62 +750,13 @@ final class SmartFeedStore {
         let now = Int(Date().timeIntervalSince1970)
         try await contentDB.write { db in
             let uniqueIDs = Array(Set(itemIDs))
-            var sourceURLsByItemID: [String: String] = [:]
             for start in stride(from: 0, to: uniqueIDs.count, by: 400) {
-                let chunk = Array(
-                    uniqueIDs[start..<min(start + 400, uniqueIDs.count)]
-                )
-                let placeholders = Array(
-                    repeating: "?",
-                    count: chunk.count
-                ).joined(separator: ",")
-                let rows = try Row.fetchAll(db, sql: """
-                    SELECT id, source_url
-                    FROM feed_item
-                    WHERE id IN (\(placeholders))
-                    """, arguments: StatementArguments(chunk))
-                for row in rows {
-                    sourceURLsByItemID[row["id"]] = OPMLParser.normalizeURL(
-                        row["source_url"]
-                    )
-                }
-            }
-
-            for itemID in uniqueIDs {
+                let chunk = Array(uniqueIDs[start..<min(start + 400, uniqueIDs.count)])
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
                 try db.execute(sql: """
-                    INSERT OR IGNORE INTO smart_feed_item
-                        (smart_feed_id, item_id, matched_at)
-                    SELECT ?, id, ? FROM feed_item WHERE id = ?
-                    """, arguments: [smartFeedID, now, itemID])
-                let isNewMatch = db.changesCount > 0
-                if !isNewMatch {
-                    try db.execute(sql: """
-                        UPDATE smart_feed_item
-                        SET matched_at = ?
-                        WHERE smart_feed_id = ? AND item_id = ?
-                        """, arguments: [now, smartFeedID, itemID])
-                }
-                guard let sourceURL = sourceURLsByItemID[itemID] else { continue }
-                if isNewMatch {
-                    try db.execute(sql: """
-                        INSERT INTO smart_feed_source
-                            (smart_feed_id, source_url, hit_count, last_matched_at)
-                        VALUES (?, ?, 1, ?)
-                        ON CONFLICT(smart_feed_id, source_url) DO UPDATE SET
-                            hit_count = smart_feed_source.hit_count + 1,
-                            last_matched_at = excluded.last_matched_at
-                        """, arguments: [smartFeedID, sourceURL, now])
-                } else {
-                    // Backfill affinity for caches created by an earlier schema,
-                    // but never count the same item twice.
-                    try db.execute(sql: """
-                        INSERT INTO smart_feed_source
-                            (smart_feed_id, source_url, hit_count, last_matched_at)
-                        VALUES (?, ?, 1, ?)
-                        ON CONFLICT(smart_feed_id, source_url) DO UPDATE SET
-                            last_matched_at = excluded.last_matched_at
-                        """, arguments: [smartFeedID, sourceURL, now])
-                }
+                    INSERT OR IGNORE INTO smart_feed_item (smart_feed_id, item_id, matched_at)
+                    SELECT ?, id, ? FROM feed_item WHERE id IN (\(placeholders))
+                    """, arguments: StatementArguments([smartFeedID, Int64(now)]) + StatementArguments(chunk))
             }
             try db.execute(sql: """
                 DELETE FROM smart_feed_item
@@ -796,10 +766,32 @@ final class SmartFeedStore {
                     FROM smart_feed_item sfi
                     JOIN feed_item fi ON fi.id = sfi.item_id
                     WHERE sfi.smart_feed_id = ?
-                    ORDER BY fi.published_at DESC, sfi.matched_at DESC
+                    ORDER BY fi.published_at DESC, sfi.item_id
                     LIMIT \(Self.cacheLimit)
                   )
                 """, arguments: [smartFeedID, smartFeedID])
+            try Self.recountSources(db, smartFeedID)
+        }
+    }
+
+    // Affinity is a property of the retained set. Replaying a query must
+    // neither manufacture hits nor move a previously matched story forward.
+    private nonisolated static func recountSources(_ db: Database, _ id: Int64) throws {
+        try db.execute(sql: "DELETE FROM smart_feed_source WHERE smart_feed_id = ?", arguments: [id])
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT fi.source_url, COUNT(*) AS hits, MAX(sfi.matched_at) AS latest
+            FROM smart_feed_item sfi JOIN feed_item fi ON fi.id = sfi.item_id
+            WHERE sfi.smart_feed_id = ? GROUP BY fi.source_url
+            """, arguments: [id])
+        for row in rows {
+            let url = OPMLParser.normalizeURL(row["source_url"])
+            try db.execute(sql: """
+                INSERT INTO smart_feed_source (smart_feed_id, source_url, hit_count, last_matched_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(smart_feed_id, source_url) DO UPDATE SET
+                    hit_count = hit_count + excluded.hit_count,
+                    last_matched_at = MAX(last_matched_at, excluded.last_matched_at)
+                """, arguments: [id, url, row["hits"] as Int, row["latest"] as Int])
         }
     }
 
@@ -812,21 +804,7 @@ final class SmartFeedStore {
                     arguments: [smartFeedID, itemID]
                 )
             }
-            let kept = try Set(String.fetchAll(db, sql: """
-                SELECT DISTINCT fi.source_url
-                FROM smart_feed_item sfi
-                JOIN feed_item fi ON fi.id = sfi.item_id
-                WHERE sfi.smart_feed_id = ?
-                """, arguments: [smartFeedID]).map(OPMLParser.normalizeURL))
-            let learned = try String.fetchAll(
-                db, sql: "SELECT source_url FROM smart_feed_source WHERE smart_feed_id = ?", arguments: [smartFeedID]
-            )
-            for sourceURL in learned where !kept.contains(sourceURL) {
-                try db.execute(
-                    sql: "DELETE FROM smart_feed_source WHERE smart_feed_id = ? AND source_url = ?",
-                    arguments: [smartFeedID, sourceURL]
-                )
-            }
+            try Self.recountSources(db, smartFeedID)
         }
     }
 
@@ -1325,7 +1303,7 @@ final class SourceCollectionStore {
     }
 
     @discardableResult
-    func createCollection(name: String) async throws -> Int64 {
+    func createCollection(name: String, sources: [SourceReference] = []) async throws -> Int64 {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else { throw SourceCollectionError.emptyName }
         return try await db.write { db in
@@ -1335,7 +1313,9 @@ final class SourceCollectionStore {
                 INSERT INTO source_collection (name, sort_order, created_at)
                 VALUES (?, ?, ?)
                 """, arguments: [cleanName, order, Int(Date().timeIntervalSince1970)])
-            return db.lastInsertedRowID
+            let id = db.lastInsertedRowID
+            try Self.insertMembers(sources, into: id, db: db)
+            return id
         }
     }
 
@@ -1390,29 +1370,36 @@ final class SourceCollectionStore {
     func add(_ sources: [SourceReference], to collectionID: Int64) async throws {
         guard !sources.isEmpty else { return }
         try await db.write { db in
-            var order = (try Int.fetchOne(db, sql: """
-                SELECT COALESCE(MAX(sort_order), -1) + 1
-                FROM source_collection_member WHERE collection_id = ?
-                """, arguments: [collectionID])) ?? 0
-            for source in sources {
-                try db.execute(sql: """
-                    INSERT INTO source_collection_member
-                        (collection_id, source_identity, source_url, title_snapshot,
-                         media_kind, added_at, sort_order)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(collection_id, source_identity) DO UPDATE SET
-                        source_url = excluded.source_url,
-                        title_snapshot = excluded.title_snapshot,
-                        media_kind = excluded.media_kind,
-                        added_at = excluded.added_at,
-                        sort_order = excluded.sort_order
-                    """, arguments: [
-                        collectionID, OPMLParser.normalizeURL(source.feedURL),
-                        OPMLParser.requestURL(source.feedURL), source.title,
-                        source.mediaKind.rawValue, Int(Date().timeIntervalSince1970), order,
-                    ])
-                if db.changesCount > 0 { order += 1 }
-            }
+            try Self.insertMembers(sources, into: collectionID, db: db)
+        }
+    }
+
+    private nonisolated static func insertMembers(
+        _ sources: [SourceReference], into collectionID: Int64, db: Database
+    ) throws {
+        guard !sources.isEmpty else { return }
+        var order = (try Int.fetchOne(db, sql: """
+            SELECT COALESCE(MAX(sort_order), -1) + 1
+            FROM source_collection_member WHERE collection_id = ?
+            """, arguments: [collectionID])) ?? 0
+        for source in sources {
+            try db.execute(sql: """
+                INSERT INTO source_collection_member
+                    (collection_id, source_identity, source_url, title_snapshot,
+                     media_kind, added_at, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(collection_id, source_identity) DO UPDATE SET
+                    source_url = excluded.source_url,
+                    title_snapshot = excluded.title_snapshot,
+                    media_kind = excluded.media_kind,
+                    added_at = excluded.added_at,
+                    sort_order = excluded.sort_order
+                """, arguments: [
+                    collectionID, OPMLParser.normalizeURL(source.feedURL),
+                    OPMLParser.requestURL(source.feedURL), source.title,
+                    source.mediaKind.rawValue, Int(Date().timeIntervalSince1970), order,
+                ])
+            if db.changesCount > 0 { order += 1 }
         }
     }
 

@@ -1,0 +1,16 @@
+{
+  "name": "Cerâmica e Fornos",
+  "definition": {
+    "query": "pottery",
+    "requiredSearchTerms": [
+      "pottery"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Fado e Saudade",
+  "definition": {
+    "query": "fado",
+    "requiredSearchTerms": [
+      "fado"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Vida Marinha em Close",
+  "definition": {
+    "query": "\"marine biology\"",
+    "requiredSearchTerms": [
+      "marine biology"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}
