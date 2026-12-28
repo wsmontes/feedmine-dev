@@ -7,7 +7,7 @@ extension RecipeWalk {
         "base", "image", "density", "boldness", "variety", "rhythm", "sets", "forms", "never", "rules", "custom", "prefer",
     ]
     private static let ofTheWholeFeed = ["variety", "rhythm", "sets"]
-    static let maximumRules = 30
+    private static let maximumRules = 30
     static let maximumOwnForms = 20
     static let longestFormName = 40
     /// More names than one look can know.

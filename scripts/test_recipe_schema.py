@@ -147,9 +147,10 @@ class RecipeSchemaTests(unittest.TestCase):
         manual = json.loads(SCHEMA.read_text(encoding="utf-8"))["description"]
         self.assertIn("goes in `look`, and only when the person asks", manual)
         combine = manual[manual.index("HOW TO COMBINE"):manual.index("WHAT A RECIPE CANNOT SAY")]
-        for word in ("`look`", "`rhythm`", "`sets`", "`variety`", "(`faces-2`", "more than 20", "30 different rules",
+        for word in ("`look`", "`rhythm`", "`sets`", "`variety`", "(`faces-2`", "one `look` still holds more than 20",
                      "forms are all in that lane's `never`"):
             self.assertIn(word, combine)
+        self.assertNotIn("30", combine[combine.index("(c)"):])
         self.assertNotIn("length or duration", manual)
 
     def test_a_flood_of_own_forms_costs_little(self):

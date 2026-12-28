@@ -19,6 +19,16 @@ extension FeedLook {
         var top = FeedLook()
         guard let first = lanes.first else { return top }
 
+        // First, and no more than one look holds. What names a form left below stays below with it.
+        let shared = first.custom.keys.sorted().filter { name in
+            lanes.allSatisfy { $0.custom[name] == first.custom[name] }
+        }
+        for name in shared.prefix(RecipeWalk.maximumOwnForms) {
+            top.custom[name] = first.custom[name]
+            for index in lanes.indices { lanes[index].custom[name] = nil }
+        }
+        let below = Set(shared.dropFirst(RecipeWalk.maximumOwnForms))
+
         func raise<Value: Equatable>(_ field: WritableKeyPath<FeedLook, Value>, unless nothing: Value) {
             let value = first[keyPath: field]
             guard value != nothing, lanes.allSatisfy({ $0[keyPath: field] == value }) else { return }
@@ -29,20 +39,17 @@ extension FeedLook {
         raise(\.image, unless: nil)
         raise(\.density, unless: nil)
         raise(\.boldness, unless: nil)
-        raise(\.never, unless: [])
-        raise(\.rules, unless: [])
+        if below.isDisjoint(with: first.never) { raise(\.never, unless: []) }
+        if below.isDisjoint(with: first.rules.flatMap(\.use)) { raise(\.rules, unless: []) }
 
-        func raise<Value: Equatable>(_ field: WritableKeyPath<FeedLook, [String: Value]>, where isKept: (Value) -> Bool) {
+        // A weight of 0 is only written in a lane.
+        for field in [\FeedLook.forms, \.prefer] {
             for (key, value) in first[keyPath: field]
-            where isKept(value) && lanes.allSatisfy({ $0[keyPath: field][key] == value }) {
+            where value != 0 && !below.contains(key) && lanes.allSatisfy({ $0[keyPath: field][key] == value }) {
                 top[keyPath: field][key] = value
                 for index in lanes.indices { lanes[index][keyPath: field][key] = nil }
             }
         }
-        // A weight of 0 is only written in a lane.
-        raise(\.forms) { $0 != 0 }
-        raise(\.prefer) { $0 != 0 }
-        raise(\.custom) { _ in true }
         return top
     }
 
@@ -67,15 +74,11 @@ extension StoryCondition {
 }
 
 /// Gives each of the readers' own forms a name of its own in the whole mix: the first to come keeps the one it had, and
-/// another form under it becomes "faces-2".
+/// another form under it goes by the name an equal one has, or becomes "faces-2".
 struct OwnFormNames {
-    private struct Original: Hashable {
-        let name: String
-        let form: CustomForm
-    }
-
-    private var given: [Original: String] = [:]
-    private var used: Set<String> = []
+    /// In the order they were given.
+    private var given: [(name: String, form: CustomForm)] = []
+    private var forms: [String: CustomForm] = [:]
     /// No new name may be one of these: the app's, and every one the recipes already use.
     private var taken = FormName.all
 
@@ -87,22 +90,28 @@ struct OwnFormNames {
 
     mutating func apply(to look: FeedLook) -> FeedLook {
         var names: [String: String] = [:]
+        // The names this look has or has just been given: it may hold two equal forms, and they stay two.
+        var own = Set(look.custom.keys)
         // Sorted, so that the same recipes always give the same mix.
         for (name, form) in look.custom.sorted(by: { $0.key < $1.key }) {
-            let original = Original(name: name, form: form)
-            let new = given[original] ?? (used.contains(name) ? free(like: name) : name)
-            given[original] = new
-            used.insert(new)
+            var new = name
+            if let other = forms[name], other != form {
+                new = given.first { $0.form == form && !own.contains($0.name) }?.name ?? free(like: name)
+            }
+            if forms.updateValue(form, forKey: new) == nil { given.append((new, form)) }
+            own.insert(new)
             names[name] = new
         }
         return names.isEmpty ? look : look.renaming(names)
     }
 
     private mutating func free(like name: String) -> String {
+        // After "faces-2" comes "faces-3".
+        let stem = name.replacingOccurrences(of: "-[0-9]+$", with: "", options: .regularExpression)
         var number = 2
         while true {
             let ending = "-\(number)"
-            let new = name.prefix(RecipeWalk.longestFormName - ending.count) + ending
+            let new = stem.prefix(RecipeWalk.longestFormName - ending.count) + ending
             if taken.insert(String(new)).inserted { return String(new) }
             number += 1
         }

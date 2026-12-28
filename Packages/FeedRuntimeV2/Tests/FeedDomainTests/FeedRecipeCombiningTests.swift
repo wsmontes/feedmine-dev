@@ -471,29 +471,99 @@ final class FeedRecipeCombiningTests: XCTestCase {
         XCTAssertEqual(other.lanes.map(\.look), [FeedLook(never: ["comic", "poem"]), FeedLook(rules: [rules[0]])])
     }
 
-    func testTooManyFormsSaysSo() throws {
-        func own(_ prefix: String, _ count: Int) -> FeedRecipe {
-            let forms = (0..<count).map { ("\(prefix)-\($0)", form(1)) }
-            return drawn(prefix, FeedLook(custom: Dictionary(uniqueKeysWithValues: forms)))
-        }
-        XCTAssertEqual(try combine([(own("mine", 11), 1), (own("ana", 9), 1)]).lanes.count, 2)
-        XCTAssertEqual(messages([(own("mine", 11), 1), (own("ana", 10), 1)]), [
-            "The mix would have 21 own forms and the most is 20: 11 of “mine”, 10 of “ana”. "
-                + "Take some out of the look of one of them.",
-        ])
-        XCTAssertNoThrow(try combine([(own("mine", 20), 1), (own("mine", 20), 1)]))
+    private func forms(_ prefix: String, _ count: Int) -> [String: CustomForm] {
+        Dictionary(uniqueKeysWithValues: (0..<count).map { ("\(prefix)-\($0)", form(1)) })
     }
 
-    func testTooManyRulesSaysSo() throws {
-        func ruled(_ name: String, _ lengths: Range<Int>) -> FeedRecipe {
-            drawn(name, FeedLook(rules: lengths.map { rule("mural", over: $0) }), lanes: [nil, nil])
-        }
-        XCTAssertNoThrow(try combine([(ruled("mine", 1..<21), 1), (ruled("ana", 21..<31), 1)]))
-        XCTAssertNoThrow(try combine([(ruled("mine", 1..<31), 1), (ruled("ana", 1..<31), 1)]))
-        XCTAssertEqual(messages([(ruled("mine", 1..<21), 1), (ruled("ana", 21..<32), 1)]), [
-            "The mix would have 31 rules for the look and the most is 30: 20 of “mine”, 11 of “ana”. "
-                + "Take some out of the look of one of them.",
+    func testTooManyFormsSaysSo() throws {
+        let full = drawn("Full", FeedLook(custom: forms("top", 10)), lanes: [FeedLook(custom: forms("lane", 11)), nil])
+        XCTAssertEqual(try reread(full), full)
+        XCTAssertEqual(messages([(full, 1), (drawn("b", nil), 1)]), [
+            "“Full 0” of “Full” would have 21 own forms and the most is 20. "
+                + "The own forms of a whole recipe are copied into each of its lanes.",
         ])
+    }
+
+    /// The limits are those of one look, as the reader has them, and not of the whole mix.
+    func testManyFormsAndRulesInDifferentRecipesFit() throws {
+        let mix = try combine([(drawn("a", FeedLook(custom: forms("mine", 11))), 1), (drawn("b", FeedLook(custom: forms("ana", 10))), 1)])
+        XCTAssertEqual(mix.lanes.map { $0.look?.custom.count }, [11, 10])
+        XCTAssertEqual(try reread(mix), mix)
+
+        func rules(_ lengths: Range<Int>) -> FeedLook { FeedLook(rules: lengths.map { rule("mural", over: $0) }) }
+        let ruled = try combine([(drawn("a", rules(1..<21)), 1), (drawn("b", rules(21..<32)), 1)])
+        XCTAssertEqual(ruled.lanes.map { $0.look?.rules.count }, [20, 11])
+        XCTAssertEqual(try reread(ruled), ruled)
+    }
+
+    /// With one lane all of it is alike, and the top alone could not hold it.
+    func testWhatFitsBetweenAFeedAndItsLaneStillFits() throws {
+        let own = forms("lane", 15), names = own.keys.sorted()
+        let lane = FeedLook(
+            forms: ["lane-9": 2, "top-1": 1], never: ["lane-14", "comic"], rules: [rule(names[0], names[14], "top-0")], custom: own
+        )
+        for lanes in [[lane], [lane, nil]] {
+            let recipe = drawn("a", FeedLook(custom: forms("top", 15)), lanes: lanes)
+            let mix = try combine([(recipe, 1)])
+            XCTAssertEqual(try reread(mix), mix)
+            for index in lanes.indices { XCTAssertEqual(effective(index, of: mix), effective(index, of: recipe)) }
+        }
+    }
+
+    func testAMixAndOneOfItsPartsShareTheirForms() throws {
+        let ana = drawn("b", FeedLook(rules: [rule("faces")], custom: ["faces": form(4)]))
+        let mix = try combine([(drawn("a", FeedLook(custom: ["faces": form(3)])), 60), (ana, 40)])
+        let again = try combine([(mix, 50), (ana, 50)])
+        XCTAssertEqual(again.lanes.map(\.look), mix.lanes.map(\.look))
+        XCTAssertEqual(again.lanes.map(\.share), [30, 70])
+    }
+
+    /// One look may have equal forms under two names, each with a weight of its own.
+    func testAnEqualFormIsNotSharedInsideOneLook() throws {
+        let first = drawn("a", FeedLook(custom: ["cats": form(1), "dogs": form(1), "faces": form(4)]))
+        for other in [
+            FeedLook(forms: ["cats": 1, "dogs": 2], custom: ["cats": form(4), "dogs": form(4)]),
+            FeedLook(forms: ["cats": 1, "faces": 2], custom: ["cats": form(4), "faces": form(4)]),
+        ] {
+            let mix = try combine([(first, 1), (drawn("b", other), 1), (drawn("c", other), 1)])
+            for index in 1...2 {
+                XCTAssertEqual(effective(index, of: mix).custom.values.filter { $0 == form(4) }.count, 2)
+                XCTAssertEqual(effective(index, of: mix).forms.values.sorted(), [1, 2])
+            }
+            XCTAssertEqual(mix.lanes[1].look, mix.lanes[2].look)
+            XCTAssertEqual(try reread(mix), mix)
+        }
+    }
+
+    func testANumberedNameGetsTheNextNumber() throws {
+        let mix = try combine([
+            (drawn("a", FeedLook(custom: ["faces-2": form(1)])), 1), (drawn("b", FeedLook(custom: ["faces-2": form(2)])), 1),
+        ])
+        XCTAssertEqual(mix.lanes.map { $0.look?.custom.keys.sorted() }, [["faces-2"], ["faces-3"]])
+    }
+
+    func testLanesAlikeWhoseFormsAreRenamedAreStillOne() throws {
+        let look = FeedLook(rules: [rule("faces")], custom: ["faces": form(4)])
+        var twins = drawn("b", nil, lanes: [look, look, nil])
+        twins.lanes[1].name = twins.lanes[0].name
+        let mix = try combine([(drawn("a", FeedLook(custom: ["faces": form(3)])), 1), (twins, 1)])
+        XCTAssertEqual(mix.lanes.map(\.name), ["a 0", "b 0", "b 2"])
+        XCTAssertEqual(mix.lanes.map(\.share), [50, 33.33, 16.67])
+        XCTAssertEqual(mix.lanes[1].look, FeedLook(rules: [rule("faces-2")], custom: ["faces-2": form(4)]))
+    }
+
+    func testTheMixDoesNotDependOnTheOrderTheFormsWereAddedIn() throws {
+        // Cut to the same letters, so that the numbers depend on who is asked first.
+        let names = (0..<12).map { String(repeating: "a", count: 38) + String(UnicodeScalar(UInt8(97 + $0))) + "b" }
+        func mix(_ names: [String]) throws -> String {
+            var first: [String: CustomForm] = [:], second: [String: CustomForm] = [:]
+            for name in names {
+                first[name] = form(1)
+                second[name] = CustomForm(count: 2, why: name)
+            }
+            return try combine([(drawn("a", FeedLook(custom: first)), 1), (drawn("b", FeedLook(custom: second)), 1)]).text
+        }
+        XCTAssertEqual(try mix(names), try mix(names.reversed()))
     }
 
     func testTheConditionsOfALookCountInTheMix() {

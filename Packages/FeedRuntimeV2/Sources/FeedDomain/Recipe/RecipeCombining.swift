@@ -56,8 +56,6 @@ extension FeedRecipe {
             }
         }
 
-        let looks = zip(parts, queues).map { (recipe: $0.recipe.name, lanes: $1.compactMap(\.lane.look)) }
-
         var lanes: [Lane] = []
         // The recipe each lane comes from, to name it when something is wrong with it.
         var recipes: [String] = []
@@ -87,7 +85,7 @@ extension FeedRecipe {
         look.reach = feed?.reach
         look.variety = feed?.variety
         combined.look = look
-        problems = combined.pastTheLimits(recipes: recipes, originals: parts.map(\.recipe), looks: looks)
+        problems = combined.pastTheLimits(recipes: recipes, originals: parts.map(\.recipe))
         guard problems.isEmpty else { throw RecipeProblems(all: problems) }
         return combined
     }
@@ -127,10 +125,7 @@ extension FeedRecipe {
     }
 
     /// What `RecipeReader` would refuse in a recipe put together from ones it accepted, said for the reader.
-    /// - Parameter looks: those of each recipe's lanes, with all that their feed says for them.
-    private func pastTheLimits(
-        recipes: [String], originals: [FeedRecipe], looks: [(recipe: String, lanes: [FeedLook])]
-    ) -> [RecipeProblem] {
+    private func pastTheLimits(recipes: [String], originals: [FeedRecipe]) -> [RecipeProblem] {
         var problems: [RecipeProblem] = []
         func say(_ message: String) { problems.append(RecipeProblem(path: "", message: message)) }
         let copied = " What a recipe blocks for the whole feed, sources and words, is copied into each of its lanes."
@@ -139,7 +134,7 @@ extension FeedRecipe {
         if lanes.count > RecipeReader.maximumLanes {
             say("The mix would have \(lanes.count) lanes and a feed takes at most \(RecipeReader.maximumLanes).")
         }
-        func check(_ exclude: Exclusion, _ prefer: [String: Double], _ place: String) {
+        func check(_ exclude: Exclusion, _ prefer: [String: Double], _ look: FeedLook?, _ place: String) {
             if let matching = exclude.matching, matching.depth > RecipeReader.maximumDepth {
                 say("Too many conditions inside one another in \(place): what the recipe and the lane each leave out "
                     + "cannot be put together.")
@@ -151,23 +146,15 @@ extension FeedRecipe {
                 say("\(place) would have \(prefer.count) preferences and the most is 100. "
                     + "The preferences of a whole recipe are copied into each of its lanes.")
             }
+            if let forms = look?.custom.count, forms > RecipeWalk.maximumOwnForms {
+                say("\(place) would have \(forms) own forms and the most is \(RecipeWalk.maximumOwnForms). "
+                    + "The own forms of a whole recipe are copied into each of its lanes.")
+            }
         }
-        check(exclude, prefer, "The mix")
+        check(exclude, prefer, look, "The mix")
         for (lane, recipe) in zip(lanes, recipes) {
-            check(lane.exclude, lane.prefer, "“\(lane.name)” of “\(recipe)”")
+            check(lane.exclude, lane.prefer, lane.look, "“\(lane.name)” of “\(recipe)”")
         }
-
-        // Different ones in the whole mix, wherever they are.
-        func limit<Kind: Hashable>(_ most: Int, _ name: String, _ found: ([FeedLook]) -> Set<Kind>) {
-            let count = found(looks.flatMap(\.lanes)).count
-            guard count > most else { return }
-            let each = looks.map { ($0.recipe, found($0.lanes).count) }.filter { $0.1 > 0 }
-                .map { "\($0.1) of “\($0.0)”" }.joined(separator: ", ")
-            say("The mix would have \(count) \(name) and the most is \(most): \(each). "
-                + "Take some out of the look of one of them.")
-        }
-        limit(RecipeWalk.maximumOwnForms, "own forms") { Set($0.flatMap(\.custom.keys)) }
-        limit(RecipeWalk.maximumRules, "rules for the look") { Set($0.flatMap(\.rules)) }
 
         // Over the whole recipe. The copies are to blame when the recipes as they were would fit.
         func total(_ recipes: [FeedRecipe], _ count: (Condition) -> Int) -> Int {
