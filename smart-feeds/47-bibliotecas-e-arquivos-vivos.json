@@ -1,0 +1,16 @@
+{
+  "name": "Bibliotecas e Arquivos Vivos",
+  "definition": {
+    "query": "librarian",
+    "requiredSearchTerms": [
+      "librarian"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

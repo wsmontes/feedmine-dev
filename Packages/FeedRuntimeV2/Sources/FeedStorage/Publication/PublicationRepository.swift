@@ -818,19 +818,37 @@ public struct PublicationRepository: Sendable {
         context: ContextKey,
         supportedSchemaVersions: Set<Int> = PublicationSchema.supportedVersions
     ) throws -> EditionRestoreOutcome {
-        try database.read { db in
+        // The SQLite read stays inside the read transaction and nothing else does: hashing every
+        // frozen payload while the read is open keeps a database lock held for as long as the
+        // canonical serialization and SHA-256 take, and a suspension in that window left the app
+        // holding the lock. iOS kills a suspended process that holds a file lock (RUNNINGBOARD
+        // 0xDEAD10CC, measured on a physical iPhone, build 68, 2026-12-24). The rows are copied
+        // out first; the digest check runs after the read has closed.
+        enum Loaded {
+            case noEdition
+            case unsupported(Int)
+            case records(EditionSnapshot, [PublishedCardRecord])
+        }
+        let loaded: Loaded = try database.read { db in
             guard let row = try Self.contextRow(
                 db,
                 sql: "SELECT * FROM feed_edition WHERE context_key = ? AND state = 'active'",
                 context: context
             ) else {
-                return .noEdition(context)
+                return .noEdition
             }
             let edition = try Self.snapshot(of: row)
             guard supportedSchemaVersions.contains(edition.publicationSchemaVersion) else {
-                return .unsupportedPublicationSchemaVersion(edition.publicationSchemaVersion)
+                return .unsupported(edition.publicationSchemaVersion)
             }
-            let records = try Self.cards(db, editionID: edition.editionID)
+            return .records(edition, try Self.cards(db, editionID: edition.editionID))
+        }
+        switch loaded {
+        case .noEdition:
+            return .noEdition(context)
+        case .unsupported(let version):
+            return .unsupportedPublicationSchemaVersion(version)
+        case .records(let edition, let records):
             for record in records {
                 // R2 answers to the edition's version; the card's own version is part of the frozen
                 // payload, so a card whose version was written inconsistently fails the digest below

@@ -1,0 +1,16 @@
+{
+  "name": "Paisagens Sonoras",
+  "definition": {
+    "query": "soundscape",
+    "requiredSearchTerms": [
+      "soundscape"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

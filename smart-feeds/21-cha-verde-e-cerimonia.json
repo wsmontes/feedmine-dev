@@ -1,0 +1,16 @@
+{
+  "name": "Chá Verde e Cerimônia",
+  "definition": {
+    "query": "matcha",
+    "requiredSearchTerms": [
+      "matcha"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

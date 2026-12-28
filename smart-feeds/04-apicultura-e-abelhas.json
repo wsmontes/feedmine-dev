@@ -1,0 +1,16 @@
+{
+  "name": "Apicultura e Abelhas",
+  "definition": {
+    "query": "beekeeping",
+    "requiredSearchTerms": [
+      "beekeeping"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

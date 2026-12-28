@@ -1,0 +1,16 @@
+{
+  "name": "Vinil e Cultura do Disco",
+  "definition": {
+    "query": "vinyl",
+    "requiredSearchTerms": [
+      "vinyl"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Criptídeos e Folclore",
+  "definition": {
+    "query": "cryptid",
+    "requiredSearchTerms": [
+      "cryptid"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

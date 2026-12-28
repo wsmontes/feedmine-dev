@@ -221,6 +221,18 @@ struct SmartFeedDefinition: Codable, Sendable, Hashable {
         self.excludedKeywords = excludedKeywords.sorted()
     }
 
+    nonisolated func hasSameRules(as other: Self) -> Bool {
+        func keys(_ terms: [String]) -> Set<String> { Set(terms.map(SearchExpression.normalized)) }
+        // Term order also controls the joined-name match (e.g. NerdCast).
+        return requiredSearchTerms.map(SearchExpression.normalized) == other.requiredSearchTerms.map(SearchExpression.normalized)
+            && keys(excludedSearchTerms) == keys(other.excludedSearchTerms)
+            && includeSources == other.includeSources && includeContents == other.includeContents
+            && region == other.region && taxonomyNodeIDs == other.taxonomyNodeIDs
+            && languages == other.languages && contentType == other.contentType
+            && sourceCollectionID == other.sourceCollectionID
+            && keys(excludedKeywords) == keys(other.excludedKeywords)
+    }
+
     var searchExpression: SearchExpression {
         SearchExpression(
             requiredTerms: requiredSearchTerms,
@@ -282,6 +294,65 @@ struct SmartFeedDefinition: Codable, Sendable, Hashable {
             [String].self,
             forKey: .excludedKeywords
         ) ?? []
+    }
+}
+
+/// One narrowing step of a Smart Feed's current filter combination, measured
+/// against the sources the saved term matches.
+struct SmartFeedFilterStep: Equatable, Identifiable, Sendable {
+    let id: String
+    let label: String
+    let remaining: Int
+}
+
+/// What the source funnel looks like before and while a Smart Feed searches.
+/// The loading page and the empty page both read it, so the reader sees which
+/// filter leaves nothing instead of waiting an unbounded time to find out.
+struct SmartFeedFilterReport: Equatable, Sendable {
+    let term: String
+    let termSources: Int
+    let steps: [SmartFeedFilterStep]
+    let remainingSources: Int
+    let contentSources: Int?
+    var followsSources = true
+    var planned = 0
+    var requested = 0
+    var answered = 0
+    var failed = 0
+    var accepted = 0
+    var shared = 0
+    var unknownLanguage = 0
+
+    var blockingStep: SmartFeedFilterStep? {
+        guard hasNothingToSearch, termSources > 0 else { return nil }
+        return steps.first(where: { $0.remaining == 0 })
+    }
+
+    var progress: String {
+        var parts = [String(localized: "Asked \(requested) of \(planned)"),
+                     String(localized: "Replies \(answered)"),
+                     String(localized: "Failed \(failed)"),
+                     String(localized: "New articles \(accepted)")]
+        if shared > 0 { parts.append(String(localized: "Already in progress \(shared)")) }
+        if unknownLanguage > 0 { parts.append(String(localized: "Language unknown \(unknownLanguage)")) }
+        return parts.joined(separator: " · ")
+    }
+
+    var hasNothingToSearch: Bool {
+        remainingSources == 0 && (contentSources ?? 0) == 0
+    }
+
+    var chain: String {
+        var parts: [String] = []
+        if followsSources {
+            parts.append("\(term): \(termSources)")
+            for step in steps { parts.append("\(step.label): \(step.remaining)") }
+        }
+        if let contentSources {
+            parts.append(String(localized: "Eligible for article search \(contentSources)"))
+        }
+        if planned > 0 { parts.append(progress) }
+        return parts.joined(separator: " → ")
     }
 }
 

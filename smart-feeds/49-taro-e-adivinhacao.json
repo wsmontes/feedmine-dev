@@ -1,0 +1,16 @@
+{
+  "name": "Tarô e Adivinhação",
+  "definition": {
+    "query": "tarot",
+    "requiredSearchTerms": [
+      "tarot"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

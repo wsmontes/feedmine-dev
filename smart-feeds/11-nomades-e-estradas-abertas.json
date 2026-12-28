@@ -1,0 +1,19 @@
+{
+  "name": "Nômades e Estradas Abertas",
+  "definition": {
+    "query": "nomad -nursery -snake",
+    "requiredSearchTerms": [
+      "nomad"
+    ],
+    "excludedSearchTerms": [
+      "nursery",
+      "snake"
+    ],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

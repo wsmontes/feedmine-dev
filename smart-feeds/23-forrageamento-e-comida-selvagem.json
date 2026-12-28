@@ -1,0 +1,16 @@
+{
+  "name": "Forrageamento e Comida Selvagem",
+  "definition": {
+    "query": "foraging",
+    "requiredSearchTerms": [
+      "foraging"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

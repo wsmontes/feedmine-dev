@@ -1,0 +1,16 @@
+{
+  "name": "Telescópios e Astronomia Amadora",
+  "definition": {
+    "query": "telescope",
+    "requiredSearchTerms": [
+      "telescope"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

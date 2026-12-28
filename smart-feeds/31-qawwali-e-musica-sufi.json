@@ -1,0 +1,16 @@
+{
+  "name": "Qawwali e Música Sufi",
+  "definition": {
+    "query": "qawwali",
+    "requiredSearchTerms": [
+      "qawwali"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

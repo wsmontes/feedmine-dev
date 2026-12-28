@@ -1,0 +1,16 @@
+{
+  "name": "Teatro de Fantoches e Marionetes",
+  "definition": {
+    "query": "puppetry",
+    "requiredSearchTerms": [
+      "puppetry"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

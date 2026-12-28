@@ -86,6 +86,86 @@ final class BackgroundRefreshDemandTests: XCTestCase {
     /// served by the runtime and the legacy pipeline issues no request, and with the runtime gone the same
     /// demand falls back to the pipeline. The second half is what makes the first mean "routed", not
     /// "skipped".
+    func testDueSmartFeedUsesOneBudgetWithRuntimeAndIgnoresAnotherScreensFilters() async throws {
+        let transport = ScriptedFeedTransport(bodies: [
+            endpointA: Self.rssFixture(guid: "a-one"), endpointB: Self.rssFixture(guid: "b-one")
+        ])
+        let (store, _) = try makeStore(transport: transport, urls: [endpointA, endpointB])
+        let loader = FeedLoader(store: store)
+        let saved = try await store.createSmartFeed(name: "Fixture", query: "fixture", includeSources: true, includeContents: false)
+        _ = try await store.createSmartFeed(name: "News", query: "news", includeSources: true, includeContents: false)
+        store.setFilter(region: "countries/brazil", nodeIDs: [], type: .audio, languages: ["pt"])
+        let owner = SpyBackgroundOwner()
+        let previous = RuntimeAcquisitionProvider.owner
+        RuntimeAcquisitionProvider.adopt(owner)
+        defer {
+            if let previous { RuntimeAcquisitionProvider.adopt(previous) }
+            else { RuntimeAcquisitionProvider.resign(owner) }
+        }
+        let report = await loader.runBackgroundRefresh(demand(sourceLimit: 1, maxConcurrency: 1))
+        XCTAssertTrue(owner.demands.isEmpty)
+        XCTAssertEqual(report.smartFeedsRefreshed, 1)
+        XCTAssertEqual(report.attempted, 1)
+        XCTAssertEqual(report.committed, 1)
+        let requests = await transport.requests()
+        XCTAssertEqual(requests.count, 1)
+        let cached = try await store.smartFeedStore.cachedItems(smartFeedID: saved.id)
+        XCTAssertEqual(cached.count, 1)
+        XCTAssertNil(store.smartFeedFilterReport)
+        XCTAssertEqual(store.sourcesInFlight, 0)
+    }
+
+    func testTwoDueSmartFeedsShareOnePublisherAndRespectAnExistingClaim() async throws {
+        let transport = ScriptedFeedTransport(bodies: [endpointA: Self.rssFixture(guid: "shared")])
+        let (store, _) = try makeStore(transport: transport, urls: [endpointA, endpointB])
+        var feeds: [SmartFeed] = []
+        for term in ["Fixture", "News"] {
+            feeds.append(try await store.createSmartFeed(name: term, query: term, includeSources: true, includeContents: false))
+        }
+        let held = store.claimSourceDemand([endpointB], purpose: .bootstrap)
+        defer { store.finishSourceDemand(held, outcomes: [:]) }
+        let report = await store.runBackgroundRefreshDemand(demand())
+        let requests = await transport.requests()
+        XCTAssertEqual(requests, [endpointA])
+        XCTAssertEqual(report.attempted, 1)
+        XCTAssertGreaterThan(report.shared, 0)
+        XCTAssertEqual(store.sourcesInFlight, 1)
+        for feed in feeds {
+            let cached = try await store.smartFeedStore.cachedItems(smartFeedID: feed.id)
+            XCTAssertEqual(cached.count, 1)
+        }
+    }
+
+    func testCancelledSmartFeedDemandReleasesItsClaimBeforeNextRequest() async throws {
+        let transport = ScriptedFeedTransport()
+        let (store, _) = try makeStore(transport: transport, urls: [endpointA])
+        let feed = try await store.createSmartFeed(name: "Fixture", query: "fixture", includeSources: true, includeContents: false)
+        let box = CancellationBox()
+        await transport.setFirstRequestHook { await box.cancelWhenHeld() }
+        let task = Task { await store.runBackgroundRefreshDemand(demand()) }
+        await box.hold(task)
+        let report = await task.value
+        XCTAssertTrue(report.cancelled)
+        XCTAssertEqual(report.committed, 0)
+        XCTAssertEqual(store.sourcesInFlight, 0)
+        let states = try await store.smartFeedStore.refreshStates()
+        XCTAssertNil(states.first { $0.id == feed.id }?.lastSuccessAt)
+    }
+
+    func testArticleOnlySmartFeedAsksTopicalPublisherFirstOnLimitedBudget() async throws {
+        let transport = ScriptedFeedTransport(bodies: [endpointB: Self.rssFixture(guid: "off-topic")])
+        let (store, _) = try makeStore(transport: transport, urls: [endpointA, endpointB])
+        store.registry.sources = [FeedSource(title: "Cooking", url: endpointA, category: "News"),
+                                  FeedSource(title: "Beekeeping", url: endpointB, category: "News")]
+        let feed = try await store.createSmartFeed(name: "Bees", query: "beekeeping", includeSources: false, includeContents: true)
+        let report = await store.runBackgroundRefreshDemand(demand(sourceLimit: 1))
+        let requests = await transport.requests()
+        XCTAssertEqual(requests, [endpointB])
+        XCTAssertEqual(report.smartFeedsRefreshed, 1)
+        let cached = try await store.smartFeedStore.cachedItems(smartFeedID: feed.id)
+        XCTAssertTrue(cached.isEmpty)
+    }
+
     func testABackgroundDemandIsServedByTheRuntimeOwnerWhenOneIsComposed() async throws {
         let transport = ScriptedFeedTransport()
         let (store, fetcher) = try makeStore(transport: transport, urls: [endpointA, endpointB])

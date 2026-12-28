@@ -3593,14 +3593,14 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(store.loadingState, .refreshing, "a followed term must not say it is empty before it was read")
         let loadDeadline = Date().addingTimeInterval(30)
         let waitStart = CFAbsoluteTimeGetCurrent()
-        while store.visibleItems.count < 3 && Date() < loadDeadline {
+        while store.visibleItems.count < 2 && Date() < loadDeadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         recordWait("\(self.name) page publication (count)", since: waitStart)
         XCTAssertEqual(
             store.visibleItems.map(\.id),
-            [newer.id, older.id, otherLanguage.id],
-            "Fresh Smart Feed items should start in publication order"
+            [newer.id, older.id],
+            "Fresh Smart Feed items should start in publication order and obey the active English filter"
         )
 
         store.markAsSeen(newer.id)
@@ -3608,7 +3608,7 @@ final class FeedStoreTests: XCTestCase {
         // visibility tracking rather than about how fast the cache write happens to be.
         XCTAssertEqual(
             store.visibleItems.map(\.id),
-            [newer.id, older.id, otherLanguage.id],
+            [newer.id, older.id],
             "Visibility tracking must not move the card under the user's scroll position"
         )
 
@@ -3687,6 +3687,329 @@ final class FeedStoreTests: XCTestCase {
             smartFeedID: smartFeed.id
         )
         XCTAssertEqual(cached.map(\.id), [sourceMatch.id])
+    }
+
+    func testSmartCollectionIncludesOnlyMatchingEnabledSourcesEvenBeforeFirstPost() async throws {
+        let previous = Settings.activePreset
+        defer { Settings.activePreset = previous }
+        let store = try FeedStore(inMemory: true)
+        let lighthouse = FeedSource(title: "Lighthouse", url: "https://example.com/coast.xml",
+                                    category: "Nature", region: "global", language: "en")
+        let unrelated = FeedSource(title: "Cooking", url: "https://example.com/food.xml",
+                                   category: "Food", region: "global", language: "en")
+        let otherLanguage = FeedSource(title: "Lighthouse News", url: "https://example.com/farol.xml",
+                                       category: "Nature", region: "global", language: "pt")
+        store.registry.sources = [lighthouse, unrelated, otherLanguage]
+        let feed = try await store.createSmartFeed(name: "Coast", query: "lighthouse", includeSources: true, includeContents: false)
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["en"])
+        store.setPreset(.smartFeed(smartFeedID: feed.id, smartFeedName: feed.name))
+        let preview = try await store.smartCollectionSources(id: feed.id)
+        let previewCounts = try await store.smartSourcePreview(feed.definition)
+        XCTAssertEqual(previewCounts.termSources, 2)
+        XCTAssertEqual(previewCounts.remainingSources, preview.count)
+        XCTAssertEqual(preview.map(\.feedURL), [lighthouse.url])
+        let collection = try await store.createSourceCollection(name: "Coast", sources: preview)
+        let members = try await store.sourceCollectionMembers(collectionID: collection)
+        XCTAssertEqual(members.map(\.sourceURL), [lighthouse.url])
+    }
+
+    func testSmartFeedCombinesWithActiveFilters() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+
+        let store = try FeedStore(inMemory: true)
+        let enSource = FeedSource(
+            title: "Madonna Music",
+            url: "https://example.com/madonna-music.xml",
+            category: "Music",
+            region: "countries/canada",
+            mediaKind: .text,
+            language: "en"
+        )
+        let ptSource = FeedSource(
+            title: "Madonna Podcast",
+            url: "https://example.com/madonna-podcast.xml",
+            category: "Podcasts",
+            region: "countries/brazil",
+            mediaKind: .audio,
+            language: "pt"
+        )
+        store.registry.sources = [enSource, ptSource]
+
+        let enArticle = FeedItem(
+            id: "smart-filter-en-article",
+            sourceTitle: enSource.title,
+            sourceURL: enSource.url,
+            category: enSource.category,
+            title: "Madonna announces tour",
+            excerpt: "English article.",
+            url: "https://example.com/en-article",
+            imageURL: nil,
+            publishedAt: Date(),
+            region: enSource.region,
+            language: "en"
+        )
+        let ptPodcast = FeedItem(
+            id: "smart-filter-pt-podcast",
+            sourceTitle: ptSource.title,
+            sourceURL: ptSource.url,
+            category: ptSource.category,
+            title: "Madonna em português",
+            excerpt: "Episódio em português.",
+            url: "https://example.com/pt-podcast",
+            imageURL: nil,
+            publishedAt: Date().addingTimeInterval(-60),
+            audioURL: "https://example.com/pt-podcast.mp3",
+            region: ptSource.region,
+            language: "pt"
+        )
+        _ = await store.persistFetchedItems([enArticle, ptPodcast])
+
+        let smartFeed = try await store.createSmartFeed(
+            name: "Madonna",
+            query: "madonna",
+            includeSources: true,
+            includeContents: true
+        )
+        XCTAssertEqual(smartFeed.cachedItemCount, 2)
+
+        // The saved term is created with no active filters; the lens is added
+        // on top after it exists, as when a reader picks a Smart Feed and then
+        // chooses a content type and language.
+        store.setFilter(region: nil, nodeIDs: [], type: .audio, languages: ["pt"])
+        store.setPreset(.smartFeed(smartFeedID: smartFeed.id, smartFeedName: smartFeed.name))
+        let filteredToPodcast = await waitUntil { store.visibleItems.map(\.id) == [ptPodcast.id] }
+        XCTAssertTrue(filteredToPodcast)
+
+        store.setFilter(region: nil, nodeIDs: [], type: .text, languages: ["en"])
+        let filteredToArticle = await waitUntil { store.visibleItems.map(\.id) == [enArticle.id] }
+        XCTAssertTrue(filteredToArticle)
+
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"])
+        let filteredByLanguage = await waitUntil { store.visibleItems.map(\.id) == [ptPodcast.id] }
+        XCTAssertTrue(filteredByLanguage, "the active language filter must hide other-language Smart Feed items")
+
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: [])
+        let clearedFilters = await waitUntil { Set(store.visibleItems.map(\.id)) == [enArticle.id, ptPodcast.id] }
+        XCTAssertTrue(clearedFilters)
+
+        // Countries are source enablement, not an active-region filter: their
+        // toggles must also narrow the open Smart Feed and restore it on enable.
+        store.setRegionEnabled("countries/brazil", enabled: false)
+        let withoutBrazil = await waitUntil { store.visibleItems.map(\.id) == [enArticle.id] }
+        XCTAssertTrue(withoutBrazil)
+
+        store.setRegionEnabled("countries/brazil", enabled: true)
+        let withBrazil = await waitUntil { Set(store.visibleItems.map(\.id)) == [enArticle.id, ptPodcast.id] }
+        XCTAssertTrue(withBrazil)
+
+        store.toggleSource(ptPodcast.sourceURL)
+        let hidden = await waitUntil { store.visibleItems.map(\.id) == [enArticle.id] }
+        XCTAssertTrue(hidden)
+        let retained = try await store.smartFeedStore.cachedItems(smartFeedID: smartFeed.id)
+        XCTAssertEqual(Set(retained.map(\.id)), [enArticle.id, ptPodcast.id])
+        store.toggleSource(ptPodcast.sourceURL)
+        let restored = await waitUntil { Set(store.visibleItems.map(\.id)) == [enArticle.id, ptPodcast.id] }
+        XCTAssertTrue(restored)
+
+        store.setFilter(region: nil, nodeIDs: [], type: .forum, languages: ["es"])
+        let filteredToNothing = await waitUntil { store.loadingState == .idle && store.visibleItems.isEmpty }
+        XCTAssertTrue(filteredToNothing)
+        XCTAssertFalse(store.isPreparingSmartFeedPage, "a filtered Smart Feed with no matches is an answer, not a loading page")
+    }
+
+    func testSmartFeedRefreshShowsArrivalsUntilItFinishes() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+
+        let body = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom"><title>Marine Wire</title><id>urn:feed</id>
+            <entry><id>urn:1</id><title>Marine biology discovery</title>
+            <link href="https://example.com/marine-1"/><updated>\(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600)))</updated>
+            <summary>A summary</summary></entry></feed>
+            """
+        let transport = SmartFeedRefreshProbeTransport(body: body, delay: .milliseconds(120))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        let source = FeedSource(
+            title: "Marine Biology Wire",
+            url: "https://example.com/marine.xml",
+            category: "Science",
+            region: "global",
+            mediaKind: .text,
+            language: "pt",
+            sourceDescription: "Marine biology"
+        )
+        store.registry.sources = [source]
+
+        let smartFeed = try await store.createSmartFeed(
+            name: "Marine",
+            query: "marine biology",
+            includeSources: true,
+            includeContents: false
+        )
+        XCTAssertEqual(smartFeed.cachedItemCount, 0)
+        store.setPreset(.smartFeed(smartFeedID: smartFeed.id, smartFeedName: smartFeed.name))
+
+        let loading = await waitUntil { store.isRefreshingSmartFeed && store.isSmartFeedLoading }
+        XCTAssertTrue(loading, "the waiting surface is active while the Smart Feed asks its sources")
+        let arrivals = await waitUntil { store.smartFeedArrivals.items >= 1 }
+        XCTAssertTrue(arrivals, "real arrivals feed the waiting surface")
+        XCTAssertEqual(store.smartFeedArrivalKinds[.text], 1)
+        let report = try XCTUnwrap(store.smartFeedFilterReport)
+        XCTAssertEqual(report.termSources, 1)
+        XCTAssertEqual(report.remainingSources, 1)
+        XCTAssertFalse(report.hasNothingToSearch)
+
+        let finished = await waitUntil { !store.isRefreshingSmartFeed && store.visibleItems.count == 1 }
+        XCTAssertTrue(finished)
+        XCTAssertFalse(store.isSmartFeedLoading)
+        XCTAssertEqual(store.visibleItems.first?.title, "Marine biology discovery")
+        XCTAssertEqual(store.smartFeedFilterReport?.planned, 1)
+        XCTAssertEqual(store.smartFeedFilterReport?.requested, 1)
+        XCTAssertEqual(store.smartFeedFilterReport?.answered, 1)
+        XCTAssertEqual(store.smartFeedFilterReport?.failed, 0)
+        XCTAssertEqual(store.smartFeedFilterReport?.accepted, 1)
+    }
+
+    func testSmartFeedFilterFunnelConcludesZeroWithoutAskingSources() async throws {
+        let previousPreset = Settings.activePreset
+        defer { Settings.activePreset = previousPreset }
+
+        let transport = RecordingFeedTransport()
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        let source = FeedSource(
+            title: "Beekeeping Today",
+            url: "https://example.com/beekeeping.xml",
+            category: "Food",
+            region: "global",
+            mediaKind: .text,
+            language: "en",
+            sourceDescription: "Beekeeping"
+        )
+        store.registry.sources = [source]
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["pt"])
+
+        let smartFeed = try await store.createSmartFeed(
+            name: "Bees",
+            query: "beekeeping",
+            includeSources: true,
+            includeContents: false
+        )
+        store.setPreset(.smartFeed(smartFeedID: smartFeed.id, smartFeedName: smartFeed.name))
+
+        let settled = await waitUntil {
+            store.smartFeedFilterReport != nil
+                && !store.isRefreshingSmartFeed
+                && store.loadingState == .idle
+        }
+        XCTAssertTrue(settled)
+        let report = try XCTUnwrap(store.smartFeedFilterReport)
+        XCTAssertEqual(report.termSources, 1)
+        XCTAssertEqual(report.remainingSources, 0)
+        XCTAssertEqual(report.steps.map(\.id), ["language"])
+        XCTAssertEqual(report.steps.first?.remaining, 0)
+        XCTAssertTrue(report.hasNothingToSearch)
+        XCTAssertEqual(report.blockingStep?.id, "language")
+        let states = try await store.smartFeedStore.refreshStates()
+        XCTAssertNil(states.first { $0.id == smartFeed.id }?.lastSuccessAt)
+        let asked = await transport.requestedURLs()
+        XCTAssertTrue(asked.isEmpty, "a combination with no compatible source must not ask the network")
+        XCTAssertTrue(store.visibleItems.isEmpty)
+        XCTAssertFalse(store.isSmartFeedLoading)
+    }
+
+    func testSmartFeedFilterRecoveryPreservesBookmarkAndReportsTransportFailure() async throws {
+        let previous = Settings.activePreset
+        defer { Settings.activePreset = previous }
+        let transport = RecordingFeedTransport()
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        let loader = FeedLoader(store: store)
+        store.registry.sources = [FeedSource(title: "Lighthouse", url: "https://example.com/coast.xml",
+                                           category: "Sea", region: "global", language: "en")]
+        store.setFilter(region: nil, nodeIDs: [], type: .text, languages: ["pt"])
+        let feed = try await store.createSmartFeed(name: "Lights", query: "lighthouse", includeSources: true, includeContents: false)
+        store.setPreset(.smartFeed(smartFeedID: feed.id, smartFeedName: feed.name))
+        let zero = await waitUntil(timeout: 4) { store.smartFeedFilterReport?.blockingStep != nil && !store.isRefreshingSmartFeed }
+        XCTAssertTrue(zero)
+        let step = try XCTUnwrap(store.smartFeedFilterReport?.blockingStep)
+        loader.removeSmartFeedFilter(step)
+        let done = await waitUntil(timeout: 5) { store.smartFeedFilterReport?.failed == 1 && !store.isRefreshingSmartFeed }
+        XCTAssertTrue(done)
+        XCTAssertEqual(store.activePreset.smartFeedID, feed.id)
+        XCTAssertEqual(store.activeContentType, .text)
+        XCTAssertTrue(store.activeLanguages.isEmpty)
+        XCTAssertEqual(store.smartFeedFilterReport?.answered, 0)
+        XCTAssertEqual(store.smartFeedFilterReport?.requested, 1)
+        let states = try await store.smartFeedStore.refreshStates()
+        XCTAssertNil(states.first?.lastSuccessAt)
+        XCTAssertFalse(store.hasReachedTheEnd)
+    }
+
+    func testSmartFeedSourceCollectionResolvesPublisherOutsideCatalogue() async throws {
+        let previous = Settings.activePreset
+        defer { Settings.activePreset = previous }
+        let transport = RecordingFeedTransport()
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        let source = SourceReference(title: "Coastal Lighthouse", feedURL: "https://example.com/private.xml")
+        let collection = try await store.createSourceCollection(name: "Personal", sources: [source])
+        let definition = SmartFeedDefinition(query: "lighthouse", includeSources: true, includeContents: false,
+                                             sourceCollectionID: collection)
+        let id = try await store.smartFeedStore.createSmartFeed(name: "Coast", definition: definition)
+        store.setPreset(.smartFeed(smartFeedID: id, smartFeedName: "Coast"))
+        let done = await waitUntil(timeout: 5) { store.smartFeedFilterReport?.requested == 1 && !store.isRefreshingSmartFeed }
+        XCTAssertTrue(done)
+        let asked = await transport.requestedURLs()
+        XCTAssertEqual(asked, [source.feedURL])
+        let collected = try await store.smartCollectionSources(id: id)
+        XCTAssertEqual(collected.map(\.id), [source.id])
+    }
+
+    func testArticleSearchCountsAttemptsAndLimitsUnknownLanguageProbes() async throws {
+        let previous = Settings.activePreset
+        defer { Settings.activePreset = previous }
+        let transport = RecordingFeedTransport()
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        store.registry.sources = (0..<6).map {
+            FeedSource(title: "Seismology \($0)", url: "https://site\($0).example.com/news.xml",
+                       category: "News", region: "global", language: nil)
+        }
+        store.setFilter(region: nil, nodeIDs: [], type: .all, languages: ["en"])
+        let feed = try await store.createSmartFeed(name: "Quakes", query: "seismology", includeSources: false, includeContents: true)
+        store.setPreset(.smartFeed(smartFeedID: feed.id, smartFeedName: feed.name))
+        let done = await waitUntil(timeout: 5) { store.smartFeedFilterReport != nil && !store.isRefreshingSmartFeed }
+        XCTAssertTrue(done)
+        let report = try XCTUnwrap(store.smartFeedFilterReport)
+        XCTAssertFalse(report.followsSources)
+        XCTAssertFalse(report.chain.contains("seismology: 0"))
+        XCTAssertEqual(report.contentSources, 6)
+        XCTAssertEqual(report.unknownLanguage, 3)
+        XCTAssertEqual(report.requested, 3)
+        XCTAssertEqual(report.failed, 3)
+        let asked = await transport.requestedURLs()
+        XCTAssertEqual(Set(asked).count, 3)
+    }
+
+    func testSmartFeedSwitchWhileFirstRequestIsPendingKeepsNewReport() async throws {
+        let previous = Settings.activePreset
+        defer { Settings.activePreset = previous }
+        let transport = SmartFeedRefreshProbeTransport(body: "<rss><channel></channel></rss>", delay: .milliseconds(250))
+        let store = try FeedStore(inMemory: true, fetcher: RSSFetcher(transport: transport))
+        store.registry.sources = [FeedSource(title: "Coast", url: "https://example.com/coast.xml", category: "Sea")]
+        let first = try await store.createSmartFeed(name: "A", query: "Coast", includeSources: true, includeContents: false)
+        let next = try await store.createSmartFeed(name: "B", query: "Cooking", includeSources: true, includeContents: false)
+        store.setPreset(.smartFeed(smartFeedID: first.id, smartFeedName: first.name))
+        let pending = await waitUntil(timeout: 4) { store.smartFeedFilterReport?.requested == 1 }
+        XCTAssertTrue(pending)
+        store.setPreset(.smartFeed(smartFeedID: next.id, smartFeedName: next.name))
+        XCTAssertNil(store.smartFeedFilterReport)
+        let done = await waitUntil(timeout: 4) {
+            store.smartFeedFilterReport?.term == "Cooking" && !store.isRefreshingSmartFeed && store.sourcesInFlight == 0
+        }
+        XCTAssertTrue(done)
+        XCTAssertEqual(store.smartFeedFilterReport?.requested, 0)
+        XCTAssertEqual(store.smartFeedFilterReport?.remainingSources, 0)
+        XCTAssertTrue(store.visibleItems.isEmpty)
     }
 
     func testContentsSearchDoesNotMatchSourceMetadata() async throws {
@@ -3835,6 +4158,46 @@ final class FeedStoreTests: XCTestCase {
             smartFeedID: smartFeed.id
         )
         XCTAssertEqual(cached.map(\.id), [newMatch.id])
+    }
+
+    func testSmartFeedReuseRequiresSameScopeAndExclusions() async throws {
+        let store = try FeedStore(inMemory: true)
+        let original = try await store.createSmartFeed(name: "Jazz", query: "jazz -rock", includeSources: true, includeContents: false)
+        let reopened = try await store.createSmartFeed(name: "Jazz", query: "JAZZ -rock", includeSources: true, includeContents: false)
+        let articles = try await store.createSmartFeed(name: "Jazz", query: "jazz -rock", includeSources: false, includeContents: true)
+        let unrestricted = try await store.createSmartFeed(name: "Jazz", query: "jazz", includeSources: true, includeContents: false)
+        XCTAssertEqual(original.id, reopened.id)
+        XCTAssertNotEqual(original.id, articles.id)
+        XCTAssertNotEqual(original.id, unrestricted.id)
+        XCTAssertNotEqual(original.name, articles.name)
+    }
+
+    func testSmartFeedCacheRetainsSameIDsWhenPublicationTimesTie() async throws {
+        let store = try FeedStore(inMemory: true)
+        let feed = try await store.createSmartFeed(name: "Tie", query: "example", includeSources: false, includeContents: true)
+        let timestamp = Date.now
+        let items = (0...SmartFeedStore.cacheLimit).map { index in
+            FeedItem(id: "tie-\(index)", sourceTitle: "Wire", sourceURL: "https://example.com/feed.xml",
+                     category: "News", title: "Story \(index)", excerpt: "News",
+                     url: "https://example.com/\(index)", imageURL: nil, publishedAt: timestamp,
+                     region: "global", language: "en")
+        }
+        _ = await store.persistFetchedItems(items)
+        let ids = items.map(\.id)
+        try await store.smartFeedStore.cache(itemIDs: ids, for: feed.id)
+        let first = try await store.smartFeedStore.cachedItems(smartFeedID: feed.id)
+        XCTAssertEqual(first.count, SmartFeedStore.cacheLimit)
+        try await store.db.write { db in
+            try db.execute(sql: "UPDATE smart_feed_item SET matched_at = matched_at - 60 WHERE smart_feed_id = ?", arguments: [feed.id])
+        }
+        try await store.smartFeedStore.cache(itemIDs: ids, for: feed.id)
+        let second = try await store.smartFeedStore.cachedItems(smartFeedID: feed.id)
+        XCTAssertEqual(Set(first.map(\.id)), Set(second.map(\.id)))
+        let counts = try await store.db.read { db in
+            try Int.fetchOne(db, sql: "SELECT SUM(hit_count) FROM smart_feed_source WHERE smart_feed_id = ?",
+                             arguments: [feed.id])
+        }
+        XCTAssertEqual(counts, SmartFeedStore.cacheLimit)
     }
 
     func testSmartFeedLearnsAndPrioritizesSourcesWithoutDoubleCountingMatches() async throws {
@@ -4078,6 +4441,14 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(definition.sourceCollectionID, collectionID)
 
         store.setPreset(.everything)
+    }
+
+    func testExcludedTermsMatchWholeWordsAndUnspacedScripts() {
+        let coffee = SearchExpression(legacyQuery: "coffee -art")
+        XCTAssertTrue(coffee.matchesWords("Coffee cart"))
+        XCTAssertFalse(coffee.matchesWords("Coffee-art"))
+        XCTAssertFalse(SearchExpression(legacyQuery: "coffee -café").matchesWords("Coffee at the cafe"))
+        XCTAssertFalse(SearchExpression(legacyQuery: "coffee -東京").matchesWords("coffee 今日の東京の天気"))
     }
 
     func testSearchExpressionOnlyTreatsALeadingHyphenAsExclusion() throws {
@@ -5305,5 +5676,28 @@ final class ContentFilterStoreTests: XCTestCase {
         wait(for: [told], timeout: 1)
         XCTAssertEqual(declared(), [])
         XCTAssertEqual(filters.activeFilters.count, 0)
+    }
+}
+
+/// A transport that waits before answering so a test can observe the Smart
+/// Feed's waiting surface and measured arrivals while the refresh is in flight.
+private actor SmartFeedRefreshProbeTransport: FeedHTTPTransport {
+    private let body: String
+    private let delay: Duration
+
+    init(body: String, delay: Duration) {
+        self.body = body
+        self.delay = delay
+    }
+
+    func fetch(_ source: FeedSource, validators: HTTPValidators) async -> FetchHTTPResult {
+        try? await Task.sleep(for: delay)
+        let data = Data(body.utf8)
+        return FetchHTTPResult(
+            data: data,
+            outcome: .success(data),
+            updatedValidators: validators,
+            canonicalURL: source.url
+        )
     }
 }

@@ -1,0 +1,16 @@
+{
+  "name": "Sintetizadores e Música Eletrônica",
+  "definition": {
+    "query": "synthesizers",
+    "requiredSearchTerms": [
+      "synthesizers"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

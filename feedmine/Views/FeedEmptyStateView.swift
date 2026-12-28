@@ -256,6 +256,9 @@ struct FeedEmptyStateView: View {
     /// that mode the legacy store acquires nothing — its requests are refused by `LegacyAcquisitionGate`
     /// (`docs/runtime-v2/baseline.md` §8.26) — so the legacy call would be a button that does nothing.
     var onRefresh: (() async -> Void)? = nil
+    /// A measured note about the current composition (for example the Smart
+    /// Feed source funnel that left nothing).
+    var contextNote: String? = nil
     /// The runtime's own statement, on the surface a launch's runtime owns (plan §17, DoD2).
     ///
     /// Nil everywhere else — `FeedEmptyStateView(mode:)` is the legacy lane — and then this surface is
@@ -309,6 +312,24 @@ struct FeedEmptyStateView: View {
                         .foregroundStyle(.quiet)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
+
+                    if let contextNote {
+                        Text(contextNote)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.quiet)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 28)
+                            .accessibilityIdentifier("feed-empty-context")
+                        if let step = loader.smartFeedFilterReport?.blockingStep {
+                            if step.id == "sources" {
+                                Button("Review sources") { showFilters = true }.buttonStyle(.bordered)
+                            } else {
+                                Button("Remove filter: \(step.label)") { loader.removeSmartFeedFilter(step) }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("smart-feed-remove-filter")
+                            }
+                        }
+                    }
 
                     // Fetching progress
                     if let progressText = display.progressText {

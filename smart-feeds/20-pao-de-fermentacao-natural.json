@@ -1,0 +1,16 @@
+{
+  "name": "Pão de Fermentação Natural",
+  "definition": {
+    "query": "sourdough",
+    "requiredSearchTerms": [
+      "sourdough"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

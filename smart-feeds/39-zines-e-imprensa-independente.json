@@ -1,0 +1,16 @@
+{
+  "name": "Zines e Imprensa Independente",
+  "definition": {
+    "query": "zine",
+    "requiredSearchTerms": [
+      "zine"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

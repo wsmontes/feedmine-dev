@@ -1,0 +1,31 @@
+{
+  "name": "Faróis e Guardiões da Costa",
+  "definition": {
+    "query": "lighthouse -church -guild -fellowship -sermon -sermons -christian -baptist -ministry -gospel -worship -god -audits -vikki -luv",
+    "requiredSearchTerms": [
+      "lighthouse"
+    ],
+    "excludedSearchTerms": [
+      "church",
+      "guild",
+      "fellowship",
+      "sermon",
+      "sermons",
+      "christian",
+      "baptist",
+      "ministry",
+      "gospel",
+      "worship",
+      "god",
+      "audits",
+      "vikki",
+      "luv"
+    ],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

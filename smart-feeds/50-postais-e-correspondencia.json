@@ -1,0 +1,16 @@
+{
+  "name": "Postais e Correspondência",
+  "definition": {
+    "query": "postcards",
+    "requiredSearchTerms": [
+      "postcards"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

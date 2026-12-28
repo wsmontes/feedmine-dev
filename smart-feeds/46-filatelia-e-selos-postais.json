@@ -1,0 +1,16 @@
+{
+  "name": "Filatelia e Selos Postais",
+  "definition": {
+    "query": "philately",
+    "requiredSearchTerms": [
+      "philately"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

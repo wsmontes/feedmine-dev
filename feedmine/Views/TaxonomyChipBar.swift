@@ -20,9 +20,6 @@ struct FilterLensBar: View {
                     }
                 }
 
-                if loader.activePreset.isSmartFeed {
-                    Spacer(minLength: 0)
-                } else {
                 if !searchQuery.isEmpty {
                     FilterLensChip(
                         title: String(localized: "Search: \(searchQuery)"),
@@ -71,7 +68,6 @@ struct FilterLensBar: View {
                     ) {
                         loader.toggleLanguage(code)
                     }
-                }
                 }
             }
             .padding(.horizontal, 12)

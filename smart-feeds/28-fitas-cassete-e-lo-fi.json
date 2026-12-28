@@ -1,0 +1,16 @@
+{
+  "name": "Fitas Cassete e Lo-Fi",
+  "definition": {
+    "query": "cassette",
+    "requiredSearchTerms": [
+      "cassette"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

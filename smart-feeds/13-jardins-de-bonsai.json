@@ -1,0 +1,16 @@
+{
+  "name": "Jardins de Bonsai",
+  "definition": {
+    "query": "bonsai",
+    "requiredSearchTerms": [
+      "bonsai"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

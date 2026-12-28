@@ -1,0 +1,16 @@
+{
+  "name": "Ferraria e Forja",
+  "definition": {
+    "query": "forging",
+    "requiredSearchTerms": [
+      "forging"
+    ],
+    "excludedSearchTerms": [],
+    "includeSources": true,
+    "includeContents": false,
+    "taxonomyNodeIDs": [],
+    "languages": [],
+    "contentType": "All",
+    "excludedKeywords": []
+  }
+}

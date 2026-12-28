@@ -75,6 +75,10 @@ final class FeedLoader {
     @ObservationIgnored private var _cachedActiveSourceCountRegistrySize: Int?
 
     var activeSourceCount: Int {
+        if store.activePreset.isSmartFeed {
+            if let report = store.smartFeedFilterReport, report.contentSources == nil { return report.remainingSources }
+            return Set(store.visibleItems.map { OPMLParser.normalizeURL($0.sourceURL) }).count
+        }
         if let presetCount = store.presetSourceFilter?.count {
             return presetCount
         }
@@ -93,6 +97,13 @@ final class FeedLoader {
     }
 
     var activeSources: [FeedSource] {
+        if store.activePreset.isSmartFeed {
+            var seen = Set<String>()
+            return store.visibleItems.compactMap { item in
+                let ref = store.sourceReference(for: item)
+                return seen.insert(ref.id).inserted ? ref.feedSource : nil
+            }
+        }
         if let filter = store.presetSourceFilter {
             return store.registry.sources.filter {
                 filter.contains($0.id)
@@ -136,6 +147,11 @@ final class FeedLoader {
     var emptyFeedCount: Int { store.emptyFeedCount }
     var emptyStateFetchedCount: Int { store.emptyStateFetchedCount }
     var isPreparingSmartFeedPage: Bool { store.isPreparingSmartFeedPage }
+    var isSmartFeedLoading: Bool { store.isSmartFeedLoading }
+    var isRefreshingSmartFeed: Bool { store.isRefreshingSmartFeed }
+    var smartFeedArrivals: FeedArrivals { store.smartFeedArrivals }
+    var smartFeedArrivalKinds: [MediaKind: Int] { store.smartFeedArrivalKinds }
+    var smartFeedFilterReport: SmartFeedFilterReport? { store.smartFeedFilterReport }
     var emptyStateFetchTotal: Int { store.emptyStateFetchTotal }
     var hasPreviouslyLoadedContent: Bool { store.hasPreviouslyLoadedContent }
     var isUrgentFetching: Bool { store.isUrgentFetching }
@@ -242,15 +258,11 @@ final class FeedLoader {
     var hasTaxonomySelection: Bool { !selectedNodeIDs.isEmpty }
     var hasRegionSelection: Bool { selectedRegion != nil }
     var hasActiveFilters: Bool {
-        if activePreset.isSmartFeed { return true }
-        return activePreset.isFilter
+        activePreset.isFilter
             || hasRegionSelection || hasTaxonomySelection
             || selectedContentType != .all || hasLanguageSelection
     }
     var activeFilterCount: Int {
-        if activePreset.isSmartFeed {
-            return searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 1 : 2
-        }
         var count = 0
         if activePreset.isFilter { count += 1 }
         if hasRegionSelection { count += 1 }
@@ -837,6 +849,18 @@ final class FeedLoader {
         return store.registry.availableLanguageCodes.contains(deviceLang) ? [deviceLang] : []
     }
 
+    /// Remove only the temporary filter that excluded the last publisher.
+    func removeSmartFeedFilter(_ step: SmartFeedFilterStep) {
+        guard activePreset.isSmartFeed else { return }
+        if step.id == "topics" { TaxonomyStore.shared.clearSelection() }
+        store.setFilter(
+            region: step.id == "region" ? nil : store.activeRegion,
+            nodeIDs: step.id == "topics" ? [] : store.activeNodeIDs,
+            type: step.id == "contentType" ? .all : store.activeContentType,
+            languages: step.id == "language" ? [] : store.activeLanguages
+        )
+    }
+
     func clearAllFilters(preservingSearch: Bool = false) {
         if !preservingSearch {
             clearSubmittedSearch()
@@ -1191,6 +1215,27 @@ final class FeedLoader {
         try await store.deleteCuratedFeed(id: id)
     }
 
+    struct SmartPreviewRequest: Hashable {
+        let definition: SmartFeedDefinition
+        let catalogue: UInt64
+        let enablement: UInt64
+    }
+
+    func smartPreviewRequest(terms: [SearchTerm]) -> SmartPreviewRequest {
+        let definition = store.makeSmartFeedDefinition(expression: SearchExpression(terms: terms),
+                                                       includeSources: true, includeContents: false)
+        return SmartPreviewRequest(definition: definition, catalogue: store.registry.sourceRevision,
+                                   enablement: store.registry.enablementRevision)
+    }
+
+    func smartSourcePreview(_ request: SmartPreviewRequest) async throws -> SmartFeedFilterReport {
+        try await store.smartSourcePreview(request.definition)
+    }
+
+    func smartCollectionSources(id: Int64) async throws -> [SourceReference] {
+        try await store.smartCollectionSources(id: id)
+    }
+
     func loadSmartFeeds() async throws -> [SmartFeed] {
         try await store.allSmartFeeds()
     }
@@ -1240,6 +1285,7 @@ final class FeedLoader {
     /// One bounded background demand, served by the engine that runs the feed in this process.
     func runBackgroundRefresh(_ demand: BackgroundRefreshDemand) async -> BackgroundRefreshDemandReport {
         if let owner = RuntimeAcquisitionProvider.owner {
+            if let smart = await store.refreshDueSmartFeeds(demand) { return smart }
             return await owner.runBackgroundMaintenance(demand)
         }
         return await store.runBackgroundRefreshDemand(demand)
@@ -1417,8 +1463,8 @@ final class FeedLoader {
     }
 
     @discardableResult
-    func createSourceCollection(name: String) async throws -> Int64 {
-        try await store.createSourceCollection(name: name)
+    func createSourceCollection(name: String, sources: [SourceReference] = []) async throws -> Int64 {
+        try await store.createSourceCollection(name: name, sources: sources)
     }
 
     func renameSourceCollection(id: Int64, name: String) async throws {

@@ -84,7 +84,7 @@ struct SearchExpression: Equatable, Hashable, Sendable {
     }
 
     nonisolated func isJoined(in name: String) -> Bool {
-        requiredTerms.count > 1 && Self.normalized(name).contains(Self.normalized(requiredTerms.joined()))
+        requiredTerms.count > 1 && !excludesWords(in: name) && Self.normalized(name).contains(Self.normalized(requiredTerms.joined()))
     }
 
     /// Whether a source is about the term, and not only a mention of it: it is called that, or carries it in its name
@@ -121,12 +121,13 @@ struct SearchExpression: Equatable, Hashable, Sendable {
 
     nonisolated func matches(_ text: String) -> Bool {
         let searchable = Self.normalized(text)
-        return requiredKeys.allSatisfy { searchable.contains($0) } && excludedKeys.allSatisfy { !searchable.contains($0) }
+        return requiredKeys.allSatisfy { searchable.contains($0) } && !excludesWords(in: searchable)
     }
 
     /// Whole words, as the search index has them: "nerd cast" is not in "micknerd podcast".
     nonisolated func matchesWords(_ text: String) -> Bool {
-        guard matches(text) else { return false }
+        let normalized = Self.normalized(text)
+        guard requiredKeys.allSatisfy({ normalized.contains($0) }), !excludesWords(in: normalized) else { return false }
         let spaced = { (text: String) in
             " " + Self.normalized(text).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") + " "
         }
@@ -136,6 +137,19 @@ struct SearchExpression: Equatable, Hashable, Sendable {
         return requiredTerms.allSatisfy {
             !$0.contains(/[\p{L}\p{N}]/) || $0.contains(/[\p{L}--\p{Latin}--\p{Greek}--\p{Cyrillic}]/)
                 || words.contains(spaced($0))
+        }
+    }
+
+    nonisolated func excludesWords(in text: String) -> Bool {
+        guard !excludedKeys.isEmpty else { return false }
+        let normalized = Self.normalized(text)
+        return excludedKeys.contains { key in
+            guard normalized.contains(key) else { return false }
+            if !key.contains(/[\p{L}\p{N}]/) || key.contains(/[\p{L}--\p{Latin}--\p{Greek}--\p{Cyrillic}]/) { return true }
+            func spaced(_ value: String) -> String {
+                " " + value.split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") + " "
+            }
+            return spaced(normalized).contains(spaced(key))
         }
     }
 
