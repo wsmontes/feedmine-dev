@@ -174,6 +174,18 @@ public enum RuntimeMigrations {
                 ALTER TABLE published_card ADD COLUMN kind TEXT;
                 """)
         },
+
+        // Shared by every use of the same bytes, independently of publication or URL.
+        MigrationStep(identifier: "v11_picture_facts") { database in
+            try database.execute(sql: """
+                CREATE TABLE picture_facts (
+                    content_digest TEXT PRIMARY KEY,
+                    version INTEGER NOT NULL,
+                    facts TEXT NOT NULL
+                );
+                CREATE INDEX ix_membership_source_record ON source_membership(source_id, origin_record_id);
+                """)
+        },
     ]
 
     // MARK: - v2: identity, acquisition, canonical and the selection projection

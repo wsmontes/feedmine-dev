@@ -307,8 +307,22 @@ Repetida: o mesmo `media_candidate.resource_url`, ou o mesmo digest, em outras d
 - [ ] **Step 4:** Repetir. Esperado: 0 falhas.
 - [ ] **Step 5: Medir no iPhone 14 Plus**, compilado para lançamento, com 100 fotos do feed: tempo por foto, memória máxima, e a abertura com e sem leitura.
   **Portão:** mediana até 60 ms por foto e abertura não mais que 5% mais lenta. Se passar disso, tirar a classificação da primeira página
-  e medir de novo; se ainda passar, parar e mostrar os números ao dono do produto.
+  e medir de novo. Por decisão do Wagner, nas tarefas 5, 13 e 14, otimizar, registrar os desvios e seguir mesmo fora da meta. Uma automação por vez no iPhone. Abaixo de 700 MB livres no Mac, parar e perguntar.
 - [ ] **Step 6:** Commit `feat(look): the phone measures each picture once`
+
+## Travessia — propostas da última rodada para as tarefas 6 a 14
+
+Uma linha que sai de uma foto e encontra a próxima história pode convidar o leitor a descer. A passagem dura duas ou três histórias. Cada uma conserva título, fonte, toque e leitura próprios. O gesto funciona com a página parada, inclusive numa captura de tela.
+
+- **6 e 7 · A dobra.** Experimentar uma borda compartilhada dentro de uma única página já composta. Usar a sequência escolhida e respeitar as regras da receita. Nunca puxar uma matéria para fazer par bonito. Sem vizinho, mudança de edição ou perda de uma imagem, voltar às peças independentes. Fixar a composição na publicação.
+- **8 · Leitura.** A linha é decorativa e não recebe foco. Testar em 375 e 430 pt, com texto grande, VoiceOver e leitura da direita para a esquerda. Em uma coluna acessível, desfazer a junção. Não interferir na ordem nem na área de toque.
+- **10 · Órbita e No fio.** Numa dupla com céu ou fundo calmo, um arco fino sai da fotografia, passa pela margem e aponta para o segundo título. Uma variante usa a própria borda como fio sob uma silhueta. Desenhar só nas áreas livres, sempre fora de rostos e texto.
+- **11 · Voo e Maré.** Uma curva pontilhada termina numa faixa tipográfica oblíqua. Na alternativa mais calma, um horizonte se desdobra em linhas finas de uma só cor que se espaçam até virar margem. Destacar um número apenas se estiver literalmente no título e preservar o sentido ao lê-lo inteiro. Duração, data e contagem continuam no lugar de metadados.
+- **12 · Bauhaus.** Numa série de episódios, testar uma capa e uma lista que dividem o mesmo espaço. A seleção troca a capa sem deslocar o restante da página. Os títulos ficam inteiros e cada episódio continua acionável por conta própria.
+- **13 · Janela.** Quando já existir uma máscara válida, testar uma abertura circular na margem de uma imagem monocromática que revela parte da seguinte. Dispensar recorte adicional. Descartar a variante se houver texto na foto, foco coberto ou sugestão enganosa de relação entre matérias.
+- **14 · Ensaio longo.** Comparar o mesmo trecho com e sem as junções. Hipótese inicial de ritmo em 60 telas — 70% tranquilas, 20% com variação e 10% com gesto forte, sem dois gestos fortes seguidos. Registrar repetição, legibilidade, saltos, memória e quadros perdidos. Esses números orientam a avaliação, sem impor cotas ao feed.
+
+São experiências de desenho dentro das formas aprovadas. Não acrescentam seletor, campos à receita ou animação. Preservar a revista 6 como referência para a comparação.
 
 ### Task 6: A página é publicada
 

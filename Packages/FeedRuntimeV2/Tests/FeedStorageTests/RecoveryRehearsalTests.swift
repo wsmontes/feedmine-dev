@@ -292,7 +292,7 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
             RuntimeMigrations.knownMigrationIdentifiers.filter {
                 ![
                     "v6_retention_schema", "v7_user_list_membership", "v8_search_indexes", "v9_supply_by_source",
-                    "v10_published_lane",
+                    "v10_published_lane", "v11_picture_facts",
                 ].contains($0)
             },
             "the fixture really is the shipped set, and it has neither the retention nor the list-membership migration"
@@ -391,8 +391,8 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
         )
         XCTAssertEqual(
             try Set(tablesAfter).subtracting(tablesBefore),
-            ["gc_run", "gc_run_class", "retention_policy", "user_list_membership"],
-            "exactly the retention and list-membership migrations' tables are new"
+            ["gc_run", "gc_run_class", "retention_policy", "user_list_membership", "picture_facts"],
+            "only retention, list membership and picture analysis added tables"
         )
         XCTAssertEqual(
             try UserStateProjectionStore(database: upgraded).savedSubjects(kind: .bookmark),

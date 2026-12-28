@@ -60,7 +60,7 @@ RULES = {
         "forbidden_products": {"GRDB", "SwiftUI", "UIKit"},
     },
     "FeedMedia": {
-        "allowed": {"Foundation", "FeedDomain", "ImageIO", "UIKit", "CoreGraphics", "UniformTypeIdentifiers"},
+        "allowed": {"Foundation", "FeedDomain", "ImageIO", "UIKit", "CoreGraphics", "UniformTypeIdentifiers", "Vision"},
         "forbidden_siblings": {"FeedStorage", "FeedRuntime", "FeedConnectorSyndication", "FeedUIBridge"},
         "forbidden_products": {"GRDB", "FeedKit"},
     },

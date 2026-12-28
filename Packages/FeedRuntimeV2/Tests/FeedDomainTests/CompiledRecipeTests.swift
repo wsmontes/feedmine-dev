@@ -5,6 +5,19 @@ final class CompiledRecipeTests: XCTestCase {
     private typealias Condition = FeedRecipe.Condition
     private typealias Exclusion = FeedRecipe.Exclusion
 
+    func testReadingPicturesNeedsALookThatComposes() {
+        func reads(_ top: FeedLook?, _ lane: FeedLook?, app: FeedLook = .cards) -> Bool {
+            let recipe = FeedRecipe(name: "x", lanes: [.init(name: "A", share: 1, look: lane)], look: top)
+            return CompiledRecipe(recipe, sources: []).composes(over: app)
+        }
+        XCTAssertFalse(reads(nil, nil))
+        XCTAssertTrue(reads(nil, nil, app: .magazine))
+        XCTAssertFalse(reads(.cards, nil, app: .magazine))
+        XCTAssertTrue(reads(.cards, .magazine))
+        XCTAssertFalse(reads(.magazine, .cards))
+        XCTAssertTrue(reads(.cards, FeedLook(rules: [.init(when: .init(media: ["audio"]), use: ["voice"])])))
+    }
+
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func source(

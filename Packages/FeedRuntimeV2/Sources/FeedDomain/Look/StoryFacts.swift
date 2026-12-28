@@ -28,6 +28,8 @@ public struct PictureFacts: Hashable, Codable, Sendable {
     public var subject: UnitRect?
     /// What Vision calls the things in it, when fairly sure.
     public var labels: [String]
+    /// Only true when the opening deferred the classification request.
+    public var classificationPending: Bool?
     public var isCalmAbove: Bool
     public var isCalmBelow: Bool
     /// A drawing or a simple graphic.

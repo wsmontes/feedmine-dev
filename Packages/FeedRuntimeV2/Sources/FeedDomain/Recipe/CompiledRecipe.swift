@@ -75,6 +75,7 @@ public struct CompiledRecipe: Sendable {
         public let leaning: Double
         /// False when the reader said how much of a format they want here.
         public let alternatesKinds: Bool
+        public let look: FeedLook?
         /// Sources that enter by themselves; only an excluded word still drops one of their stories. A source whose
         /// every story belongs to an earlier lane is in neither this nor `byStory`.
         public let whole: Set<String>
@@ -85,6 +86,16 @@ public struct CompiledRecipe: Sendable {
     }
 
     public let lanes: [Lane]
+    public let look: FeedLook?
+
+    /// A cards-only feed needs no analysis, even when the app normally makes pages.
+    public func composes(over app: FeedLook) -> Bool {
+        let top = look?.filled(over: app) ?? app
+        return lanes.isEmpty ? top.composes : lanes.contains {
+            ($0.look?.filledAsLane(over: top) ?? top).composes
+        }
+    }
+
     /// Names that no source has, as the recipe writes them.
     public let missingNames: [String]
     /// Addresses the recipe wants and the catalogue does not have, as the recipe writes them. One that is only
@@ -178,7 +189,7 @@ public struct CompiledRecipe: Sendable {
                 key: key, name: lane.name, share: total > 0 ? lane.share / total : 0,
                 strength: strength, leaning: leaning,
                 alternatesKinds: !prefer.keys.contains { $0.hasPrefix("media:") },
-                whole: keySet(whole), byStory: keySet(byStory), dedicated: keySet(dedicated)
+                look: lane.look, whole: keySet(whole), byStory: keySet(byStory), dedicated: keySet(dedicated)
             ))
             rules.append(Rule(
                 accepted: accepted, refused: refused, refusedWords: refusedWords, verdicts: verdicts,
@@ -187,6 +198,7 @@ public struct CompiledRecipe: Sendable {
         }
 
         self.lanes = lanes
+        self.look = recipe.look
         self.rules = rules
         self.facts = facts
         self.words = words

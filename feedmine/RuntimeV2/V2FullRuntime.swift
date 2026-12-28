@@ -348,6 +348,11 @@ private final class SourceFacts: Sendable {
         known = Known(rule: rule, sources: sources, recipe: recipe)
     }
 
+    func readsPictures() -> Bool {
+        let recipe = lock.withLock { known?.recipe }
+        return recipe?.compiled.composes(over: .cards) ?? false
+    }
+
     func recipe(of plan: FeedPlan) -> CompiledRecipe? {
         lock.lock()
         defer { lock.unlock() }
@@ -495,7 +500,8 @@ final class V2FullRuntime {
             database: database,
             transport: transport,
             rootDirectory: assetRoot,
-            clock: clock
+            clock: clock,
+            readsPictures: { [sourceFacts] in sourceFacts.readsPictures() }
         )
         self.media = media
         self.coordinator = PublicationCoordinator(

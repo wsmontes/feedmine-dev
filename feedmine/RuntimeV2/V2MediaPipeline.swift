@@ -28,7 +28,8 @@ struct V2MediaPipeline: Sendable {
         database: RuntimeDatabase,
         transport: any HTTPTransport,
         rootDirectory: URL,
-        clock: any EditorialClock
+        clock: any EditorialClock,
+        readsPictures: @escaping @Sendable () -> Bool = { false }
     ) {
         let assets = LocalAssetStore(rootDirectory: rootDirectory)
         let cache = DecodedImageCache(
@@ -81,7 +82,14 @@ struct V2MediaPipeline: Sendable {
         self.cache = cache
         self.governor = governor
         self.broker = ImageBroker(preparation: preparation, cache: cache)
+        let readings = PictureReadings(
+            store: PictureFactsStore(database: database), assets: assets, enabled: readsPictures
+        )
+        #if INSTRUMENTATION
+        readings.measure()
+        #endif
         self.preparer = V2MediaPreparer(
+            readings: readings,
             candidates: MediaCandidateRepository(database: database),
             publication: PublicationRepository(database: database),
             preparation: preparation,
@@ -165,6 +173,75 @@ private final class DrawnImages: @unchecked Sendable {
     }
 }
 
+/// Only identities wait here, not a second copy of a download queue's worth of images.
+/// Keep the work serial even when two screens prepare their pages at the same time.
+private struct PictureReadings: Sendable {
+    private static let queue = DispatchQueue(label: "feedmine.picture-reading", qos: .utility)
+    let store: PictureFactsStore
+    let assets: LocalAssetStore
+    let enabled: @Sendable () -> Bool
+
+    func offer(_ id: AssetVersionID, classify: Bool) {
+        guard enabled() else { return }
+        Self.queue.async {
+            autoreleasepool {
+                guard enabled() else { return }
+                let digest = id.contentDigest.hex
+                do {
+                    let cached = try store.facts(for: [digest])[digest]
+                    guard cached == nil || (classify && cached?.classificationPending == true),
+                          let bytes = try assets.storedBytes(for: id) else { return }
+                    try store.save(PictureReader().read(bytes, classify: classify), digest: digest)
+                } catch {
+                    // The image can still be drawn whole. A later preparation can try again.
+                    FeedMetrics.event("PictureReadingFailed")
+                }
+            }
+        }
+    }
+
+    #if INSTRUMENTATION
+    /// Exercise the same reader on local feed photos without adding observations to the reader's database.
+    func measure() {
+        let arguments = ProcessInfo.processInfo.arguments
+        let count = arguments.contains("-measure-100") ? 100 : arguments.contains("-measure-opening") ? 5 : 0
+        let classify = count > 5 && !arguments.contains("-measure-quick")
+        guard count > 0 else { return }
+        Self.queue.async {
+            let meter = ContinuousClock()
+            var times: [Double] = []
+            var high = FeedMetrics.physicalFootprintMegabytes() ?? 0
+            var seen = Set<String>()
+            let folder = arguments.contains("-measure-sample")
+                ? URL.cachesDirectory.appending(path: "feedmine-measure-photos") : assets.rootDirectory
+            guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else {
+                FeedMetrics.stopwatch("pictures unavailable")
+                return
+            }
+            for case let url as URL in files {
+                let name = url.lastPathComponent
+                guard name.contains("_r") || url.pathExtension == "jpg",
+                      seen.insert(String(name.prefix(64))).inserted else { continue }
+                autoreleasepool {
+                    guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
+                    let start = meter.now
+                    guard (try? PictureReader().read(bytes, classify: classify)) != nil else { return }
+                    let elapsed = (meter.now - start).components
+                    let ms = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+                    high = max(high, FeedMetrics.physicalFootprintMegabytes() ?? 0)
+                    times.append(ms)
+                    FeedMetrics.stopwatch("picture ms \(ms)")
+                }
+                if times.count == count { break }
+            }
+            let sorted = times.sorted(), n = sorted.count
+            let median = n == 0 ? -1 : (sorted[(n - 1) / 2] + sorted[n / 2]) / 2
+            FeedMetrics.stopwatch("pictures count \(n) median \(median) maxMB \(high)")
+        }
+    }
+    #endif
+}
+
 /// Adapts FeedRuntime's governor to FeedMedia without creating a forbidden package dependency.
 private struct V2MediaWorkLimiter: MediaWorkLimiter {
     let governor: ResourceGovernor
@@ -220,6 +297,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     private let assets: LocalAssetStore
     private let clock: any EditorialClock
     private let ahead = PicturesAhead()
+    private let readings: PictureReadings
 
     /// How long one page may wait for its pictures.
     private static let timeAllowed: TimeInterval = 6
@@ -230,13 +308,15 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     /// The width taken for a picture whose feed does not say it.
     private static let usualWidth = 640
 
-    init(
+    fileprivate init(
+        readings: PictureReadings,
         candidates: MediaCandidateRepository,
         publication: PublicationRepository,
         preparation: MediaPreparation,
         assets: LocalAssetStore,
         clock: any EditorialClock
     ) {
+        self.readings = readings
         self.candidates = candidates
         self.publication = publication
         self.preparation = preparation
@@ -258,7 +338,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                 group.addTask {
                     let revision = card.choice.originRevisionID
                     if let ready = await ahead.take(revision), isStillStored(ready) { return (card.ordinal, ready) }
-                    return (card.ordinal, await plan(revision: revision, deadline: deadline))
+                    return (card.ordinal, await plan(revision: revision, deadline: deadline, classify: sequence.cards.count > 5))
                 }
             }
 
@@ -273,7 +353,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         let deadline = clock.now.addingTimeInterval(Self.timeAllowed)
         for card in sequence.cards {
             let revision = card.choice.originRevisionID
-            await ahead.start(revision) { await plan(revision: revision, deadline: deadline) }
+            await ahead.start(revision) { await plan(revision: revision, deadline: deadline, classify: true) }
         }
         await ahead.settle()
     }
@@ -296,7 +376,8 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
 
     private func plan(
         revision: OriginRevisionID,
-        deadline: Date
+        deadline: Date,
+        classify: Bool
     ) async -> PublishedCardMediaPlan {
         guard let declared = try? candidates.candidates(originRevisionID: revision),
               !declared.isEmpty
@@ -318,7 +399,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                 continue
             }
 
-            if let reused = reusable(candidate) {
+            if let reused = reusable(candidate, classify: classify) {
                 entries.append(.prepared(reused))
                 continue
             }
@@ -341,6 +422,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                     entries.append(placeholder(candidate))
                     continue
                 }
+                readings.offer(prepared.descriptor.assetVersionID, classify: classify)
                 entries.append(.prepared(try PublishedAssetRequest(
                     candidateKey: candidate.candidateKey,
                     role: candidate.role,
@@ -380,7 +462,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         return try await preparation.prepareCandidate(request(url, deadline: deadline))
     }
 
-    private func reusable(_ candidate: MediaCandidateSnapshot) -> PublishedAssetRequest? {
+    private func reusable(_ candidate: MediaCandidateSnapshot, classify: Bool) -> PublishedAssetRequest? {
         guard let rows = try? publication.mediaPreparations(originRevisionID: candidate.originRevisionID),
               let row = rows.first(where: {
                   $0.candidateKey == candidate.candidateKey
@@ -403,6 +485,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
             return nil
         }
 
+        readings.offer(AssetVersionID(contentDigest: digest, recipeVersion: recipe), classify: classify)
         return try? PublishedAssetRequest(
             candidateKey: candidate.candidateKey,
             role: candidate.role,

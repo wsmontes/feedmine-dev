@@ -26,6 +26,27 @@ final class UsabilityJourneyTests: XCTestCase {
         }
     }
 
+    /// Exercise the installed feed without replacing the reader's filters or fixtures.
+    func testInstalledFeedScrollsOnDevice() throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("This check is for the physical reader device.")
+        #else
+        app.launch()
+        let filter = app.buttons[ScreenID.filterButton]
+        XCTAssertTrue(filter.waitForExistence(timeout: 45))
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 30))
+        let before = cards.firstMatch.identifier
+        for _ in 0..<5 {
+            app.swipeUp()
+            XCTAssertTrue(filter.exists)
+        }
+        XCTAssertTrue(cards.firstMatch.exists)
+        XCTAssertNotEqual(cards.firstMatch.identifier, before)
+        app.swipeDown()
+        XCTAssertTrue(filter.isHittable)
+        #endif
+    }
+
     // MARK: - UX-001: First opening to usable content
 
     /// Tarefa: Abrir o app pela primeira vez e encontrar conteúdo utilizável.
