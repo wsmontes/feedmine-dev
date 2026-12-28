@@ -131,7 +131,21 @@
     {
       "name": "Resto",
       "share": 20,
-      "from": {}
+      "from": {},
+      "look": {
+        "rules": [
+          {
+            "when": {
+              "shows": [
+                "face"
+              ]
+            },
+            "use": [
+              "faces"
+            ]
+          }
+        ]
+      }
     }
   ],
   "look": {

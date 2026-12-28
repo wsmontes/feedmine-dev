@@ -12,6 +12,10 @@ extension FeedRecipe {
     /// and never less than 0.01. Weights of one key are added; where one passes -3 or 3, all the weights of that lane
     /// shrink together, so that the same sources still go first.
     ///
+    /// Each lane is drawn as it was: its recipe's `look` goes down into it too. `rhythm`, `sets` and `variety`, which no
+    /// lane can have, are those of the largest part. Two different forms of the readers' own under one name are both
+    /// kept, the second as "faces-2".
+    ///
     /// Each recipe's lanes stay in their order, and the lists are merged: the next lane is the narrowest of those the
     /// recipes have next, the first recipe's when they are alike. Listing one recipe after the other would let a broad
     /// lane of the first take everything from the second. Only the next lanes are compared, so a narrow lane that its
@@ -41,14 +45,18 @@ extension FeedRecipe {
         // Against the largest first, so that adding very large parts cannot reach infinity.
         let largest = parts.map(\.part).max() ?? 1
         let whole = parts.reduce(0) { $0 + $1.part / largest }
+        var ownForms = OwnFormNames(of: parts.map(\.recipe))
         var queues: [[(lane: Lane, breadth: Int, recipe: String)]] = parts.enumerated().map { position, item in
             let shares = item.recipe.lanes.reduce(0) { $0 + $1.share }
             return item.recipe.lanes.enumerated().map { index, original in
                 var lane = original.standingAlone(in: item.recipe)
+                lane.look = lane.look.map { ownForms.apply(to: $0) }
                 lane.share = original.share / shares * (item.part / largest / whole) * 100
                 return (lane, breadth?(position, index) ?? original.from.guessedBreadth, item.recipe.name)
             }
         }
+
+        let looks = zip(parts, queues).map { (recipe: $0.recipe.name, lanes: $1.compactMap(\.lane.look)) }
 
         var lanes: [Lane] = []
         // The recipe each lane comes from, to name it when something is wrong with it.
@@ -72,7 +80,14 @@ extension FeedRecipe {
 
         var combined = FeedRecipe(name: name, lanes: lanes)
         combined.raiseWhatIsTheSame()
-        problems = combined.pastTheLimits(recipes: recipes, originals: parts.map(\.recipe))
+        // `max` gives the first of those alike.
+        let feed = parts.max { $0.part < $1.part }?.recipe.look
+        var look = combined.look ?? FeedLook()
+        look.rhythm = feed?.rhythm ?? FeedLook.Rhythm()
+        look.reach = feed?.reach
+        look.variety = feed?.variety
+        combined.look = look
+        problems = combined.pastTheLimits(recipes: recipes, originals: parts.map(\.recipe), looks: looks)
         guard problems.isEmpty else { throw RecipeProblems(all: problems) }
         return combined
     }
@@ -105,13 +120,21 @@ extension FeedRecipe {
             for key in prefer.keys { lanes[index].prefer[key] = nil }
             lanes[index].exclude.words.removeAll { raised.contains(Array($0.utf8)) }
         }
+
+        var looks = lanes.map { $0.look ?? FeedLook() }
+        look = FeedLook.raising(from: &looks)
+        for index in lanes.indices { lanes[index].look = looks[index] }
     }
 
     /// What `RecipeReader` would refuse in a recipe put together from ones it accepted, said for the reader.
-    private func pastTheLimits(recipes: [String], originals: [FeedRecipe]) -> [RecipeProblem] {
+    /// - Parameter looks: those of each recipe's lanes, with all that their feed says for them.
+    private func pastTheLimits(
+        recipes: [String], originals: [FeedRecipe], looks: [(recipe: String, lanes: [FeedLook])]
+    ) -> [RecipeProblem] {
         var problems: [RecipeProblem] = []
         func say(_ message: String) { problems.append(RecipeProblem(path: "", message: message)) }
         let copied = " What a recipe blocks for the whole feed, sources and words, is copied into each of its lanes."
+        let lookCopied = " The look of a whole recipe is copied into each of its lanes: fewer rules or forms in it would do."
 
         if lanes.count > RecipeReader.maximumLanes {
             say("The mix would have \(lanes.count) lanes and a feed takes at most \(RecipeReader.maximumLanes).")
@@ -134,6 +157,18 @@ extension FeedRecipe {
             check(lane.exclude, lane.prefer, "“\(lane.name)” of “\(recipe)”")
         }
 
+        // Different ones in the whole mix, wherever they are.
+        func limit<Kind: Hashable>(_ most: Int, _ name: String, _ found: ([FeedLook]) -> Set<Kind>) {
+            let count = found(looks.flatMap(\.lanes)).count
+            guard count > most else { return }
+            let each = looks.map { ($0.recipe, found($0.lanes).count) }.filter { $0.1 > 0 }
+                .map { "\($0.1) of “\($0.0)”" }.joined(separator: ", ")
+            say("The mix would have \(count) \(name) and the most is \(most): \(each). "
+                + "Take some out of the look of one of them.")
+        }
+        limit(RecipeWalk.maximumOwnForms, "own forms") { Set($0.flatMap(\.custom.keys)) }
+        limit(RecipeWalk.maximumRules, "rules for the look") { Set($0.flatMap(\.rules)) }
+
         // Over the whole recipe. The copies are to blame when the recipes as they were would fit.
         func total(_ recipes: [FeedRecipe], _ count: (Condition) -> Int) -> Int {
             recipes.reduce(0) { sum, recipe in
@@ -142,18 +177,24 @@ extension FeedRecipe {
                 return sum + conditions.reduce(0) { $0 + count($1) }
             }
         }
-        func limit(_ most: Int, _ count: (Condition) -> Int, _ sentence: (Int) -> String) {
-            let needed = total([self], count)
-            if needed > most { say(sentence(needed) + (total(originals, count) > most ? "" : copied)) }
+        func drawing(_ recipes: [FeedRecipe]) -> Int {
+            recipes.reduce(0) { $0 + ([$1.look] + $1.lanes.map(\.look)).reduce(0) { $0 + ($1?.conditions ?? 0) } }
         }
-        limit(RecipeReader.maximumConditions, \.size) {
-            "The mix would need \($0) conditions and the most is \(RecipeReader.maximumConditions)."
+        let choosing = (before: total(originals, \.size), now: total([self], \.size))
+        let drawn = (before: drawing(originals), now: drawing([self]))
+        if choosing.now + drawn.now > RecipeReader.maximumConditions {
+            say("The mix would need \(choosing.now + drawn.now) conditions and the most is "
+                + "\(RecipeReader.maximumConditions)."
+                + (choosing.before + drawn.before > RecipeReader.maximumConditions ? ""
+                    : (choosing.now > choosing.before ? copied : "") + (drawn.now > drawn.before ? lookCopied : "")))
         }
-        limit(RecipeReader.maximumAddresses, \.addresses) {
-            "The mix would list \($0) addresses and the most is \(RecipeReader.maximumAddresses)."
+        let addresses = total([self], \.addresses)
+        if addresses > RecipeReader.maximumAddresses {
+            say("The mix would list \(addresses) addresses and the most is \(RecipeReader.maximumAddresses)."
+                + (total(originals, \.addresses) > RecipeReader.maximumAddresses ? "" : copied))
         }
         if problems.isEmpty, text.utf8.count > RecipeReader.maximumBytes {
-            say("The mix would be larger than 1 MB." + copied)
+            say("The mix would be larger than 1 MB." + copied + (originals.contains { $0.look != nil } ? lookCopied : ""))
         }
         return problems
     }
@@ -192,6 +233,7 @@ extension FeedRecipe.Lane {
         lane.exclude.matching = Self.either(recipe.exclude.matching, exclude.matching)
         var seen = Set<[UInt8]>()
         lane.exclude.words = (recipe.exclude.words + exclude.words).filter { seen.insert(Array($0.utf8)).inserted }
+        lane.look = (look ?? FeedLook()).standingAlone(over: recipe.look ?? FeedLook())
         return lane
     }
 

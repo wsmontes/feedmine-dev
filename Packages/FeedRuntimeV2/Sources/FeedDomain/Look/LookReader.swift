@@ -7,8 +7,9 @@ extension RecipeWalk {
         "base", "image", "density", "boldness", "variety", "rhythm", "sets", "forms", "never", "rules", "custom", "prefer",
     ]
     private static let ofTheWholeFeed = ["variety", "rhythm", "sets"]
-    private static let maximumRules = 30
-    fileprivate static let maximumOwnForms = 20
+    static let maximumRules = 30
+    static let maximumOwnForms = 20
+    static let longestFormName = 40
     /// More names than one look can know.
     private static let maximumNames = 100
     private static let traits = [
@@ -139,8 +140,8 @@ extension RecipeWalk {
         var forms: [String: CustomForm] = [:]
         for key in RecipeReader.keys(object) {
             let place = join(path, key)
-            if !RecipeVocabulary.matches(key, "^[a-z0-9-]{2,40}$") {
-                say(place, "a form's name has 2 to 40 lowercase letters, digits and hyphens")
+            if !RecipeVocabulary.matches(key, "^[a-z0-9-]{2,\(Self.longestFormName)}$") {
+                say(place, "a form's name has 2 to \(Self.longestFormName) lowercase letters, digits and hyphens")
             } else if FormName.all.contains(key) {
                 say(place, "already exists as a form of the app; choose another name")
             }
@@ -305,7 +306,7 @@ private struct KnownForms {
     /// The search compares letter by letter, for every mistake: more or longer names than a look may have would
     /// freeze the reader.
     private static func worthSearching(_ names: Set<String>) -> [String] {
-        names.count > RecipeWalk.maximumOwnForms ? [] : names.filter { $0.utf8.count <= 40 }
+        names.count > RecipeWalk.maximumOwnForms ? [] : names.filter { $0.utf8.count <= RecipeWalk.longestFormName }
     }
 }
 

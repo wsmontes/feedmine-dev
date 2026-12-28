@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://feedmine.app/schema/recipe-1.json",
   "title": "FeedMine feed recipe",
-  "description": "A recipe is the complete algorithm of one feed in FeedMine, a news reader for iPhone. Whoever has this file has the whole feed: which publications and stories may enter, in what proportion, and what goes first. It is plain data: nothing in it runs as code.\n\nWHAT FEEDMINE IS. The app carries a catalogue of 77,125 public sources (articles, podcasts, YouTube channels, a few forums) from 101 countries and territories. It reads their feeds on the phone and shows them as one endless page, of plain cards or laid out like a magazine. It has no account and no server that ranks anything: this recipe does the ranking.\n\nHOW A FEED IS MADE FROM A RECIPE.\n1. Each lane selects its pool with `from`.\n2. Whatever `exclude` names is dropped.\n3. Inside each lane, `prefer` and `discovery` decide which sources go first; recent stories come before old ones.\n4. Lanes take turns according to `share`.\n5. The app always does the following by itself, so never try to write it: it does not repeat what was already seen, spreads different sources and formats, honours sources and words the reader blocked in the app, and gives an empty lane's turns to the others.\n\nHOW TO WRITE A GOOD RECIPE FROM A REQUEST.\n1. List what the person wants, wants less of, and refuses. \"Wants\" become lanes, \"less\" becomes a small share or a negative `prefer`, \"refuses\" becomes `exclude`, or `not` when it concerns one lane only. Named publications become `names`.\n2. Use 2 to 6 lanes. One lane per intention, not one per keyword.\n3. Set `languages` to those the person reads. The language they wrote in is a safe start.\n4. Give shares according to how strongly each thing was asked for.\n5. Prefer the simplest condition that does the job, then check: could this lane be empty? Would the first lane swallow the second?\n6. Consider one small lane (5 to 15) of something nearby but unexpected, unless the person wants only one subject.\n7. If the request is vague, make sensible choices and deliver; ask at most one question, and only when the answer would change the lanes.\n8. When you are given an existing recipe to change, keep everything the person did not mention exactly as it is, including names, order and the proportion of the old lanes to each other.\n9. How the feed looks goes in `look`, and only when the person asks for it.\n\nHOW TO COMBINE RECIPES (\"60% mine, 40% Ana's\"). Nothing of one may leak into the other. For each recipe: (a) divide each lane's share by the sum of its own recipe's shares and multiply by that recipe's part, so lanes of 70 and 30 at 60% become 42 and 18; (b) move its top-level `languages`, `exclude`, `prefer` and `discovery` down into each of its lanes, joining them with what the lane already has (words are united, two `matching` go in an `any`, weights for the same key are added and, if a sum passes 3, scale all of that lane's weights together, a lane's own `languages` or `discovery` wins), and its top-level `look` too, filling only what the lane's own `look` does not say; (c) list all lanes, the more specific ones first. Leave at the top only what is identical in all of them, and the `rhythm`, `sets` and `variety` of the largest part (the first on a tie), which no lane can have. Two different `custom` forms with one name are both kept: rename the second (`faces-2`), also in the `rules`, `forms` and `never` that name it. If more than 20 own forms remain, tell the person instead of cutting any. Keep lane names as they were. Give the result a new name.\n\nWHAT A RECIPE CANNOT SAY. Tone or sentiment (\"only positive news\"), truthfulness, writing quality, political leaning, popularity, paywalls, time of day. Nor can it select stories by length: `look` can only draw them differently. Do not fake these with invented fields. Approximate honestly (calm = nature evergreen; in depth = editorial:specialist) and tell the person, outside of the JSON, what is only an approximation.\n\nHOW TO ANSWER. One JSON object in a code block, valid against this schema, with no comments, no trailing commas and no extra fields: an unknown field makes the app refuse the recipe. The file holds only the feed's parameters. Reasons, sources of a choice and notes about the person never go in it; say them outside of the block, in one to three short sentences spoken to the person, in the language THEIR REQUEST was written in. That may differ from the languages of the feed and from this English text.",
+  "description": "A recipe is the complete algorithm of one feed in FeedMine, a news reader for iPhone. Whoever has this file has the whole feed: which publications and stories may enter, in what proportion, and what goes first. It is plain data: nothing in it runs as code.\n\nWHAT FEEDMINE IS. The app carries a catalogue of 77,125 public sources (articles, podcasts, YouTube channels, a few forums) from 101 countries and territories. It reads their feeds on the phone and shows them as one endless page, of plain cards or laid out like a magazine. It has no account and no server that ranks anything: this recipe does the ranking.\n\nHOW A FEED IS MADE FROM A RECIPE.\n1. Each lane selects its pool with `from`.\n2. Whatever `exclude` names is dropped.\n3. Inside each lane, `prefer` and `discovery` decide which sources go first; recent stories come before old ones.\n4. Lanes take turns according to `share`.\n5. The app always does the following by itself, so never try to write it: it does not repeat what was already seen, spreads different sources and formats, honours sources and words the reader blocked in the app, and gives an empty lane's turns to the others.\n\nHOW TO WRITE A GOOD RECIPE FROM A REQUEST.\n1. List what the person wants, wants less of, and refuses. \"Wants\" become lanes, \"less\" becomes a small share or a negative `prefer`, \"refuses\" becomes `exclude`, or `not` when it concerns one lane only. Named publications become `names`.\n2. Use 2 to 6 lanes. One lane per intention, not one per keyword.\n3. Set `languages` to those the person reads. The language they wrote in is a safe start.\n4. Give shares according to how strongly each thing was asked for.\n5. Prefer the simplest condition that does the job, then check: could this lane be empty? Would the first lane swallow the second?\n6. Consider one small lane (5 to 15) of something nearby but unexpected, unless the person wants only one subject.\n7. If the request is vague, make sensible choices and deliver; ask at most one question, and only when the answer would change the lanes.\n8. When you are given an existing recipe to change, keep everything the person did not mention exactly as it is, including names, order and the proportion of the old lanes to each other.\n9. How the feed looks goes in `look`, and only when the person asks for it.\n\nHOW TO COMBINE RECIPES (\"60% mine, 40% Ana's\"). Nothing of one may leak into the other. For each recipe: (a) divide each lane's share by the sum of its own recipe's shares and multiply by that recipe's part, so lanes of 70 and 30 at 60% become 42 and 18; (b) move its top-level `languages`, `exclude`, `prefer` and `discovery` down into each of its lanes, joining them with what the lane already has (words are united, two `matching` go in an `any`, weights for the same key are added and, if a sum passes 3, scale all of that lane's weights together, a lane's own `languages` or `discovery` wins), and its top-level `look` too, filling only what the lane's own `look` does not say, then without the rules whose forms are all in that lane's `never`; (c) list all lanes, the more specific ones first. Leave at the top only what is identical in all of them, and the `rhythm`, `sets` and `variety` of the largest part (the first on a tie), which no lane can have; a `look` weight of 0 stays in its lane. Two different `custom` forms with one name are both kept: rename the second (`faces-2`, or the next free number), also in the `rules`, `forms` and `never` that name it. If more than 20 different own forms or 30 different rules remain in all, tell the person instead of cutting any. Keep lane names as they were. Give the result a new name.\n\nWHAT A RECIPE CANNOT SAY. Tone or sentiment (\"only positive news\"), truthfulness, writing quality, political leaning, popularity, paywalls, time of day. Nor can it select stories by length: `look` can only draw them differently. Do not fake these with invented fields. Approximate honestly (calm = nature evergreen; in depth = editorial:specialist) and tell the person, outside of the JSON, what is only an approximation.\n\nHOW TO ANSWER. One JSON object in a code block, valid against this schema, with no comments, no trailing commas and no extra fields: an unknown field makes the app refuse the recipe. The file holds only the feed's parameters. Reasons, sources of a choice and notes about the person never go in it; say them outside of the block, in one to three short sentences spoken to the person, in the language THEIR REQUEST was written in. That may differ from the languages of the feed and from this English text.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -352,7 +352,7 @@
         },
         "look": {
           "$ref": "#/$defs/look",
-          "description": "It replaces only the fields it writes; `forms`, `custom` and `prefer` join the feed's, name by name; `never` or `rules` replaces the feed's whole list. `variety`, `rhythm` and `sets` are refused here: they belong to the whole feed.",
+          "description": "It replaces only the fields it writes; `forms`, `custom` and `prefer` join the feed's, name by name; `never` or `rules` replaces the feed's whole list. `variety`, `rhythm` and `sets` are refused here.",
           "properties": {
             "variety": false,
             "rhythm": false,
@@ -626,7 +626,7 @@
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
-      "description": "How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as the reader has it in the app.\nThe app makes pages of 1 to 6 stories, each in a FORM from `form` or `custom`. A form needs its material (three photos of food, four episodes) and without it is never forced: the stories are drawn in another one, and the app says when a rule found nothing.\n\nFROM A WISH TO A LOOK\n- calm: {\"base\":\"magazine\",\"image\":0.65,\"density\":0.35,\"boldness\":0.15,\"rhythm\":{\"opening\":0.6,\"rest\":0.25,\"settleAfter\":2,\"peakEvery\":12},\"never\":[\"comic\",\"questions\",\"slanted\",\"headline\"]}\n- dense: {\"base\":\"magazine\",\"image\":0.35,\"density\":1,\"boldness\":0.4}\n- led by pictures: {\"base\":\"magazine\",\"image\":1,\"density\":0.2,\"boldness\":0.8}\n- plain cards: {\"base\":\"cards\"}\n- podcasts as a list with bars by length, in their usual order: {\"rules\":[{\"when\":{\"media\":[\"audio\"]},\"use\":[\"duration-bars\"]}]}\n- a magazine but no comic: {\"base\":\"magazine\",\"never\":[\"comic\"]}\n- plain cards, but faces in circles, three across: {\"base\":\"cards\",\"rules\":[{\"when\":{\"shows\":[\"face\"],\"picture\":[\"own\"]},\"use\":[\"faces\"]}],\"custom\":{\"faces\":{\"arrange\":\"grid\",\"columns\":3,\"count\":3,\"picture\":{\"shape\":\"circle\",\"focus\":\"face\"},\"title\":{\"size\":\"small\"},\"background\":\"#f2c14e\",\"needs\":{\"shows\":[\"face\"]}}}}\nChange only what was asked. Not at all = `never`; more or less often = `forms`; this kind of story like that = `rules`; a page the app does not have = `custom`.",
+      "description": "How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as in the app.\nPages have 1 to 6 stories, each page in a FORM from `form` or `custom`. A form without its material (three food photos, four episodes) is never forced: the stories get another one, and the app says when a rule found nothing.\n\nFROM A WISH TO A LOOK\n- calm: {\"base\":\"magazine\",\"image\":0.65,\"density\":0.35,\"boldness\":0.15,\"rhythm\":{\"opening\":0.6,\"rest\":0.25,\"settleAfter\":2,\"peakEvery\":12},\"never\":[\"comic\",\"questions\",\"slanted\",\"headline\"]}\n- dense: {\"base\":\"magazine\",\"image\":0.35,\"density\":1,\"boldness\":0.4}\n- led by pictures: {\"base\":\"magazine\",\"image\":1,\"density\":0.2,\"boldness\":0.8}\n- plain cards: {\"base\":\"cards\"}\n- podcasts as a list with bars by length, in their usual order: {\"rules\":[{\"when\":{\"media\":[\"audio\"]},\"use\":[\"duration-bars\"]}]}\n- a magazine but no comic: {\"base\":\"magazine\",\"never\":[\"comic\"]}\n- plain cards, but faces in circles, three across: {\"base\":\"cards\",\"rules\":[{\"when\":{\"shows\":[\"face\"],\"picture\":[\"own\"]},\"use\":[\"faces\"]}],\"custom\":{\"faces\":{\"arrange\":\"grid\",\"columns\":3,\"count\":3,\"picture\":{\"shape\":\"circle\",\"focus\":\"face\"},\"title\":{\"size\":\"small\"},\"background\":\"#f2c14e\",\"needs\":{\"shows\":[\"face\"]}}}}\nChange only what was asked. Not at all = `never`; more or less often = `forms`; this kind of story like that = `rules`; a page the app does not have = `custom`.",
       "properties": {
         "base": {
           "enum": [
@@ -657,13 +657,13 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "description": "How long until a form returns. Top of the recipe only."
+          "description": "How long until a form returns. Only at the top."
         },
         "rhythm": {
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
-          "description": "Top of the recipe only.",
+          "description": "Only at the top.",
           "properties": {
             "opening": {
               "type": "number",
@@ -695,7 +695,7 @@
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
-          "description": "Top of the recipe only.",
+          "description": "Only at the top.",
           "properties": {
             "reach": {
               "type": "integer",
@@ -709,7 +709,7 @@
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
-          "description": "Form to weight, -3 to 3: more or less often, never excluded. In a lane, 0 cancels the feed's weight. Example: {\"plates\": 1.5, \"headline\": -1}.",
+          "description": "Form to weight, -3 to 3: more or less often, never excluded. In a lane, 0 cancels the feed's weight. Example: {\"plates\": 1.5}.",
           "patternProperties": {
             "^[a-z0-9-]{2,40}$": {
               "type": "number",
@@ -766,7 +766,7 @@
           "additionalProperties": false,
           "minProperties": 1,
           "maxProperties": 20,
-          "description": "New forms, each under a name that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. With cards they need a rule.",
+          "description": "New forms, under names that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. With cards they need a rule.",
           "patternProperties": {
             "^[a-z0-9-]{2,40}$": {
               "type": "object",
@@ -799,7 +799,7 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 3,
-                  "description": "Only with \"arrange\": \"grid\"."
+                  "description": "Only in a grid."
                 },
                 "lead": {
                   "type": "boolean",
@@ -917,7 +917,7 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100,
-                  "description": "Strength as a candidate. The app's own: 60 to 95."
+                  "description": "As a candidate. The app's own: 60 to 95."
                 },
                 "needs": {
                   "$ref": "#/$defs/story",
@@ -927,7 +927,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
-                  "description": "Why the page came out this way, for the reader."
+                  "description": "Why the page is like this, for the reader."
                 }
               }
             }
@@ -937,7 +937,7 @@
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
-          "description": "As `forms`, for all forms with a trait. lead: what carries the page, picture or type. size: how much of the screen it takes. company: one story alone or several. tone: strength of color and type. Example: {\"lead:picture\": 0.6}.",
+          "description": "As `forms`, for all forms with a trait. lead: what carries the page, picture or type. size: how much of the screen it takes. company: one story alone or several. tone: strength of color and type.",
           "patternProperties": {
             "^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$": {
               "type": "number",
@@ -951,7 +951,7 @@
     "story": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Combined as in `condition`, within the same limits; {} is every story. The phone works out what pictures show and may miss some.",
+      "description": "As `condition`, within the same limits; {} is every story. The phone works out what pictures show and may miss some.",
       "properties": {
         "topic": {
           "type": "array",

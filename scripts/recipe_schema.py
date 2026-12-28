@@ -175,7 +175,7 @@ formNames=lambda d,not_=None:{'type':'array','minItems':1,'uniqueItems':True,'it
 weight={'type':'number','minimum':-3,'maximum':3}
 FORM_NAME='^[a-z0-9-]{2,40}$'
 story={'type':'object','additionalProperties':False,
- 'description':'Combined as in `condition`, within the same limits; {} is every story. The phone works out what pictures show and may miss some.',
+ 'description':'As `condition`, within the same limits; {} is every story. The phone works out what pictures show and may miss some.',
  'properties':{
   'topic':arr({'$ref':'#/$defs/topic'},'As in `condition`.'),
   'media':arr({'$ref':'#/$defs/media'},'A podcast is "audio".'),
@@ -193,7 +193,7 @@ ownForm={'type':'object','additionalProperties':False,'properties':{
  'name':{'type':'string','minLength':1,'maxLength':80,'description':'In the reader\'s language.'},
  'arrange':oneOf('stack grid mural side zigzag cascade','stack: one below the other. grid: equal columns. mural: fitted together, uncut. side: picture beside title. zigzag: side, alternating. cascade: each further in.'),
  'count':whole(1,6,'Stories on the page.'),
- 'columns':whole(1,3,'Only with "arrange": "grid".'),
+ 'columns':whole(1,3,'Only in a grid.'),
  'lead':{'type':'boolean','description':'The first story is larger.'},
  'picture':{'description':'false for none, or how it is drawn. A picture with text in it is never cut.','oneOf':[{'const':False},part({
   'shape':oneOf('own 1:1 4:5 3:2 16:9 2:1 circle','own: uncut.'),
@@ -204,12 +204,12 @@ ownForm={'type':'object','additionalProperties':False,'properties':{
  'background':{'type':'string','pattern':'^(paper|picture|black|white|#[0-9A-Fa-f]{6})$','description':'paper: the page. picture: a color from the picture. Or a color, "#f2c14e". The app keeps type readable.'},
  'measure':oneOf('duration date','duration: a bar as long as the episode; not if `needs` lets in only text or forum. date: the day.'),
  'energy':unit('Strength of the page. 0.2 rests, 0.5 normal, 1 opens the feed.'),
- 'weight':{'type':'number','minimum':0,'maximum':100,'description':'Strength as a candidate. The app\'s own: 60 to 95.'},
+ 'weight':{'type':'number','minimum':0,'maximum':100,'description':'As a candidate. The app\'s own: 60 to 95.'},
  'needs':{'$ref':'#/$defs/story','description':'Only stories like this enter the form.'},
- 'why':{'type':'string','minLength':1,'maxLength':200,'description':'Why the page came out this way, for the reader.'}}}
+ 'why':{'type':'string','minLength':1,'maxLength':200,'description':'Why the page is like this, for the reader.'}}}
 look={'type':'object','additionalProperties':False,'minProperties':1,
- 'description':"""How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as the reader has it in the app.
-The app makes pages of 1 to 6 stories, each in a FORM from `form` or `custom`. A form needs its material (three photos of food, four episodes) and without it is never forced: the stories are drawn in another one, and the app says when a rule found nothing.
+ 'description':"""How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as in the app.
+Pages have 1 to 6 stories, each page in a FORM from `form` or `custom`. A form without its material (three food photos, four episodes) is never forced: the stories get another one, and the app says when a rule found nothing.
 
 FROM A WISH TO A LOOK
 """+'\n'.join(f'- {wish}: {json.dumps(value,separators=(",",":"))}' for wish,value in GUIDE)+"""
@@ -219,16 +219,16 @@ Change only what was asked. Not at all = `never`; more or less often = `forms`; 
   'image':unit('How much pictures lead. 0 type, 1 pictures.'),
   'density':unit('Stories per screen. 0 one at a time, 1 many.'),
   'boldness':unit('Strength of color, cuts and type. 0.15 quiet, 0.8 loud.'),
-  'variety':unit('How long until a form returns. Top of the recipe only.'),
-  'rhythm':part({'opening':unit('Strength at the start.'),'rest':unit('Strength afterwards.'),'settleAfter':whole(0,40,'Screens until the opening ends.'),'peakEvery':whole(0,40,'Then a strong page every so many screens. 0: none.')},'Top of the recipe only.'),
-  'sets':part({'reach':whole(1,120,'Stories ahead to look through for a page. 60 is normal; less keeps the order of arrival.')},'Top of the recipe only.'),
-  'forms':{'type':'object','additionalProperties':False,'minProperties':1,'description':'Form to weight, -3 to 3: more or less often, never excluded. In a lane, 0 cancels the feed\'s weight. Example: {"plates": 1.5, "headline": -1}.','patternProperties':{FORM_NAME:weight}},
+  'variety':unit('How long until a form returns. Only at the top.'),
+  'rhythm':part({'opening':unit('Strength at the start.'),'rest':unit('Strength afterwards.'),'settleAfter':whole(0,40,'Screens until the opening ends.'),'peakEvery':whole(0,40,'Then a strong page every so many screens. 0: none.')},'Only at the top.'),
+  'sets':part({'reach':whole(1,120,'Stories ahead to look through for a page. 60 is normal; less keeps the order of arrival.')},'Only at the top.'),
+  'forms':{'type':'object','additionalProperties':False,'minProperties':1,'description':'Form to weight, -3 to 3: more or less often, never excluded. In a lane, 0 cancels the feed\'s weight. Example: {"plates": 1.5}.','patternProperties':{FORM_NAME:weight}},
   'never':formNames('Forms that must not appear, even if a rule asks. Not card or fallback: stories get them when nothing else fits.',not_={'enum':['card','fallback']}),
   'rules':{'type':'array','minItems':1,'maxItems':30,'description':'A story like `when` is drawn in a form of `use`. The first rule that fits counts: narrow ones first.','items':{'type':'object','additionalProperties':False,'required':['when','use'],'properties':{'when':{'$ref':'#/$defs/story'},'use':formNames('From `form` or `custom`, also the `custom` of the top; not all in `never`.')}}},
-  'custom':{'type':'object','additionalProperties':False,'minProperties':1,'maxProperties':20,'description':'New forms, each under a name that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. With cards they need a rule.','patternProperties':{FORM_NAME:ownForm}},
-  'prefer':{'type':'object','additionalProperties':False,'minProperties':1,'description':'As `forms`, for all forms with a trait. lead: what carries the page, picture or type. size: how much of the screen it takes. company: one story alone or several. tone: strength of color and type. Example: {"lead:picture": 0.6}.','patternProperties':{'^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$':weight}}}}
+  'custom':{'type':'object','additionalProperties':False,'minProperties':1,'maxProperties':20,'description':'New forms, under names that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. With cards they need a rule.','patternProperties':{FORM_NAME:ownForm}},
+  'prefer':{'type':'object','additionalProperties':False,'minProperties':1,'description':'As `forms`, for all forms with a trait. lead: what carries the page, picture or type. size: how much of the screen it takes. company: one story alone or several. tone: strength of color and type.','patternProperties':{'^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$':weight}}}}
 WHOLE_FEED={k:False for k in('variety','rhythm','sets')}
-lane['properties']['look']={'$ref':'#/$defs/look','description':'It replaces only the fields it writes; `forms`, `custom` and `prefer` join the feed\'s, name by name; `never` or `rules` replaces the feed\'s whole list. `variety`, `rhythm` and `sets` are refused here: they belong to the whole feed.','properties':WHOLE_FEED}
+lane['properties']['look']={'$ref':'#/$defs/look','description':'It replaces only the fields it writes; `forms`, `custom` and `prefer` join the feed\'s, name by name; `never` or `rules` replaces the feed\'s whole list. `variety`, `rhythm` and `sets` are refused here.','properties':WHOLE_FEED}
 one=lambda pairs:[{'const':a,'description':b} for a,b in pairs]
 N=lambda k,v:n(V[k][v])+' sources. '
 schema={
@@ -255,7 +255,7 @@ HOW TO WRITE A GOOD RECIPE FROM A REQUEST.
 8. When you are given an existing recipe to change, keep everything the person did not mention exactly as it is, including names, order and the proportion of the old lanes to each other.
 9. How the feed looks goes in `look`, and only when the person asks for it.
 
-HOW TO COMBINE RECIPES ("60% mine, 40% Ana's"). Nothing of one may leak into the other. For each recipe: (a) divide each lane's share by the sum of its own recipe's shares and multiply by that recipe's part, so lanes of 70 and 30 at 60% become 42 and 18; (b) move its top-level `languages`, `exclude`, `prefer` and `discovery` down into each of its lanes, joining them with what the lane already has (words are united, two `matching` go in an `any`, weights for the same key are added and, if a sum passes 3, scale all of that lane's weights together, a lane's own `languages` or `discovery` wins), and its top-level `look` too, filling only what the lane's own `look` does not say; (c) list all lanes, the more specific ones first. Leave at the top only what is identical in all of them, and the `rhythm`, `sets` and `variety` of the largest part (the first on a tie), which no lane can have. Two different `custom` forms with one name are both kept: rename the second (`faces-2`), also in the `rules`, `forms` and `never` that name it. If more than 20 own forms remain, tell the person instead of cutting any. Keep lane names as they were. Give the result a new name.
+HOW TO COMBINE RECIPES ("60% mine, 40% Ana's"). Nothing of one may leak into the other. For each recipe: (a) divide each lane's share by the sum of its own recipe's shares and multiply by that recipe's part, so lanes of 70 and 30 at 60% become 42 and 18; (b) move its top-level `languages`, `exclude`, `prefer` and `discovery` down into each of its lanes, joining them with what the lane already has (words are united, two `matching` go in an `any`, weights for the same key are added and, if a sum passes 3, scale all of that lane's weights together, a lane's own `languages` or `discovery` wins), and its top-level `look` too, filling only what the lane's own `look` does not say, then without the rules whose forms are all in that lane's `never`; (c) list all lanes, the more specific ones first. Leave at the top only what is identical in all of them, and the `rhythm`, `sets` and `variety` of the largest part (the first on a tie), which no lane can have; a `look` weight of 0 stays in its lane. Two different `custom` forms with one name are both kept: rename the second (`faces-2`, or the next free number), also in the `rules`, `forms` and `never` that name it. If more than 20 different own forms or 30 different rules remain in all, tell the person instead of cutting any. Keep lane names as they were. Give the result a new name.
 
 WHAT A RECIPE CANNOT SAY. Tone or sentiment ("only positive news"), truthfulness, writing quality, political leaning, popularity, paywalls, time of day. Nor can it select stories by length: `look` can only draw them differently. Do not fake these with invented fields. Approximate honestly (calm = nature evergreen; in depth = editorial:specialist) and tell the person, outside of the JSON, what is only an approximation.
 
