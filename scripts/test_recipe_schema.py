@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -37,7 +38,7 @@ class RecipeSchemaTests(unittest.TestCase):
 
     def test_every_refused_fixture_is_refused_where_it_says(self):
         refused = fixtures("refused")
-        self.assertEqual(len(refused), 45)
+        self.assertEqual(len(refused), 50)
         for name, value in refused.items():
             with self.subTest(name):
                 self.assertEqual(sorted(value), ["at", "recipe"])
@@ -109,7 +110,7 @@ class RecipeSchemaTests(unittest.TestCase):
         self.assertTrue(problems(recipe(**{"from": {"minQuality": float("inf")}})))
 
     def test_a_lane_may_use_the_own_forms_of_the_feed(self):
-        lane = {"forms": {"mine": 1}, "never": ["mine"], "rules": [{"when": {}, "use": ["mine"]}]}
+        lane = {"forms": {"mine": 1}, "never": ["mine"], "rules": [{"when": {}, "use": ["mine", "card"]}]}
         value = recipe(look=lane)
         self.assertEqual(len(problems(value)), 3)
         self.assertEqual(problems({**value, "look": {"custom": {"mine": {"count": 2}}}}), [])
@@ -142,7 +143,36 @@ class RecipeSchemaTests(unittest.TestCase):
                              cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def test_compact_schema_fits_a_chat(self):
+    def test_the_manual_says_where_the_look_goes(self):
+        manual = json.loads(SCHEMA.read_text(encoding="utf-8"))["description"]
+        self.assertIn("goes in `look`, and only when the person asks", manual)
+        combine = manual[manual.index("HOW TO COMBINE"):manual.index("WHAT A RECIPE CANNOT SAY")]
+        for word in ("`look`", "`rhythm`", "`sets`", "`variety`", "`faces-2`", "more than 20"):
+            self.assertIn(word, combine)
+        self.assertNotIn("length or duration", manual)
+
+    def test_a_flood_of_own_forms_costs_little(self):
+        value = {**recipe(), "look": {"custom": {f"form-{i}": {} for i in range(20_000)}}}
+        value["lanes"] = [{"look": {"never": ["frm"]}} for _ in range(20_000)]
+        started = time.monotonic()
+        self.assertTrue(problems(value))
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_pieces_that_cannot_work_together(self):
+        rules = [{"when": {}, "use": ["plates", "mural"]}]
+        self.assertEqual(problems(recipe(look={"never": ["plates"], "rules": rules})), [])
+        feed = {"never": ["plates", "mural"]}
+        self.assertEqual(problems({**recipe(look={"rules": rules}), "look": feed}), [])
+        self.assertEqual(len(problems(recipe(look={"never": ["platz"], "rules": [{"when": {}, "use": ["platz"]}]}))), 2)
+        for over, under, fits in [(40, 42, True), (40, 41, False), (80, 40, False)]:
+            when = {"titleOver": over, "titleUnder": under}
+            self.assertEqual(not problems(recipe(look={"rules": [{"when": when, "use": ["card"]}]})), fits, when)
+        for needs, fits in [({"any": [{"media": ["text"]}, {"media": ["audio"]}]}, True), ({"any": [{"media": ["text"]}, {}]}, True),
+                            ({"all": [{"media": ["text"]}, {"titleUnder": 9}]}, False), ({"not": {"media": ["text"]}}, True)]:
+            form = {"measure": "duration", "needs": needs}
+            self.assertEqual(not problems(recipe(look={"custom": {"mine": form}})), fits, needs)
+
+    def test_compact_schema_stays_within_its_bound(self):
         schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
         self.assertLess(len(json.dumps(schema, ensure_ascii=False, separators=(",", ":"))), 64_000)
 

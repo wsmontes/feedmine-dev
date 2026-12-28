@@ -105,52 +105,52 @@ FORMS=[
 ('plates','Round photos on a table. 3 photos of food, no faces.'),
 ('shelf','Whole covers side by side. 4 book stories with upright or square pictures.'),
 ('records','Each cover is a record leaving its sleeve. 4 music stories; repeated covers will do.'),
-('film-strip','Wide frames on black, one below the other. 3 film stories with own pictures.'),
-('portraits','Close crops of faces. 4 own photos with one face each.'),
+('film-strip','Wide frames on black. 3 film stories with own pictures.'),
+('portraits','Faces up close. 4 own photos with one face each.'),
 ('slanted','Slanted bands. 3 sports stories with own photos.'),
 ('postcards','White-bordered photos, scattered. 3 travel stories with own photos.'),
 ('horizon','A landscape, two stories below. 3 nature stories, the first with a large photo of animals or landscape.'),
 ('magnifier','A photo with a lens over its detail. 1 science story with a large photo and no face.'),
 ('field-notes','Rows with the picture as a specimen. 4 science stories with pictures.'),
 ('bench','Equal tiles to compare. 4 technology stories with own pictures.'),
-('gallery-wall','Whole works with a label beside. 3 arts stories with own pictures.'),
+('gallery-wall','Whole works, labelled. 3 arts stories with own pictures.'),
 ('album','Photos on a dark page, captioned. 3 history stories with own photos.'),
-('questions','Large titles, questions first, each with a small round face. 3 stories of ideas with short titles.'),
+('questions','Large titles, questions first, small round faces. 3 stories of ideas with short titles.'),
 ('fading-titles','Titles that shrink down the page. 4 storytelling podcasts with short titles.'),
-('comic','Three panels, titles in speech balloons. 3 humour stories with pictures and short titles.'),
+('comic','Panels with speech balloons. 3 humour stories with pictures and short titles.'),
 ('ledger','Short aligned lines. 5 money stories.'),
 ('level-select','One large screen, three small. 4 games stories, the first with a wide picture.'),
-('title-behind','The title passes behind the subject. 1 photo with a clear subject and calm space above, short title.'),
+('title-behind','The title passes behind the subject. 1 photo of a clear subject, calm above; short title.'),
 ('text-around','The text flows around a cut-out object. 1 long article with a photo of one whole object.'),
 ('full-page','A photo fills the screen, title over its calm part. 1 large upright photo without text.'),
 ('melting-photo','The photo dissolves into the page. 1 large wide or square photo with a calm lower edge.'),
 ('bite','The title cuts a corner out of the photo. 1 own photo with a free lower corner.'),
 ('tall-column','A photo beside its title. 1 upright photo.'),
-('object','A cover or poster, whole, on its color. 1 article with an upright picture with text in it.'),
+('object','A cover or poster, whole. 1 article with an upright picture with text in it.'),
 ('close-up','A detail, and the whole photo beside it. 1 article with a very large photo and no face.'),
 ('photo-essay','Three photos, each in its proportion. 3 own photos from one source.'),
-('diptych','Two pictures side by side. 2 upright or square pictures alike in shape, from one source.'),
+('diptych','Two pictures side by side. 2 upright or square pictures from one source.'),
 ('full-photo','The photo edge to edge, with a caption. 1 own wide or square photo without text.'),
 ('framed-photo','Title first, then the photo with margins. 1 article with its own photo.'),
 ('cinema','The cover edge to edge on black. 1 video with its own cover.'),
-('frames','The cover and three moments of the video. 1 video that brings them.'),
+('frames','The cover and three moments. 1 video that brings them.'),
 ('tall-poster','The poster fills the screen. 1 short upright video.'),
 ('stairs','Posters in steps, on black. 3 short upright videos.'),
 ('episode-cover','The art of that episode, whole. 1 podcast episode with its own art.'),
-('cover-mosaic','Four covers in a square. 4 episodes of one podcast, each with its own art.'),
+('cover-mosaic','Four covers. 4 episodes of one podcast, each with its own art.'),
 ('series','One small cover and the titles. 3 episodes of one podcast whose cover repeats.'),
-('three-covers','Three covers in a row, titles below. 3 podcasts whose covers repeat.'),
+('three-covers','Three covers in a row. 3 podcasts whose covers repeat.'),
 ('voice','The title larger than the cover. 1 podcast episode whose cover repeats.'),
 ('band','A thin strip, to rest. 1 podcast episode without its own picture.'),
 ('first-lines','The text starts right on the page. 1 long article without a picture.'),
-('headline','Large type instead of a picture. 1 article without a picture, with a short title.'),
+('headline','Large type. 1 article without a picture, with a short title.'),
 ('poem','Titles set like verse. 4 articles from one source without pictures, with very short titles.'),
 ('notes','Short items together. 3 articles without pictures.'),
 ('small-pair','Two pictures share the width. 2 articles with small pictures.'),
 ('stamp','The picture stays small, the title leads. 1 article with a small or poor picture.'),
 ('title-and-thumb','A large title and a thumbnail. 1 featured story with a small or poor picture.'),
 ('lead-and-list','Titles that shrink, no pictures. 4 stories with repeated, poor or no pictures.'),
-('duration-bars','Titles, each over a bar as long as its episode. 4 podcast episodes.'),
+('duration-bars','Titles, each over a bar as long as its episode, not sorted. 4 podcast episodes.'),
 ('dates','Titles by day. 4 stories with repeated, poor or no pictures.'),
 ('title-columns','Short titles in two columns. 4 stories with repeated, poor or no pictures.'),
 ('mural','Photos fitted together, each in its proportion. 4 own pictures.'),
@@ -163,7 +163,7 @@ GUIDE=[
 ('dense',{'base':'magazine','image':.35,'density':1,'boldness':.4}),
 ('led by pictures',{'base':'magazine','image':1,'density':.2,'boldness':.8}),
 ('plain cards',{'base':'cards'}),
-('podcasts as a list by length',{'rules':[{'when':{'media':['audio']},'use':['duration-bars']}]}),
+('podcasts as a list with bars by length, in their usual order',{'rules':[{'when':{'media':['audio']},'use':['duration-bars']}]}),
 ('a magazine but no comic',{'base':'magazine','never':['comic']}),
 ('plain cards, but faces in circles, three across',{'base':'cards','rules':[{'when':{'shows':['face'],'picture':['own']},'use':['faces']}],'custom':{'faces':{'arrange':'grid','columns':3,'count':3,'picture':{'shape':'circle','focus':'face'},'title':{'size':'small'},'background':'#f2c14e','needs':{'shows':['face']}}}})]
 unit=lambda d:{'type':'number','minimum':0,'maximum':1,'description':d}
@@ -171,71 +171,71 @@ whole=lambda a,b,d:{'type':'integer','minimum':a,'maximum':b,'description':d}
 oneOf=lambda values,d=None:{'enum':values.split()}|({'description':d} if d else {})
 part=lambda props,d=None:{'type':'object','additionalProperties':False,'minProperties':1}|({'description':d} if d else {})|{'properties':props}
 some=lambda values,d:{'type':'array','minItems':1,'uniqueItems':True,'items':{'enum':values.split()},'description':d}
-formNames=lambda d:{'type':'array','minItems':1,'uniqueItems':True,'items':{'type':'string'},'description':d}
+formNames=lambda d,not_=None:{'type':'array','minItems':1,'uniqueItems':True,'items':{'type':'string'}|({'not':not_} if not_ else {}),'description':d}
 weight={'type':'number','minimum':-3,'maximum':3}
 FORM_NAME='^[a-z0-9-]{2,40}$'
 story={'type':'object','additionalProperties':False,
- 'description':'Combined as in `condition`, within the same limits of 5 levels and 300 conditions; {} is every story. The phone works out what pictures show and may miss some.',
+ 'description':'Combined as in `condition`, within the same limits; {} is every story. The phone works out what pictures show and may miss some.',
  'properties':{
   'topic':arr({'$ref':'#/$defs/topic'},'As in `condition`.'),
   'media':arr({'$ref':'#/$defs/media'},'A podcast is "audio".'),
-  'picture':some('own repeated none small poor drawing','own: of this story. repeated: the same cover on many stories of the source. small, poor: cannot be enlarged. drawing: a simple graphic.'),
+  'picture':some('own repeated none small poor drawing','own: of this story. repeated: one cover for many stories. small, poor: cannot grow. drawing: a simple graphic.'),
   'shape':some('tall square wide','Of the picture.'),
-  'shows':some('face food animal landscape building book vehicle text','What is seen in the picture. "text" is writing inside it.'),
+  'shows':some('face food animal landscape building book vehicle text','Seen in the picture. text: writing inside it.'),
   'names':arr({'type':'string','minLength':2,'maxLength':120},'As in `condition`.',200),
-  'titleOver':whole(1,500,'The title has more characters than this.'),
-  'titleUnder':whole(1,500,'The title has fewer. 40 is short, 90 long.'),
-  'longerThan':whole(0,1440,'Audio or video longer than so many minutes. 0: any known duration.'),
+  'titleOver':whole(1,500,'The title has more characters.'),
+  'titleUnder':whole(1,500,'The title has fewer. 40 is short, 90 long. With titleOver, at least 2 above it.'),
+  'longerThan':whole(0,1440,'Audio or video of more minutes. 0: any known duration.'),
   'all':{'type':'array','minItems':1,'maxItems':20,'items':{'$ref':'#/$defs/story'}},
   'any':{'type':'array','minItems':1,'maxItems':20,'items':{'$ref':'#/$defs/story'}},
   'not':{'$ref':'#/$defs/story'}}}
 ownForm={'type':'object','additionalProperties':False,'properties':{
- 'name':{'type':'string','minLength':1,'maxLength':80,'description':'For the reader, in their language.'},
- 'arrange':oneOf('stack grid mural side zigzag cascade','stack: one below the other. grid: equal columns. mural: fitted together, pictures uncut. side: picture beside title. zigzag: side, alternating. cascade: each one further in.'),
+ 'name':{'type':'string','minLength':1,'maxLength':80,'description':'In the reader\'s language.'},
+ 'arrange':oneOf('stack grid mural side zigzag cascade','stack: one below the other. grid: equal columns. mural: fitted together, uncut. side: picture beside title. zigzag: side, alternating. cascade: each further in.'),
  'count':whole(1,6,'Stories on the page.'),
  'columns':whole(1,3,'Only with "arrange": "grid".'),
  'lead':{'type':'boolean','description':'The first story is larger.'},
  'picture':{'description':'false for none, or how it is drawn. A picture with text in it is never cut.','oneOf':[{'const':False},part({
   'shape':oneOf('own 1:1 4:5 3:2 16:9 2:1 circle','own: uncut.'),
   'focus':oneOf('subject face','What a cut keeps.'),
-  'size':oneOf('small half full'),'frame':oneOf('none white black shadow round'),
+  'size':oneOf('small half full','Of the width.'),'frame':oneOf('none white black shadow round','white, black: a border. round: the corners.'),
   'tilt':{'type':'number','minimum':-10,'maximum':10,'description':'Degrees.'}})]},
- 'title':part({'place':oneOf('above below over','over: on the picture, so not with "picture": false.'),'size':oneOf('small medium large huge descending','descending: each smaller than the last.'),'align':oneOf('left center right')}),
- 'background':{'type':'string','pattern':'^(paper|picture|black|white|#[0-9A-Fa-f]{6})$','description':'paper: the page. picture: a color taken from the picture. Or a color, "#f2c14e". The app keeps the type readable.'},
- 'measure':oneOf('duration date','duration: a bar as long as the episode; not for text or forum alone. date: the day.'),
+ 'title':part({'place':oneOf('above below over','over: on the picture, so not with "picture": false.'),'size':oneOf('small medium large huge descending','descending: each smaller.'),'align':oneOf('left center right')}),
+ 'background':{'type':'string','pattern':'^(paper|picture|black|white|#[0-9A-Fa-f]{6})$','description':'paper: the page. picture: a color from the picture. Or a color, "#f2c14e". The app keeps type readable.'},
+ 'measure':oneOf('duration date','duration: a bar as long as the episode; not if `needs` lets in only text or forum. date: the day.'),
  'energy':unit('Strength of the page. 0.2 rests, 0.5 normal, 1 opens the feed.'),
- 'weight':{'type':'number','minimum':0,'maximum':100,'description':'Strength as a candidate. The app\'s forms are mostly 60 to 95.'},
+ 'weight':{'type':'number','minimum':0,'maximum':100,'description':'Strength as a candidate. The app\'s own: 60 to 95.'},
  'needs':{'$ref':'#/$defs/story','description':'Only stories like this enter the form.'},
  'why':{'type':'string','minLength':1,'maxLength':200,'description':'Why the page came out this way, for the reader.'}}}
 look={'type':'object','additionalProperties':False,'minProperties':1,
- 'description':"""How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as the reader has it in the app, so write a look only when the person speaks of appearance.
+ 'description':"""How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as the reader has it in the app.
 The app makes pages of 1 to 6 stories, each in a FORM from `form` or `custom`. A form needs its material (three photos of food, four episodes) and without it is never forced: the stories are drawn in another one, and the app says when a rule found nothing.
 
 FROM A WISH TO A LOOK
 """+'\n'.join(f'- {wish}: {json.dumps(value,separators=(",",":"))}' for wish,value in GUIDE)+"""
-Start from the nearest and change only what was asked. Not at all = `never`; more or less often = `forms`; this kind of story like that = `rules`; a page the app does not have = `custom`.""",
+Change only what was asked. Not at all = `never`; more or less often = `forms`; this kind of story like that = `rules`; a page the app does not have = `custom`.""",
  'properties':{
-  'base':oneOf('cards magazine','cards: plain cards in order of arrival, other forms only where a rule asks. image, density, boldness, variety and rhythm then change nothing. magazine: the app chooses among all forms.'),
+  'base':oneOf('cards magazine','cards: plain cards in order of arrival, other forms only by a rule; image, density, boldness, variety and rhythm change nothing. magazine: the app chooses among all forms.'),
   'image':unit('How much pictures lead. 0 type, 1 pictures.'),
   'density':unit('Stories per screen. 0 one at a time, 1 many.'),
   'boldness':unit('Strength of color, cuts and type. 0.15 quiet, 0.8 loud.'),
-  'variety':unit('How long until a form comes back. 1: longest. Top of the recipe only.'),
+  'variety':unit('How long until a form returns. Top of the recipe only.'),
   'rhythm':part({'opening':unit('Strength at the start.'),'rest':unit('Strength afterwards.'),'settleAfter':whole(0,40,'Screens until the opening ends.'),'peakEvery':whole(0,40,'Then a strong page every so many screens. 0: none.')},'Top of the recipe only.'),
-  'sets':part({'reach':whole(1,120,'Stories ahead to look through for a page. 60 is normal; less stays closer to the order of arrival.')},'Top of the recipe only.'),
-  'forms':{'type':'object','additionalProperties':False,'minProperties':1,'description':'Form to weight, -3 to 3: more or less often, but never excluded. 0 does nothing, except in a lane, where it cancels the feed\'s weight. Example: {"plates": 1.5, "headline": -1}.','patternProperties':{FORM_NAME:weight}},
-  'never':formNames('Forms that must not appear. It wins over `rules`.'),
-  'rules':{'type':'array','minItems':1,'maxItems':30,'description':'A story like `when` is drawn in one of the forms in `use`. The first rule that fits counts: narrow ones first.','items':{'type':'object','additionalProperties':False,'required':['when','use'],'properties':{'when':{'$ref':'#/$defs/story'},'use':formNames('Names from `form` or `custom`; a lane may also use the `custom` of the top.')}}},
-  'custom':{'type':'object','additionalProperties':False,'minProperties':1,'maxProperties':20,'description':'New forms. The key is a name that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. The magazine mixes them in; cards need a rule.','patternProperties':{FORM_NAME:ownForm}},
-  'prefer':{'type':'object','additionalProperties':False,'minProperties':1,'description':'As `forms`, for a trait of all forms. Example: {"lead:picture": 0.6}.','patternProperties':{'^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$':weight}}}}
+  'sets':part({'reach':whole(1,120,'Stories ahead to look through for a page. 60 is normal; less keeps the order of arrival.')},'Top of the recipe only.'),
+  'forms':{'type':'object','additionalProperties':False,'minProperties':1,'description':'Form to weight, -3 to 3: more or less often, never excluded. In a lane, 0 cancels the feed\'s weight. Example: {"plates": 1.5, "headline": -1}.','patternProperties':{FORM_NAME:weight}},
+  'never':formNames('Forms that must not appear, even if a rule asks. Not card or fallback: stories get them when nothing else fits.',not_={'enum':['card','fallback']}),
+  'rules':{'type':'array','minItems':1,'maxItems':30,'description':'A story like `when` is drawn in a form of `use`. The first rule that fits counts: narrow ones first.','items':{'type':'object','additionalProperties':False,'required':['when','use'],'properties':{'when':{'$ref':'#/$defs/story'},'use':formNames('From `form` or `custom`, also the `custom` of the top; not all in `never`.')}}},
+  'custom':{'type':'object','additionalProperties':False,'minProperties':1,'maxProperties':20,'description':'New forms, each under a name that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. With cards they need a rule.','patternProperties':{FORM_NAME:ownForm}},
+  'prefer':{'type':'object','additionalProperties':False,'minProperties':1,'description':'As `forms`, for all forms with a trait. lead: what carries the page, picture or type. size: how much of the screen it takes. company: one story alone or several. tone: strength of color and type. Example: {"lead:picture": 0.6}.','patternProperties':{'^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$':weight}}}}
 WHOLE_FEED={k:False for k in('variety','rhythm','sets')}
-lane['properties']['look']={'$ref':'#/$defs/look','description':'It replaces only the fields it writes; `forms`, `custom` and `prefer` join the feed\'s, name by name. `variety`, `rhythm` and `sets` are refused here: they belong to the whole feed.','properties':WHOLE_FEED}
+lane['properties']['look']={'$ref':'#/$defs/look','description':'It replaces only the fields it writes; `forms`, `custom` and `prefer` join the feed\'s, name by name; `never` or `rules` replaces the feed\'s whole list. `variety`, `rhythm` and `sets` are refused here: they belong to the whole feed.','properties':WHOLE_FEED}
 one=lambda pairs:[{'const':a,'description':b} for a,b in pairs]
 N=lambda k,v:n(V[k][v])+' sources. '
 schema={
 '$schema':'https://json-schema.org/draft/2020-12/schema','$id':'https://feedmine.app/schema/recipe-1.json','title':'FeedMine feed recipe',
 'description':f'''A recipe is the complete algorithm of one feed in FeedMine, a news reader for iPhone. Whoever has this file has the whole feed: which publications and stories may enter, in what proportion, and what goes first. It is plain data: nothing in it runs as code.
 
-WHAT FEEDMINE IS. The app carries a catalogue of {n(total)} public sources (articles, podcasts, YouTube channels, a few forums) from {len(countries)} countries and territories. It reads their feeds on the phone and shows one endless page of cards. It has no account and no server that ranks anything: this recipe does the ranking.
+WHAT FEEDMINE IS. The app carries a catalogue of {n(total)} public sources (articles, podcasts, YouTube channels, a few forums) from {len(countries)} countries and territories. It reads their feeds on the phone and shows them as one endless page, of plain cards or laid out like a magazine. It has no account and no server that ranks anything: this recipe does the ranking.
 
 HOW A FEED IS MADE FROM A RECIPE.
 1. Each lane selects its pool with `from`.
@@ -253,10 +253,11 @@ HOW TO WRITE A GOOD RECIPE FROM A REQUEST.
 6. Consider one small lane (5 to 15) of something nearby but unexpected, unless the person wants only one subject.
 7. If the request is vague, make sensible choices and deliver; ask at most one question, and only when the answer would change the lanes.
 8. When you are given an existing recipe to change, keep everything the person did not mention exactly as it is, including names, order and the proportion of the old lanes to each other.
+9. How the feed looks goes in `look`, and only when the person asks for it.
 
-HOW TO COMBINE RECIPES ("60% mine, 40% Ana's"). Nothing of one may leak into the other. For each recipe: (a) divide each lane's share by the sum of its own recipe's shares and multiply by that recipe's part, so lanes of 70 and 30 at 60% become 42 and 18; (b) move its top-level `languages`, `exclude`, `prefer` and `discovery` down into each of its lanes, joining them with what the lane already has (words are united, two `matching` go in an `any`, weights for the same key are added and, if a sum passes 3, scale all of that lane's weights together, a lane's own `languages` or `discovery` wins); (c) list all lanes, the more specific ones first. Leave at the top only what is identical in all of them. Keep lane names as they were. Give the result a new name.
+HOW TO COMBINE RECIPES ("60% mine, 40% Ana's"). Nothing of one may leak into the other. For each recipe: (a) divide each lane's share by the sum of its own recipe's shares and multiply by that recipe's part, so lanes of 70 and 30 at 60% become 42 and 18; (b) move its top-level `languages`, `exclude`, `prefer` and `discovery` down into each of its lanes, joining them with what the lane already has (words are united, two `matching` go in an `any`, weights for the same key are added and, if a sum passes 3, scale all of that lane's weights together, a lane's own `languages` or `discovery` wins), and its top-level `look` too, filling only what the lane's own `look` does not say; (c) list all lanes, the more specific ones first. Leave at the top only what is identical in all of them, and the `rhythm`, `sets` and `variety` of the largest part (the first on a tie), which no lane can have. Two different `custom` forms with one name are both kept: rename the second (`faces-2`), also in the `rules`, `forms` and `never` that name it. If more than 20 own forms remain, tell the person instead of cutting any. Keep lane names as they were. Give the result a new name.
 
-WHAT A RECIPE CANNOT SAY. Tone or sentiment ("only positive news"), truthfulness, writing quality, political leaning, popularity, length or duration, paywalls, time of day. Do not fake these with invented fields. Approximate honestly (calm = nature evergreen; in depth = editorial:specialist) and tell the person, outside of the JSON, what is only an approximation.
+WHAT A RECIPE CANNOT SAY. Tone or sentiment ("only positive news"), truthfulness, writing quality, political leaning, popularity, paywalls, time of day. Nor can it select stories by length: `look` can only draw them differently. Do not fake these with invented fields. Approximate honestly (calm = nature evergreen; in depth = editorial:specialist) and tell the person, outside of the JSON, what is only an approximation.
 
 HOW TO ANSWER. One JSON object in a code block, valid against this schema, with no comments, no trailing commas and no extra fields: an unknown field makes the app refuse the recipe. The file holds only the feed's parameters. Reasons, sources of a choice and notes about the person never go in it; say them outside of the block, in one to three short sentences spoken to the person, in the language THEIR REQUEST was written in. That may differ from the languages of the feed and from this English text.''',
 'type':'object','additionalProperties':False,'required':['format','version','name','lanes'],

@@ -40,6 +40,11 @@ final class LookReaderTests: XCTestCase {
         "look-form-of-another-lane.json": "\"mine\" is not a form",
         "look-unknown-media.json": "\"podcast\" is not a known media. Use \"text\", \"audio\", \"video\" or \"forum\"",
         "look-unknown-picture-shape.json": "must be one of: own, 1:1, 4:5, 3:2, 16:9, 2:1, circle",
+        "look-never-the-card.json": "\"card\" is what a story gets when nothing else fits; it cannot be banned",
+        "look-never-the-fallback-in-a-lane.json": "it cannot be banned",
+        "look-rule-whose-forms-are-banned.json": "\"never\" bans",
+        "look-title-of-no-length.json": "no title has more than 40 and fewer than 41 characters",
+        "look-duration-in-no-branch.json": "have no duration",
         "look-condition-too-deep.json": "conditions nest more than 5 levels",
         "look-too-many-conditions.json": "more than 300 conditions in the recipe",
     ]
@@ -149,7 +154,7 @@ final class LookReaderTests: XCTestCase {
 
     func testALaneMayUseTheFeedsOwnForms() throws {
         let top = #"{"custom":{"mine":{"count":2}}}"#
-        let lane = #"{"forms":{"mine":1},"never":["mine"],"rules":[{"when":{},"use":["mine"]}]}"#
+        let lane = #"{"forms":{"mine":1},"never":["mine"],"rules":[{"when":{},"use":["mine","card"]}]}"#
         XCTAssertEqual(problems(recipe(look: top, lane: lane)), [])
         XCTAssertEqual(problems(recipe(lane: lane)).map(\.path), [
             "lanes[0].look.forms.mine", "lanes[0].look.never[0]", "lanes[0].look.rules[0].use[0]",
@@ -169,6 +174,69 @@ final class LookReaderTests: XCTestCase {
         }
         XCTAssertEqual(found(#"["text","audio"]"#), [])
         XCTAssertEqual(found(#"["forum","text"]"#), ["look.custom.mine.measure"])
+        func branches(_ needs: String) -> [String] {
+            problems(recipe(look: #"{"custom":{"mine":{"measure":"duration","needs":\#(needs)}}}"#)).map(\.path)
+        }
+        // One branch of `any` with a duration is enough; `all` needs it in each.
+        XCTAssertEqual(branches(#"{"any":[{"media":["text"]},{"media":["audio"]}]}"#), [])
+        XCTAssertEqual(branches(#"{"any":[{"media":["text"]},{}]}"#), [])
+        XCTAssertEqual(branches(#"{"all":[{"media":["text"]},{"titleUnder":9}]}"#), ["look.custom.mine.measure"])
+        XCTAssertEqual(branches(#"{"not":{"media":["text"]}}"#), [])
+    }
+
+    func testARuleNeedsOneFormThatIsNotBanned() {
+        func found(look: String? = nil, lane: String? = nil) -> [String] {
+            problems(recipe(look: look, lane: lane)).map(\.path)
+        }
+        let rules = #""rules":[{"when":{},"use":["plates","mural"]}]"#
+        XCTAssertEqual(found(look: #"{"never":["plates"],\#(rules)}"#), [])
+        XCTAssertEqual(found(lane: #"{"never":["mural","plates"],\#(rules)}"#), ["lanes[0].look.rules[0].use"])
+        // Between a lane and its feed it is not a mistake of the file.
+        XCTAssertEqual(found(look: #"{"never":["plates","mural"]}"#, lane: "{\(rules)}"), [])
+        // A name that does not exist says so, and nothing more.
+        XCTAssertEqual(found(look: #"{"never":["platz"],"rules":[{"when":{},"use":["platz"]}]}"#),
+                       ["look.never[0]", "look.rules[0].use[0]"])
+    }
+
+    func testATitleHasRoomForOneLength() {
+        func found(_ over: Int, _ under: Int) -> [String] {
+            problems(recipe(look: #"{"rules":[{"when":{"titleOver":\#(over),"titleUnder":\#(under)},"use":["card"]}]}"#)).map(\.path)
+        }
+        XCTAssertEqual(found(40, 42), [])
+        XCTAssertEqual(found(40, 41), ["look.rules[0].when.titleUnder"])
+        XCTAssertEqual(found(80, 40), ["look.rules[0].when.titleUnder"])
+    }
+
+    func testAMisspelledBanIsNotToldToBanTheCard() {
+        let found = problems(recipe(look: #"{"never":["cards"]}"#))
+        XCTAssertEqual(found.map(\.path), ["look.never[0]"])
+        XCTAssertFalse(found[0].message.contains("\"card\""), found[0].message)
+    }
+
+    /// Looking for the name that was meant must cost little, however many or long the reader's own names are.
+    func testAFloodOfOwnFormsStaysShort() {
+        let own = (0..<2_000).map { "\"my-very-own-form-with-long-name-\($0)\":{}" }.joined(separator: ",")
+        let wrong = (0..<100).map { "\"mi-vary-one-from-wiht-lnog-nmae-\($0)\"" }.joined(separator: ",")
+        let long = "\"\(String(repeating: "a-", count: 100_000))\":{}"
+        for (name, custom) in [("many", own), ("long", long)] {
+            let started = Date()
+            let found = problems(recipe(look: "{\"custom\":{\(custom)},\"never\":[\(wrong)]}"))
+            XCTAssertLessThan(Date().timeIntervalSince(started), 5, name)
+            XCTAssertEqual(found.count, RecipeReader.maximumProblems, name)
+        }
+        let started = Date()
+        let lanes = Array(repeating: #"{"name":"x","share":1,"from":{},"look":{"never":["frm"]}}"#, count: 5_000)
+        let text = #"{"format":"feedmine.recipe","version":1,"name":"x","lanes":[\#(lanes.joined(separator: ","))],"look":{"custom":{\#(own)}}}"#
+        XCTAssertEqual(problems(text).count, RecipeReader.maximumProblems)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+    }
+
+    func testAnOwnNameIsStillSuggested() {
+        let text = recipe(look: #"{"custom":{"my-faces":{}}}"#, lane: #"{"never":["my-face"],"custom":{"my-dogs":{}},"forms":{"my-dog":1}}"#)
+        let found = problems(text)
+        XCTAssertEqual(found.map(\.path), ["lanes[0].look.forms.my-dog", "lanes[0].look.never[0]"])
+        XCTAssertTrue(found.first?.message.contains("\"my-dogs\"") == true, "\(found)")
+        XCTAssertTrue(found.last?.message.contains("\"my-faces\"") == true, "\(found)")
     }
 
     func testNoPartIsReadAsAnotherType() {
@@ -208,8 +276,12 @@ final class LookReaderTests: XCTestCase {
         let listed = try XCTUnwrap(definitions()["form"]?["oneOf"] as? [[String: String]])
         XCTAssertEqual(listed.count, 58)
         XCTAssertEqual(Set(listed.compactMap { $0["const"] }), FormName.all)
-        let each = try listed.map { form in try json(XCTUnwrap(form["const"])) }.joined(separator: ",")
-        XCTAssertEqual(problems(recipe(look: #"{"never":[\#(each)]}"#)), [])
+        let never = try XCTUnwrap(definitions()["look"]?["properties"] as? [String: [String: Any]])["never"]
+        let refused = try XCTUnwrap((never?["items"] as? [String: Any])?["not"] as? [String: [String]])["enum"]
+        XCTAssertEqual(Set(refused ?? []), FormName.always)
+        for name in FormName.all {
+            XCTAssertEqual(problems(recipe(look: "{\"never\":[\"\(name)\"]}")).isEmpty, !FormName.always.contains(name), name)
+        }
     }
 
     /// Every closed list and every limit the schema tells an AI, tried on the reader.

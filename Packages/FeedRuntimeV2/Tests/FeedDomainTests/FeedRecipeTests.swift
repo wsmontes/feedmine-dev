@@ -65,7 +65,7 @@ final class FeedRecipeTests: XCTestCase {
 
     func testRefusesWhatTheSchemaRefuses() throws {
         let refused = try fixtures("refused")
-        XCTAssertEqual(refused.count, 45)
+        XCTAssertEqual(refused.count, 50)
         for (name, data) in refused {
             let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
             let at = try XCTUnwrap(fixture["at"] as? String)

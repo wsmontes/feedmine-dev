@@ -4,6 +4,9 @@ import Foundation
 ///
 /// A name is good to read before the app can draw it: such a form is never a candidate.
 public enum FormName {
+    /// What a story gets when nothing else fits, so no look can ban them.
+    static let always: Set<String> = ["card", "fallback"]
+
     public static let all: Set<String> = [
         // Made for a subject.
         "front-page", "plates", "shelf", "records", "film-strip", "portraits", "slanted", "postcards", "horizon",

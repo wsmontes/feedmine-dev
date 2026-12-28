@@ -20,10 +20,11 @@ MAX_ADDRESSES = 500
 MAX_CONDITIONS = 300
 FORMS = {form["const"] for form in SCHEMA["$defs"]["form"]["oneOf"]}
 (FORM_NAME, OWN_FORM), = SCHEMA["$defs"]["look"]["properties"]["custom"]["patternProperties"].items()
+NEVER = SCHEMA["$defs"]["look"]["properties"]["never"]
 ARRANGEMENTS = OWN_FORM["properties"]["arrange"]["enum"]
 KNOWN = {"type", "additionalProperties", "required", "properties", "patternProperties", "items", "minItems",
          "maxItems", "uniqueItems", "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum",
-         "maxProperties", "minProperties", "const", "enum", "pattern", "format", "oneOf", "$ref", "title",
+         "maxProperties", "minProperties", "const", "enum", "not", "pattern", "format", "oneOf", "$ref", "title",
          "description", "examples", "default", "$schema", "$id", "$defs"}
 # "format": "uri" for the addresses of feeds: with a host and no spaces. RecipeReader.swift has the same expression.
 ADDRESS = (r"""^https?://([^\s\x00-\x20/?#@]*@)?(\[[0-9A-Fa-f:.]+\]|[^\s\x00-\x20/?#@:\[\]<>"%{}|\\^`]+)"""
@@ -82,6 +83,8 @@ def check(value, schema, path):
         return found
     if "const" in schema and (value != schema["const"] or isinstance(value, bool) != isinstance(schema["const"], bool)):
         say(f"must be {schema['const']}")
+    if "not" in schema and not check(value, schema["not"], path):
+        say(f"{value!r} is refused here")
     if "enum" in schema and value not in schema["enum"]:
         say(f"{value!r} is not in the list")
     if "oneOf" in schema and sum(not check(value, option, path) for option in schema["oneOf"]) != 1:
@@ -178,20 +181,37 @@ def written_twice(recipe):
     return found
 
 
+def has_no_duration(condition):
+    """Whether every story the condition accepts is of a format with nothing to play."""
+    media, branches = part(condition, "media", list), part(condition, "any", list)
+    return (bool(media) and all(value in ("text", "forum") for value in media)
+            or any(map(has_no_duration, part(condition, "all", list)))
+            or bool(branches) and all(map(has_no_duration, branches)))
+
+
 def look_problems(look, path, of_the_feed):
     """The names a look uses, and the pieces of its own forms that cannot work together."""
     found, own = [], part(look, "custom", dict)
-    known = FORMS | set(own) | set(of_the_feed)
+
+    # Not joined in one set: a hostile file could ask for that once per lane.
+    def exists(name):
+        return name in FORMS or name in own or name in of_the_feed
 
     def names(owner, key, where):
         return [f"{where}.{key}[{index}]: {name!r} is not a form"
-                for index, name in enumerate(part(owner, key, list)) if isinstance(name, str) and name not in known]
+                for index, name in enumerate(part(owner, key, list)) if isinstance(name, str) and not exists(name)]
 
     found += [f"{path}.forms.{name}: is not a form" for name in part(look, "forms", dict)
-              if name not in known and matches(FORM_NAME, name)]
+              if not exists(name) and matches(FORM_NAME, name)]
     found += names(look, "never", path)
+    # A name refused in "never" bans nothing. Between a lane and its feed it is no mistake: "never" simply wins.
+    banned = {name for name in part(look, "never", list)
+              if isinstance(name, str) and exists(name) and name not in NEVER["items"]["not"]["enum"]}
     for index, rule in enumerate(part(look, "rules", list)):
         found += names(rule, "use", f"{path}.rules[{index}]")
+        use = part(rule, "use", list)
+        if use and all(isinstance(name, str) and name in banned for name in use):
+            found.append(f"{path}.rules[{index}].use: \"never\" bans every form of this rule")
     for name, form in own.items():
         where = f"{path}.custom.{name}"
         if name in FORMS:
@@ -204,9 +224,8 @@ def look_problems(look, path, of_the_feed):
             found.append(f"{where}.columns: only a grid has columns")
         if form.get("picture") is False and part(form, "title", dict).get("place") == "over":
             found.append(f"{where}.title.place: \"over\" writes on the picture, and \"picture\" is false")
-        media = part(part(form, "needs", dict), "media", list)
-        if form.get("measure") == "duration" and media and all(value in ("text", "forum") for value in media):
-            found.append(f"{where}.measure: the formats in \"needs\" have no duration")
+        if form.get("measure") == "duration" and has_no_duration(part(form, "needs", dict)):
+            found.append(f"{where}.measure: the stories \"needs\" accepts have no duration")
     return found
 
 
@@ -216,13 +235,18 @@ def problems(recipe):
     if isinstance(recipe, dict) and is_a(recipe.get("version"), "integer") and recipe["version"] > 1:
         return ["version: this recipe is from a newer version of FeedMine"]
     addresses = 0
-    over = []
+    over, lengths = [], []
     for count, (condition, path, level) in enumerate(conditions(recipe), 1):
         if level > MAX_DEPTH:
             # Nothing below is looked at: the schema check recurses.
             return [f"{path}: conditions nest more than {MAX_DEPTH} levels"]
         if count > MAX_CONDITIONS:
             return [f"{path}: more than {MAX_CONDITIONS} conditions in the recipe"]
+        # Whole numbers, neither included. Only the conditions of a look have them.
+        longer, shorter = condition.get("titleOver"), condition.get("titleUnder")
+        if ("look." in path and is_a(longer, "integer") and is_a(shorter, "integer")
+                and 1 <= longer <= 500 and 1 <= shorter <= 500 and shorter - longer < 2):
+            lengths.append(f"{path}.titleUnder: no title has more than {longer} and fewer than {shorter} characters")
         sources = condition.get("sources")
         if isinstance(sources, list):
             addresses += len(sources)
@@ -232,7 +256,7 @@ def problems(recipe):
     looks = [(top, "look")] + [(part(lane, "look", dict), f"lanes[{index}].look")
                                for index, lane in enumerate(part(recipe, "lanes", list))]
     named = [problem for look, path in looks for problem in look_problems(look, path, part(top, "custom", dict))]
-    return written_twice(recipe) + check(recipe, SCHEMA, "") + named + over
+    return written_twice(recipe) + check(recipe, SCHEMA, "") + named + lengths + over
 
 
 if __name__ == "__main__":

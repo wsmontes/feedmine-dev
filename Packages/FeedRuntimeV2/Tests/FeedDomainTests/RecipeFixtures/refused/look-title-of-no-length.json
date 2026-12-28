@@ -1,0 +1,30 @@
+{
+  "at": "look.rules[0].when.not.titleUnder",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "rules": [
+        {
+          "when": {
+            "not": {
+              "titleOver": 40,
+              "titleUnder": 41
+            }
+          },
+          "use": [
+            "voice"
+          ]
+        }
+      ]
+    }
+  }
+}

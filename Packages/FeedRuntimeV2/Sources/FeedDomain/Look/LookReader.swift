@@ -8,7 +8,7 @@ extension RecipeWalk {
     ]
     private static let ofTheWholeFeed = ["variety", "rhythm", "sets"]
     private static let maximumRules = 30
-    private static let maximumOwnForms = 20
+    fileprivate static let maximumOwnForms = 20
     /// More names than one look can know.
     private static let maximumNames = 100
     private static let traits = [
@@ -47,10 +47,23 @@ extension RecipeWalk {
         look.forms = weights(object, "forms", path, keepingZeros: isLane) { known.contains($0) } advice: {
             known.advice(on: $0)
         }
-        look.never = texts(object, "never", path, most: Self.maximumNames) { known.contains($0) } advice: {
-            known.advice(on: $0)
+        look.never = texts(object, "never", path, most: Self.maximumNames) {
+            known.contains($0) && !FormName.always.contains($0)
+        } advice: {
+            FormName.always.contains($0)
+                ? "\(RecipeReader.quoted($0)) is what a story gets when nothing else fits; it cannot be banned"
+                : known.advice(on: $0, except: FormName.always)
         }
-        look.rules = items(object, "rules", path, most: Self.maximumRules).map { rule($0.value, $0.path, known) }
+        // A name refused in `never` bans nothing.
+        let banned = Set(look.never.filter(known.contains)).subtracting(FormName.always)
+        look.rules = items(object, "rules", path, most: Self.maximumRules).map { item in
+            let rule = rule(item.value, item.path, known)
+            // Between a lane and its feed it is no mistake: `never` simply wins.
+            if !rule.use.isEmpty, banned.isSuperset(of: rule.use) {
+                say(join(item.path, "use"), "\"never\" bans every form of this rule; take one of them out of \"never\"")
+            }
+            return rule
+        }
         look.custom = custom(object, path)
         look.prefer = weights(object, "prefer", path, keepingZeros: isLane) { Self.traits.contains($0) } advice: { _ in
             "is not a trait. Use \(Self.listed(Self.traits))"
@@ -98,6 +111,10 @@ extension RecipeWalk {
         condition.titleOver = integer(object, "titleOver", path, 1...500)
         condition.titleUnder = integer(object, "titleUnder", path, 1...500)
         condition.longerThan = integer(object, "longerThan", path, 0...1440)
+        // Whole numbers, neither included.
+        if let over = condition.titleOver, let under = condition.titleUnder, under - over < 2 {
+            say(join(path, "titleUnder"), "no title has more than \(over) and fewer than \(under) characters")
+        }
         // `not` before the lists: the conditions are counted in the order of recipe_check.py.
         condition.not = object["not"].map { story($0, join(path, "not"), level: level + 1) }
         condition.all = items(object, "all", path, most: 20).map { story($0.value, $0.path, level: level + 1) }
@@ -153,15 +170,21 @@ extension RecipeWalk {
         if form.title?.place == .over, form.picture == .noPicture {
             say(join(join(path, "title"), "place"), "\"over\" writes on the picture, and \"picture\" is false")
         }
-        if form.measure == .duration, let media = form.needs?.media, !media.isEmpty,
-           Self.withoutDuration.isSuperset(of: media) {
-            say(join(path, "measure"), "the formats in \"needs\", \(Self.listed(media)), have no duration")
+        if form.measure == .duration, let needs = form.needs, Self.hasNoDuration(needs) {
+            say(join(path, "measure"), "the stories \"needs\" accepts, of \"text\" or \"forum\", have no duration")
         }
         checkFields(object, path, [
             "name", "arrange", "count", "columns", "lead", "picture", "title", "background", "measure", "energy",
             "weight", "needs", "why",
         ])
         return form
+    }
+
+    /// Whether every story the condition accepts is of a format with nothing to play.
+    private static func hasNoDuration(_ condition: StoryCondition) -> Bool {
+        !condition.media.isEmpty && withoutDuration.isSuperset(of: condition.media)
+            || condition.all.contains(where: hasNoDuration)
+            || !condition.any.isEmpty && condition.any.allSatisfy(hasNoDuration)
     }
 
     private mutating func picture(_ owner: NSDictionary, _ path: String) -> CustomForm.Picture? {
@@ -263,11 +286,18 @@ private struct KnownForms {
         FormName.all.contains(name) || own.contains(name) || ofTheFeed.contains(name)
     }
 
-    func advice(on name: String) -> String {
-        let close = RecipeVocabulary.closest(to: name, among: Array(FormName.all.union(own).union(ofTheFeed)))
+    func advice(on name: String, except refused: Set<String> = []) -> String {
+        let candidates = FormName.all.union(Self.worthSearching(own)).union(Self.worthSearching(ofTheFeed))
+        let close = RecipeVocabulary.closest(to: name, among: Array(candidates.subtracting(refused)))
         return "\(RecipeReader.quoted(name)) is not a form; " + (close.isEmpty
             ? "use a name listed in the schema under \"form\", or one you describe in \"custom\""
             : "did you mean \(RecipeWalk.listed(close))?")
+    }
+
+    /// The search compares letter by letter, for every mistake: more or longer names than a look may have would
+    /// freeze the reader.
+    private static func worthSearching(_ names: Set<String>) -> [String] {
+        names.count > RecipeWalk.maximumOwnForms ? [] : names.filter { $0.utf8.count <= 40 }
     }
 }
 

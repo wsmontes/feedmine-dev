@@ -1,0 +1,43 @@
+{
+  "at": "look.custom.poster.measure",
+  "recipe": {
+    "format": "feedmine.recipe",
+    "version": 1,
+    "name": "x",
+    "lanes": [
+      {
+        "name": "x",
+        "share": 1,
+        "from": {}
+      }
+    ],
+    "look": {
+      "custom": {
+        "poster": {
+          "measure": "duration",
+          "needs": {
+            "any": [
+              {
+                "media": [
+                  "text"
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "titleUnder": 40
+                  },
+                  {
+                    "media": [
+                      "forum"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
