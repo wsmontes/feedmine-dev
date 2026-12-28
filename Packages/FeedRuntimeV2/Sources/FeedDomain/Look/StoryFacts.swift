@@ -1,0 +1,180 @@
+import Foundation
+
+/// A part of a picture, in fractions of its size from the top left.
+public struct UnitRect: Hashable, Codable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+}
+
+/// What the phone found out about a picture. Measured once and kept with it, never written in a recipe.
+public struct PictureFacts: Hashable, Codable, Sendable {
+    /// Goes up when the measures change meaning, so that old ones are taken again.
+    public static let version = 1
+
+    public var width: Int
+    public var height: Int
+    /// 0 to 1: how much of it is writing.
+    public var textShare: Double
+    public var faces: [UnitRect]
+    public var subject: UnitRect?
+    /// What Vision calls the things in it, when fairly sure.
+    public var labels: [String]
+    public var isCalmAbove: Bool
+    public var isCalmBelow: Bool
+    /// A drawing or a simple graphic.
+    public var isDrawing: Bool
+    /// "#rrggbb".
+    public var tint: String
+
+    public init(
+        width: Int, height: Int, textShare: Double = 0, faces: [UnitRect] = [], subject: UnitRect? = nil,
+        labels: [String] = [], isCalmAbove: Bool = false, isCalmBelow: Bool = false, isDrawing: Bool = false,
+        tint: String = "#000000"
+    ) {
+        self.width = width
+        self.height = height
+        self.textShare = textShare
+        self.faces = faces
+        self.subject = subject
+        self.labels = labels
+        self.isCalmAbove = isCalmAbove
+        self.isCalmBelow = isCalmBelow
+        self.isDrawing = isDrawing
+        self.tint = tint
+    }
+
+    /// Such a picture is never cut and nothing is written on it.
+    public var hasText: Bool { textShare >= 0.03 }
+
+    /// Width over height. Nil for a size no picture has.
+    public var aspect: Double? { width > 0 && height > 0 ? Double(width) / Double(height) : nil }
+}
+
+/// What is known of a story when its page is chosen.
+public struct StoryFacts: Hashable, Sendable {
+    /// Whose picture it is, and whether it can grow.
+    public enum PictureKind: String, Sendable, CaseIterable { case own, repeated, none, small, poor, drawing }
+    public enum PictureShape: String, Sendable, CaseIterable { case tall, square, wide }
+
+    public var id: Int64
+    /// The name the reader sees.
+    public var source: String
+    public var topic: String?
+    /// As a recipe says it: "audio", "video", "text", "forum".
+    public var media: String
+    public var title: String
+    public var text: String?
+    public var minutes: Int?
+    public var date: Date?
+    /// Nil without a picture, and also while it was not measured.
+    public var picture: PictureFacts?
+    /// One cover for many stories.
+    public var pictureIsRepeated: Bool
+    /// Already filled: the lane's over the feed's over the app's.
+    public var look: FeedLook
+
+    public init(
+        id: Int64, source: String, topic: String? = nil, media: String, title: String, text: String? = nil,
+        minutes: Int? = nil, date: Date? = nil, picture: PictureFacts? = nil, pictureIsRepeated: Bool = false,
+        look: FeedLook
+    ) {
+        self.id = id
+        self.source = source
+        self.topic = topic
+        self.media = media
+        self.title = title
+        self.text = text
+        self.minutes = minutes
+        self.date = date
+        self.picture = picture
+        self.pictureIsRepeated = pictureIsRepeated
+        self.look = look
+    }
+
+    public var pictureKind: PictureKind {
+        guard let picture, picture.aspect != nil else { return .none }
+        if pictureIsRepeated { return .repeated }
+        if picture.width < 320 { return .poor }
+        if picture.width < 560 { return .small }
+        return picture.isDrawing ? .drawing : .own
+    }
+
+    public var pictureShape: PictureShape? {
+        picture?.aspect.map { $0 < 0.9 ? .tall : $0 > 1.2 ? .wide : .square }
+    }
+
+    /// Whether the picture shows `subject`, one of the values of `shows`.
+    func shows(_ subject: String) -> Bool {
+        guard let picture else { return false }
+        return switch subject {
+        case "face": !picture.faces.isEmpty
+        case "text": picture.hasText
+        default: Self.labels[subject].map { !$0.isDisjoint(with: picture.labels) } ?? false
+        }
+    }
+
+    /// What Vision may call each subject.
+    private static let labels: [String: Set<String>] = [
+        "food": [
+            "food", "drink", "fruit", "vegetable", "meal", "dessert", "baked", "meat", "seafood", "tableware", "bowl",
+            "plate",
+        ],
+        "animal": ["animal", "bird", "mammal", "insect", "fish", "dog", "cat", "feline", "canine"],
+        "landscape": ["land", "mountain", "hill", "beach", "forest", "field", "ocean", "sky"],
+        "building": ["structure", "building", "house", "tower", "bridge"],
+        "book": ["book", "bookshelf"],
+        "vehicle": ["vehicle", "car", "motorcycle", "bicycle", "train", "aircraft"],
+    ]
+}
+
+extension StoryCondition {
+    public func accepts(_ story: StoryFacts) -> Bool {
+        withPlainNames.holds(for: story, called: story.plainNames)
+    }
+
+    /// With `names` as they are compared, so that a long list is prepared once and not for each story.
+    var withPlainNames: StoryCondition {
+        var plain = self
+        plain.names = names.map(RecipeWords.normalized)
+        plain.all = all.map(\.withPlainNames)
+        plain.any = any.map(\.withPlainNames)
+        plain.not = not?.withPlainNames
+        return plain
+    }
+
+    /// - Parameter called: `plainNames` of the story. This condition is one that `withPlainNames` returned.
+    func holds(for story: StoryFacts, called: [String]) -> Bool {
+        (topic.isEmpty || topic.contains { Self.topic(story.topic, isIn: $0) })
+            && (media.isEmpty || media.contains(story.media))
+            && (picture.isEmpty || picture.contains(story.pictureKind.rawValue))
+            && (shape.isEmpty || story.pictureShape.map { shape.contains($0.rawValue) } ?? false)
+            && (titleOver.map { story.title.count > $0 } ?? true)
+            && (titleUnder.map { story.title.count < $0 } ?? true)
+            && (longerThan.map { (story.minutes ?? 0) > $0 } ?? true)
+            && (shows.isEmpty || shows.contains(where: story.shows))
+            && (names.isEmpty || names.contains(where: called.contains))
+            && all.allSatisfy { $0.holds(for: story, called: called) }
+            && (any.isEmpty || any.contains { $0.holds(for: story, called: called) })
+            && !(not?.holds(for: story, called: called) ?? false)
+    }
+
+    /// A topic holds its subtopics.
+    private static func topic(_ topic: String?, isIn wanted: String) -> Bool {
+        guard let topic = topic?.lowercased() else { return false }
+        return topic == wanted || topic.hasPrefix(wanted + "/")
+    }
+}
+
+extension StoryFacts {
+    /// The names a condition may call the source by.
+    var plainNames: [String] { RecipeWords.names(ofTitle: RecipeWords.normalized(source)) }
+}

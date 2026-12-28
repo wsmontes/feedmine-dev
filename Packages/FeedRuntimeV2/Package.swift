@@ -74,7 +74,7 @@ let package = Package(
             name: "FeedDomainTests",
             dependencies: ["FeedDomain"],
             path: "Tests/FeedDomainTests",
-            resources: [.copy("RecipeFixtures")]
+            resources: [.copy("RecipeFixtures"), .copy("LookFixtures")]
         ),
         .testTarget(
             name: "FeedStorageTests",
