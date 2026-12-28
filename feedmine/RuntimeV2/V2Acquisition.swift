@@ -44,7 +44,8 @@ struct RecipePlace: Hashable, Sendable {
     let lane: Int
     let share: Double
     let standing: Standing
-    let preference: Double
+    /// What the reader prefers, by how much that weighs against chance in the lane.
+    let pull: Double
     let alternatesKinds: Bool
 }
 
@@ -346,11 +347,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
             }
             shares[place.lane] = place.share
             let last = asked[descriptor.catalogKey] ?? .min
-            let wait = switch place.standing {
-            case .dedicated: sixHoursAgo
-            case .own: hourAgo
-            case .other: Int64.min + 1
-            }
+            let wait = place.standing == .dedicated ? sixHoursAgo : hourAgo
             if last < wait {
                 first[place.lane].append(descriptor)
             } else if last < hourAgo {
@@ -362,7 +359,7 @@ actor V2Acquisition: FeedCompositionAcquiring {
         func oldestFirst(_ line: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
             line.sorted { asked[$0.catalogKey] ?? .min < asked[$1.catalogKey] ?? .min }
         }
-        let lines = zip(first, again).map { $0 + oldestFirst($1) }
+        let lines = zip(first, again).map { neverAskedFirst($0, asked: asked) + oldestFirst($1) }
         var next = [Int](repeating: 0, count: lines.count)
         var stocked = Set(lines.indices.filter { !lines[$0].isEmpty })
         var turns = RecipeTurns(shares: shares, published: [])
@@ -377,17 +374,49 @@ actor V2Acquisition: FeedCompositionAcquiring {
         return line + oldestFirst(justAsked)
     }
 
-    /// The order inside a lane: by standing, then by how much the reader prefers them. Among equals the kinds take turns.
-    private static func byPreference(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
-        struct Rank: Hashable { let standing: Int, preference: Double }
-        let ranks = Dictionary(grouping: descriptors) {
-            Rank(standing: $0.place?.standing.rawValue ?? 0, preference: $0.place?.preference ?? 0)
+    /// Sources of the same rank stand in for each other.
+    private struct Rank: Hashable {
+        let standing: Int, pull: Double
+
+        init(_ descriptor: V2AcquisitionSourceDescriptor) {
+            standing = descriptor.place?.standing.rawValue ?? 0
+            pull = descriptor.place?.pull ?? 0
         }
-        return ranks.sorted { first, second in
-            first.key.standing == second.key.standing
-                ? first.key.preference > second.key.preference : first.key.standing < second.key.standing
-        }.flatMap { _, equals in
-            equals.first?.place?.alternatesKinds == false ? equals.shuffled() : kindsInTurn(equals)
+    }
+
+    /// The order inside a lane: by standing, then drawn, with better odds for what the reader prefers. Strictly by
+    /// preference, nothing else would be asked before thousands of the preferred ran out. Among equals the kinds take turns.
+    private static func byPreference(_ descriptors: [V2AcquisitionSourceDescriptor]) -> [V2AcquisitionSourceDescriptor] {
+        var drawn: [(rank: Rank, appeal: Double, descriptor: V2AcquisitionSourceDescriptor)] = []
+        drawn.reserveCapacity(descriptors.count)
+        for (rank, equals) in Dictionary(grouping: descriptors, by: Rank.init) {
+            let line = equals.first?.place?.alternatesKinds == false ? equals.shuffled() : kindsInTurn(equals)
+            let start = Double.random(in: 0..<1)
+            for (index, descriptor) in line.enumerated() {
+                drawn.append((rank, rank.pull + CompiledRecipe.luck(index, of: line.count, start: start), descriptor))
+            }
+        }
+        drawn.sort { first, second in
+            first.rank.standing == second.rank.standing
+                ? first.appeal > second.appeal : first.rank.standing < second.rank.standing
+        }
+        return drawn.map(\.descriptor)
+    }
+
+    /// Keeps whose turn it is by preference, and among equals puts the ones never asked first and then from the longest
+    /// ago. The preferred may be few: they come round again before every other source was asked.
+    private static func neverAskedFirst(
+        _ line: [V2AcquisitionSourceDescriptor], asked: [String: Int64]
+    ) -> [V2AcquisitionSourceDescriptor] {
+        let equals = Dictionary(grouping: line, by: Rank.init).mapValues { equals in
+            equals.filter { asked[$0.catalogKey] == nil }
+                + equals.filter { asked[$0.catalogKey] != nil }.sorted { asked[$0.catalogKey]! < asked[$1.catalogKey]! }
+        }
+        var next: [Rank: Int] = [:]
+        return line.compactMap { descriptor in
+            let rank = Rank(descriptor), index = next[rank, default: 0]
+            next[rank] = index + 1
+            return equals[rank]?[index]
         }
     }
 
@@ -983,7 +1012,7 @@ extension V2AcquisitionSourceDescriptor {
             descriptor.place = RecipePlace(
                 lane: lane, share: lanes[lane].share,
                 standing: dedicated != nil ? .dedicated : descriptor.isPersonal ? .own : .other,
-                preference: recipe.preference(of: key, in: lane), alternatesKinds: lanes[lane].alternatesKinds
+                pull: lanes[lane].strength * recipe.preference(of: key, in: lane), alternatesKinds: lanes[lane].alternatesKinds
             )
             return descriptor
         }

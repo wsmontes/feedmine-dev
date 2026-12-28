@@ -21,8 +21,11 @@ struct RecipeRotation: Sendable {
     /// What one lane has of one source.
     private struct Shelf {
         let source: Int
+        let preference: Double
+        /// Who goes first among those preferred as much.
+        let luck: Double
         /// What the preferences and chance give the source here.
-        let appeal: Double
+        var appeal = 0.0
         /// Newest first, a queue for each kind, with what its first story scores.
         var queues: [(kind: String, choices: ArraySlice<SelectionChoice>, score: Double)] = []
 
@@ -115,21 +118,48 @@ struct RecipeRotation: Sendable {
             let shelf = places[place] ?? shelves[lane].count
             if shelf == shelves[lane].count {
                 places[place] = shelf
-                let preference = recipe.preference(of: key.catalogIdentity, in: lane)
                 shelves[lane].append(Shelf(
-                    source: source,
-                    appeal: recipe.lanes[lane].strength * preference + Self.chance(of: key.catalogIdentity, seed: seed)
+                    source: source, preference: recipe.preference(of: key.catalogIdentity, in: lane),
+                    luck: Self.chance(of: key.catalogIdentity, seed: seed)
                 ))
             }
             let kind = kind(choice.candidate)
             if let queue = shelves[lane][shelf].queues.firstIndex(where: { $0.kind == kind }) {
                 shelves[lane][shelf].queues[queue].choices.append(choice)
             } else {
-                let score = shelves[lane][shelf].appeal - Self.staleness(of: choice, at: now)
-                shelves[lane][shelf].queues.append((kind, [choice], score))
+                shelves[lane][shelf].queues.append((kind, [choice], -Self.staleness(of: choice, at: now)))
+            }
+        }
+        for lane in shelves.indices {
+            let push = push(on: shelves[lane].map(\.preference), in: recipe.lanes[lane])
+            for (preference, equals) in Dictionary(grouping: shelves[lane].indices, by: { shelves[lane][$0].preference }) {
+                let luckiestFirst = equals.sorted { shelves[lane][$0].luck > shelves[lane][$1].luck }
+                let start = exp(-exp(-Self.chance(of: "\(preference)", seed: seed)))
+                for (place, shelf) in luckiestFirst.enumerated() {
+                    let appeal = push * preference + CompiledRecipe.luck(place, of: equals.count, start: start)
+                    shelves[lane][shelf].appeal = appeal
+                    for queue in shelves[lane][shelf].queues.indices {
+                        shelves[lane][shelf].queues[queue].score += appeal
+                    }
+                }
             }
         }
         return shelves
+    }
+
+    /// How much a preference weighs on this page. The preferred sources are asked more often, so the pool leans
+    /// already: the page adds what is missing to the leaning of the whole lane. Adding all of it again would leave
+    /// only the most preferred.
+    private func push(on preferences: [Double], in lane: CompiledRecipe.Lane) -> Double {
+        func leaning(_ push: Double) -> Double { CompiledRecipe.leaning(of: preferences, strength: push) }
+        if leaning(lane.strength) <= lane.leaning { return lane.strength }
+        if leaning(0) >= lane.leaning { return 0 }
+        var enough = 0.0...lane.strength
+        for _ in 0..<20 {
+            let middle = (enough.lowerBound + enough.upperBound) / 2
+            enough = leaning(middle) < lane.leaning ? middle...enough.upperBound : enough.lowerBound...middle
+        }
+        return enough.upperBound
     }
 
     /// The sources of a lane that did not speak for long; when all did, the half that waited longest.

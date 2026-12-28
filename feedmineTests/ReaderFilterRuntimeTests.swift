@@ -676,13 +676,57 @@ final class ReaderFilterRuntimeTests: XCTestCase {
             let cards = try hundredCards(of: compiled, from: answered).compactMap { known[$0] }
             XCTAssertEqual(cards.count, 100)
             print("\(name): \(share(before)) % of the \(before.count) sources before, \(share(cards)) % of the cards now")
-            // The old engine filled a small theme up with the best sources of any other. The recipe asks for the
-            // theme first, and the hundred cards are all of it.
-            let options = XCTExpectedFailure.Options()
-            options.isEnabled = name == "Food"
-            XCTExpectFailure("51 % before and 100 % now", options: options) {
-                XCTAssertEqual(share(cards), share(before), accuracy: 25, name)
-            }
+            XCTAssertEqual(share(cards), share(before), accuracy: 25, name)
+        }
+    }
+
+    /// What is asked and what is shown both follow the preferences, and neither may flatten them.
+    func testAStrongPreferenceStillLeansTheFeed() async throws {
+        let sources = catalogue(of: 3_000, theme: 300)
+        let recipe = FeedRecipe(
+            name: "Mine", lanes: [.init(name: "All", share: 1)], prefer: ["topic:food-drink": 3]
+        )
+        let compiled = await RecipeCatalogue.compile(recipe, sources: sources)
+        let line = V2Acquisition.line(
+            V2AcquisitionSourceDescriptor.descriptors(for: sources, of: compiled), asked: [:], now: 0,
+            ordersNewcomers: V2Acquisition.newcomers
+        )
+        // Whether the stories come from what this feed asked or were all there already.
+        for (name, count) in [("asked", 240), ("all", 3_000)] {
+            let known = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+            let cards = try hundredCards(of: compiled, from: line.prefix(count).compactMap { known[$0.catalogKey] })
+            XCTAssertEqual(cards.count, 100)
+            XCTAssertGreaterThanOrEqual(cards.count { known[$0]?.topic == "food-drink" }, 20, "\(name): 10 % of the sources")
+        }
+    }
+
+    /// The preferred sources are few. Once each was asked, they come round again and do not wait for all the others.
+    func testTheMixLastsLongerThanTheNewSources() async {
+        let sources = catalogue(of: 5_000, theme: 100)
+        let recipe = FeedRecipe(
+            name: "Mine", lanes: [.init(name: "All", share: 1)], prefer: ["topic:food-drink": 1.5]
+        )
+        let compiled = await RecipeCatalogue.compile(recipe, sources: sources)
+        let descriptors = V2AcquisitionSourceDescriptor.descriptors(for: sources, of: compiled)
+        let theme = Set(sources.prefix(100).map(\.id)), day: Int64 = 86_400_000
+        var asked: [String: Int64] = [:], shares: [Int] = []
+        for today in 1...12 {
+            let now = Int64(today) * day
+            let line = V2Acquisition.line(descriptors, asked: asked, now: now, ordersNewcomers: V2Acquisition.newcomers)
+            XCTAssertEqual(line.count, sources.count)
+            for one in line.prefix(100) { asked[one.catalogKey] = now }
+            shares.append(line.prefix(100).count { theme.contains($0.catalogKey) })
+        }
+        XCTAssertGreaterThan(shares.min() ?? 0, 20, "2 % of the sources: \(shares)")
+        XCTAssertEqual(Set(asked.keys).intersection(theme).count, 100, "the ones never asked go before the others")
+    }
+
+    private func catalogue(of count: Int, theme: Int) -> [FeedSource] {
+        (0..<count).map {
+            FeedSource(
+                title: "s\($0)", url: "https://s\($0).example/feed", category: "News", region: "global", language: "en",
+                topic: $0 < theme ? "food-drink" : "sports"
+            )
         }
     }
 

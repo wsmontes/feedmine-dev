@@ -48,7 +48,8 @@ final class RecipeRotationTests: SelectionTestCase {
     /// A page also ends at the card `cut`.
     private func scroll(
         _ shares: [Double], _ sources: [Source], cards: Int = 100, prefer: [String: Double] = [:],
-        discovery: Double? = nil, seed: String = "seed", cut: Int = .max, stocked: (Int, Source) -> Bool = { _, _ in true }
+        discovery: Double? = nil, seed: String = "seed", cut: Int = .max, unread: [Source] = [],
+        stocked: (Int, Source) -> Bool = { _, _ in true }
     ) throws -> [Card] {
         let recipe = CompiledRecipe(
             FeedRecipe(
@@ -56,7 +57,7 @@ final class RecipeRotationTests: SelectionTestCase {
                 lanes: shares.enumerated().map { .init(name: "\($0)", share: $1, from: .init(topic: ["lane\($0)"])) },
                 prefer: prefer, discovery: discovery
             ),
-            sources: try sources.map {
+            sources: try (sources + unread).map {
                 RecipeSource(
                     key: try sourceKey($0.name).catalogIdentity, title: $0.name, region: "global", media: $0.media,
                     topic: "lane\($0.lane)"
@@ -319,6 +320,24 @@ final class RecipeRotationTests: SelectionTestCase {
         let plain = try video(0), weighed = try video(1.5)
         XCTAssertEqual(weighed, plain, accuracy: 10)
         XCTAssertGreaterThan(weighed, plain)
+    }
+
+    /// The preferred sources were asked first, so there are more of them than in the lane. That is their push already.
+    func testAPoolThatAlreadyLeansIsNotPushedAgain() throws {
+        let sources = many(150, lane: 0) + many(150, lane: 0, media: "video")
+        func video(besides unread: [Source], of sources: [Source]) throws -> Int {
+            let logs = try (0..<5).map {
+                try scroll([1], sources, prefer: ["media:video": 1.5], seed: "\($0)", unread: unread)
+            }
+            return logs.joined().count { $0.media == "video" } / 5
+        }
+        // e to the 4.05 times 1 in 50 is about as much as the rest: half of a draw among all of them, and of the pool.
+        let unread = many(8_850, lane: 0, days: 1) + many(34, lane: 0, media: "video", days: 1)
+        XCTAssertEqual(try video(besides: unread, of: sources), 50, accuracy: 12)
+        // The same lane, with a pool that came from elsewhere: here the page does what asking did not.
+        let plain = many(1_000, lane: 0) + many(100, lane: 0, media: "video")
+        XCTAssertGreaterThan(try video(besides: unread, of: plain), 25, "1 in 11 of the pool")
+        XCTAssertGreaterThan(try video(besides: [], of: sources), 90)
     }
 
     func testNewsComesBeforeOldNews() throws {

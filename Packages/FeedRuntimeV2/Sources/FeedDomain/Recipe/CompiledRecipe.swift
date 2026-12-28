@@ -71,6 +71,8 @@ public struct CompiledRecipe: Sendable {
         public let share: Double
         /// How much a preference weighs against chance.
         public let strength: Double
+        /// What a draw among all the sources of the lane brings on average, in preference.
+        public let leaning: Double
         /// False when the reader said how much of a format they want here.
         public let alternatesKinds: Bool
         /// Sources that enter by themselves; only an excluded word still drops one of their stories. A source whose
@@ -162,6 +164,11 @@ public struct CompiledRecipe: Sendable {
 
             let prefer = recipe.prefer.merging(lane.prefer, uniquingKeysWith: +).filter { $0.value != 0 }
             let discovery = lane.discovery ?? recipe.discovery ?? 0.5
+            let strength = 5 * (1 - discovery) + 0.2
+            let weights = RecipeWeights(prefer, facts)
+            let leaning = prefer.isEmpty ? 0 : Self.leaning(
+                of: [whole, byStory].joined().map { weights.sum(for: $0, facts) }, strength: strength
+            )
             var key = lane.name, copy = 1
             while !keys.insert(key).inserted {
                 copy += 1
@@ -169,13 +176,13 @@ public struct CompiledRecipe: Sendable {
             }
             lanes.append(Lane(
                 key: key, name: lane.name, share: total > 0 ? lane.share / total : 0,
-                strength: 5 * (1 - discovery) + 0.2,
+                strength: strength, leaning: leaning,
                 alternatesKinds: !prefer.keys.contains { $0.hasPrefix("media:") },
                 whole: keySet(whole), byStory: keySet(byStory), dedicated: keySet(dedicated)
             ))
             rules.append(Rule(
                 accepted: accepted, refused: refused, refusedWords: refusedWords, verdicts: verdicts,
-                weights: RecipeWeights(prefer, facts)
+                weights: weights
             ))
         }
 
@@ -215,6 +222,26 @@ public struct CompiledRecipe: Sendable {
     /// The weights of the feed and of the lane that the source answers to, added up.
     public func preference(of sourceKey: String, in lane: Int) -> Double {
         facts.index[sourceKey].map { rules[lane].weights.sum(for: $0, facts) } ?? 0
+    }
+
+    /// The average preference of what is drawn, when the odds of each source are e to `strength` times its own.
+    public static func leaning(of preferences: [Double], strength: Double) -> Double {
+        var sum = 0.0, odds = 0.0
+        for preference in preferences {
+            let mine = exp(strength * preference)
+            sum += mine * preference
+            odds += mine
+        }
+        return odds > 0 ? sum / odds : 0
+    }
+
+    /// The luck of one of `count` sources that are preferred as much, best first. Picking the highest sum of a weight and
+    /// this is a draw with odds of e to the weight. Equals share the luck out evenly instead of each trying its own, so
+    /// that even a few picks lean as much as the preferences say.
+    ///
+    /// - Parameter start: a number between 0 and 1 for all of them, by chance.
+    public static func luck(_ index: Int, of count: Int, start: Double) -> Double {
+        -log(-log1p(-(Double(index) + min(max(start, 0x1p-30), 1 - 0x1p-30)) / Double(count)))
     }
 
     private static func verdict(
