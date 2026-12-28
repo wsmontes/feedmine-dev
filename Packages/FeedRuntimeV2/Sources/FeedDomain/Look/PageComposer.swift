@@ -9,7 +9,9 @@ public enum PageComposer {
     ///   - stories: in order of arrival. What does not come out is offered again in the next call.
     ///   - after: the last pages already published, oldest first. Twenty are enough.
     ///   - screensRead: how many screens those and all before them take.
-    ///   - limit: the most stories to use. Fewer come out when the next page would be a rule's and does not fit.
+    ///   - limit: how many stories to use; fewer come out only when there are no more. Best 24 or above: what waits is
+    ///     offered again with nothing said of how long it waited, so a story that few forms take may be left behind for
+    ///     up to 5 calls with 24, 27 with 12 and 63 with 5.
     ///   - variesForLearning: one page in ten takes the second best form, so that there is something to compare.
     public static func compose(
         _ stories: [StoryFacts], after: [PageRecord], screensRead: Double, limit: Int, seed: UInt64,
@@ -78,7 +80,7 @@ private struct PageLayout {
         var met: [Int: Set<Int>] = [:]
         while room > 0 {
             let window = material.window()
-            guard let next = next(in: window, variesForLearning: variesForLearning) else { break }
+            guard let next = next(in: window, variesForLearning: variesForLearning) ?? material.wayOut else { break }
             let look = material.looks[next.look], choice = look.choices[next.choice]
             let form = choice.page(for: material.stories[next.stories[0]], isMagazine: look.isMagazine)
             if next.asked > 0 {
@@ -93,16 +95,14 @@ private struct PageLayout {
             room -= next.stories.count
             material.take(next.stories, from: window)
         }
-        // A rule whose page did not fit any more is not one without stories.
-        let rest = material.window()
+        // A rule whose page may come in another call is not one without stories.
         var unmet: [Int: [Int]] = [:]
         return laid.map { entry in
             var page = entry.page
             let look = material.looks[entry.look].look
             if !look.rules.isEmpty {
                 page.unmetRules = unmet[entry.look] ?? {
-                    let kept = met[entry.look, default: []]
-                        .union(material.rulesWithMaterial(of: entry.look, in: rest))
+                    let kept = met[entry.look, default: []].union(material.rulesWithMaterial(of: entry.look))
                     return look.rules.indices.filter { !kept.contains($0) }
                 }()
                 unmet[entry.look] = page.unmetRules

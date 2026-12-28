@@ -74,7 +74,8 @@ enum LookStories {
             base: .cards,
             rules: [
                 .init(when: .init(picture: ["own"], shows: ["face"]), use: ["faces"]),
-                .init(when: .init(media: ["audio"]), use: ["duration-bars", "records"]),
+                .init(when: .init(topic: ["science"]), use: ["card"]),
+                .init(when: .init(media: ["audio"]), use: ["duration-bars", "records", "card"]),
                 .init(when: .init(topic: ["books"]), use: ["shelf", "object"]),
             ],
             custom: ["faces": faces]

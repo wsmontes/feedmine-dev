@@ -138,21 +138,35 @@ public struct StoryFacts: Hashable, Sendable {
 
 extension StoryCondition {
     public func accepts(_ story: StoryFacts) -> Bool {
-        withPlainNames.holds(for: story, called: story.plainNames)
+        PreparedCondition(self).holds(for: story, called: story.plainNames)
+    }
+}
+
+/// Index names once. A story has few possible names, a condition may have hundreds.
+struct PreparedCondition: Sendable {
+    private let condition: StoryCondition
+    private let names: Set<String>
+    private let all, any, negated: [PreparedCondition]
+
+    init(_ condition: StoryCondition) {
+        self.condition = condition
+        names = Set(condition.names.map(RecipeWords.normalized))
+        all = condition.all.map(Self.init)
+        any = condition.any.map(Self.init)
+        negated = condition.not.map { [Self($0)] } ?? []
     }
 
-    /// With `names` as they are compared, so that a long list is prepared once and not for each story.
-    var withPlainNames: StoryCondition {
-        var plain = self
-        plain.names = names.map(RecipeWords.normalized)
-        plain.all = all.map(\.withPlainNames)
-        plain.any = any.map(\.withPlainNames)
-        plain.not = not?.withPlainNames
-        return plain
-    }
-
-    /// - Parameter called: `plainNames` of the story. This condition is one that `withPlainNames` returned.
     func holds(for story: StoryFacts, called: [String]) -> Bool {
+        (names.isEmpty || called.contains(where: names.contains))
+            && condition.matchesFields(of: story)
+            && all.allSatisfy { $0.holds(for: story, called: called) }
+            && (any.isEmpty || any.contains { $0.holds(for: story, called: called) })
+            && !(negated.first?.holds(for: story, called: called) ?? false)
+    }
+}
+
+extension StoryCondition {
+    fileprivate func matchesFields(of story: StoryFacts) -> Bool {
         (topic.isEmpty || topic.contains { Self.topic(story.topic, isIn: $0) })
             && (media.isEmpty || media.contains(story.media))
             && (picture.isEmpty || picture.contains(story.pictureKind.rawValue))
@@ -161,10 +175,6 @@ extension StoryCondition {
             && (titleUnder.map { story.title.count < $0 } ?? true)
             && (longerThan.map { (story.minutes ?? 0) > $0 } ?? true)
             && (shows.isEmpty || shows.contains(where: story.shows))
-            && (names.isEmpty || names.contains(where: called.contains))
-            && all.allSatisfy { $0.holds(for: story, called: called) }
-            && (any.isEmpty || any.contains { $0.holds(for: story, called: called) })
-            && !(not?.holds(for: story, called: called) ?? false)
     }
 
     /// A topic holds its subtopics.

@@ -5,7 +5,7 @@ struct PreparedLook {
     struct Rule {
         /// Its place in the look.
         let index: Int
-        let when: StoryCondition
+        let when: PreparedCondition
         /// Positions in `choices`.
         let use: [Int]
     }
@@ -20,7 +20,7 @@ struct PreparedLook {
     let rules: [Rule]
 
     /// - Parameter limit: a form of more stories than this cannot come out at all.
-    init(_ look: FeedLook, limit: Int) {
+    init(_ look: FeedLook, limit: Int, conditions: [PreparedCondition]? = nil) {
         self.look = look
         isMagazine = look.base != .cards
         let banned = Set(look.never).subtracting([PageForm.card])
@@ -34,7 +34,7 @@ struct PreparedLook {
         }
         rules = look.rules.enumerated().compactMap { index, rule in
             let use = choices.indices.filter { rule.use.contains(choices[$0].key) }
-            return use.isEmpty ? nil : Rule(index: index, when: rule.when.withPlainNames, use: use)
+            return use.isEmpty ? nil : Rule(index: index, when: conditions?[index] ?? PreparedCondition(rule.when), use: use)
         }
     }
 
@@ -94,6 +94,41 @@ struct PageMaterial {
     private(set) var overtaken: [Int]
     private let limit: Int
     /// Of the stories up to where the pages have looked so far.
+    // Several lanes can inherit the same long list. Compare the shared arrays separately, and
+    // resolve the names of their forms in the lane, where a form may have been banned.
+    private struct RuleSet {
+        let rules: [FeedLook.Rule]
+        let conditions: [PreparedCondition]
+    }
+
+    private struct LookKey: Hashable {
+        let settings: FeedLook
+        let rules: Int
+        let custom: Int
+    }
+
+    private var ruleSets: [RuleSet] = []
+    private var customSets: [[String: CustomForm]] = []
+    private var knownLooks: [LookKey: Int] = [:]
+    var ruleSetCount: Int { ruleSets.count }
+
+    private mutating func index(of look: FeedLook) -> Int {
+        let rules = ruleSets.firstIndex { $0.rules == look.rules } ?? ruleSets.count
+        if rules == ruleSets.count {
+            ruleSets.append(RuleSet(rules: look.rules, conditions: look.rules.map { PreparedCondition($0.when) }))
+        }
+        let custom = customSets.firstIndex(of: look.custom) ?? customSets.count
+        if custom == customSets.count { customSets.append(look.custom) }
+        var settings = look
+        settings.rules = []
+        settings.custom = [:]
+        let key = LookKey(settings: settings, rules: rules, custom: custom)
+        if let index = knownLooks[key] { return index }
+        knownLooks[key] = looks.count
+        looks.append(PreparedLook(look, limit: limit, conditions: ruleSets[rules].conditions))
+        return looks.count - 1
+    }
+
     private var readings: [Reading] = []
     private var names: [String: Int] = [:]
 
@@ -138,8 +173,7 @@ struct PageMaterial {
     private mutating func read(through last: Int) {
         while readings.count <= last {
             let story = stories[readings.count]
-            let look = looks.firstIndex { $0.look == story.look } ?? looks.count
-            if look == looks.count { looks.append(PreparedLook(story.look, limit: limit)) }
+            let look = index(of: story.look)
             let prepared = looks[look], called = story.plainNames
             readings.append(Reading(
                 look: look, source: number(of: story.source), topic: story.topic.map { number(of: $0) },
@@ -172,10 +206,11 @@ struct PageMaterial {
                 let count = prepared.choices[index].page.count, pool = pools[index]
                 guard count <= room else { return [] }
                 guard prepared.isMagazine else {
-                    let page = pool.asked.isEmpty ? pool.free : pool.asked
-                    guard page.count >= count, page[0] == head else { return [] }
-                    let asked = pool.asked.isEmpty ? 0 : count
-                    return [Candidate(look: look, choice: index, stories: Array(page.prefix(count)), asked: asked)]
+                    // A rule further down the queue says nothing about its head.
+                    let isAsked = pool.asked.first == head, page = isAsked ? pool.asked : pool.free
+                    guard page.count >= count, page.first == head else { return [] }
+                    let stories = Array(page.prefix(count))
+                    return [Candidate(look: look, choice: index, stories: stories, asked: isAsked ? count : 0)]
                 }
                 var found: [Candidate] = []
                 if !pool.asked.isEmpty {
@@ -198,10 +233,19 @@ struct PageMaterial {
         }
     }
 
-    /// The rules, by their place in the look, that a page could still be made for.
-    func rulesWithMaterial(of look: Int, in window: ArraySlice<Int>) -> Set<Int> {
+    /// The first story waiting, as a card. It asks for nothing, so no queue is ever left without a next page.
+    var wayOut: Candidate? {
+        guard let head = queue.first else { return nil }
+        let look = readings[head].look
+        guard let card = looks[look].choices.firstIndex(where: { $0.key == PageForm.card }) else { return nil }
+        return Candidate(look: look, choice: card, stories: [head], asked: 0)
+    }
+
+    /// The rules, by their place in the look, that a page could still be made for, however far the stories are.
+    mutating func rulesWithMaterial(of look: Int) -> Set<Int> {
+        if let last = queue.last { read(through: last) }
         let prepared = looks[look]
-        return Set(pools(of: look, in: window).flatMap(\.asked).compactMap { story in
+        return Set(pools(of: look, in: queue[...]).flatMap(\.asked).compactMap { story in
             readings[story].rule.map { prepared.rules[$0].index }
         })
     }

@@ -77,7 +77,7 @@ public struct PageRecord: Hashable, Codable, Sendable {
 struct FormChoice: Sendable {
     let page: PageForm
     let weight: Double
-    let needs: StoryCondition
+    let needs: PreparedCondition
 
     var key: String { page.key }
 
@@ -89,7 +89,7 @@ struct FormChoice: Sendable {
             isPictureLed: custom.picture != .noPicture, custom: custom
         )
         weight = custom.weight ?? 0
-        needs = (custom.needs ?? StoryCondition()).withPlainNames
+        needs = PreparedCondition(custom.needs ?? StoryCondition())
     }
 
     /// Whether the story can be drawn this way, whatever a rule says.

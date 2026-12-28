@@ -78,7 +78,7 @@ final class PageComposerTests: XCTestCase {
                     let window = Array(waiting.prefix(60))
                     let pages = compose(window, after: after.suffix(20), screens: screens, limit: 24, seed: seed)
                     let used = Set(pages.flatMap(\.stories))
-                    XCTAssertTrue((20...24).contains(used.count), "\(name), \(seed): \(used.count)")
+                    XCTAssertEqual(used.count, 24, "\(name), \(seed)")
                     for story in window { calls[story.id, default: 0] += 1 }
                     after += pages.map { record($0, all) }
                     screens += pages.map(\.form.height).reduce(0, +)
@@ -190,6 +190,39 @@ final class PageComposerTests: XCTestCase {
         }
     }
 
+    /// "Compacta" asks for almost the same strength all along.
+    func testCompactOpensAlmostAsStrongAsItGoesOn() {
+        let compact = LookStories.looks.first { $0.name == "compact" }!.look
+        for seed in 1...6 as ClosedRange<UInt64> {
+            let pages = compose(LookStories.arrive(LookStories.mixed, seed: seed, look: compact), seed: seed)
+            XCTAssertGreaterThanOrEqual(energy(pages, 0..<4), energy(pages, 8..<60) - 0.03, "seed \(seed)")
+        }
+    }
+
+    func testTheStrengthWantedAtEachPoint() {
+        var look = FeedLook.magazine
+        look.boldness = 0.6
+        look.rhythm = .init(opening: 0.8, rest: 0.4, settleAfter: 4, peakEvery: 10)
+        func strength(_ screen: Double) -> Double { PreparedLook(look, limit: 24).strength(at: screen) }
+        // At 0.6 of boldness the numbers are those of the recipe.
+        for screen in [0, 2, 3.99] { XCTAssertEqual(strength(screen), 0.8, accuracy: 1e-9) }
+        // Then it starts half way and goes down for six screens.
+        XCTAssertEqual(strength(4), 0.6, accuracy: 1e-9)
+        XCTAssertEqual(strength(7), 0.5, accuracy: 1e-9)
+        for screen in [10, 12.9, 14, 22] { XCTAssertEqual(strength(screen), 0.4, accuracy: 1e-9) }
+        // The last screen of every ten.
+        for screen in [13.1, 23.5, 33.9] { XCTAssertEqual(strength(screen), 0.76, accuracy: 1e-9) }
+        look.rhythm.peakEvery = 0
+        XCTAssertEqual(strength(13.5), 0.4, accuracy: 1e-9)
+        look.rhythm.settleAfter = 0
+        XCTAssertEqual(strength(0), 0.6, accuracy: 1e-9)
+        look.boldness = 0
+        XCTAssertEqual(strength(20), 0.22, accuracy: 1e-9)
+        look.boldness = 1
+        look.rhythm = .init(opening: 1, rest: 1, settleAfter: 4, peakEvery: 10)
+        XCTAssertEqual(strength(20), 1, accuracy: 1e-9)
+    }
+
     func testARhythmWithoutPeaksOrOpening() {
         var look = FeedLook.magazine
         look.rhythm = .init(opening: 0, rest: 0, settleAfter: 0, peakEvery: 0)
@@ -220,6 +253,72 @@ final class PageComposerTests: XCTestCase {
                 XCTAssertTrue(pages.allSatisfy { $0.form.count <= count }, material)
             }
         }
+    }
+
+    // MARK: - The controls
+
+    /// The mean of `measure` over the first 120 stories of six arrivals.
+    private func mean(
+        _ change: (inout FeedLook) -> Void, _ measure: ([LaidPage], [StoryFacts]) -> Double
+    ) -> Double {
+        var look = FeedLook.magazine
+        change(&look)
+        return Self.arrivals.enumerated().map { index, stories in
+            let stories = stories.wearing(look)
+            return measure(compose(stories, limit: 120, seed: UInt64(index)), stories)
+        }.reduce(0, +) / Double(Self.arrivals.count)
+    }
+
+    private static let arrivals = (1...6 as ClosedRange<UInt64>).map { LookStories.arrive(LookStories.mixed, seed: $0) }
+
+    func testImageBringsPagesLedByPictures() {
+        func share(_ pages: [LaidPage], _: [StoryFacts]) -> Double {
+            Double(pages.count(where: \.form.isPictureLed)) / Double(pages.count)
+        }
+        let low = mean({ $0.image = 0 }, share), high = mean({ $0.image = 1 }, share)
+        XCTAssertGreaterThan(high - low, 0.1, "\(low) and \(high)")
+    }
+
+    func testDensityBringsMoreStoriesToAPage() {
+        func each(_ pages: [LaidPage], _: [StoryFacts]) -> Double { 120 / Double(pages.count) }
+        let low = mean({ $0.density = 0 }, each), high = mean({ $0.density = 1 }, each)
+        XCTAssertGreaterThan(high - low, 0.35, "\(low) and \(high)")
+    }
+
+    func testVarietyKeepsAFormAwayForLonger() {
+        /// How many of the returns come within three pages: the ones a reader notices.
+        func early(_ pages: [LaidPage], _: [StoryFacts]) -> Double {
+            var last: [String: Int] = [:], distances: [Int] = []
+            for (index, page) in pages.enumerated() {
+                if let before = last[page.form.key] { distances.append(index - before) }
+                last[page.form.key] = index
+            }
+            return Double(distances.count { $0 <= 3 }) / Double(max(1, distances.count))
+        }
+        let low = mean({ $0.variety = 0 }, early), high = mean({ $0.variety = 1 }, early)
+        XCTAssertGreaterThan(low - high, 0.1, "\(low) and \(high)")
+    }
+
+    func testStrengthFollowsBoldnessAndRhythm() {
+        func opening(_ pages: [LaidPage], _: [StoryFacts]) -> Double { energy(pages, 0..<4) }
+        func middle(_ pages: [LaidPage], _: [StoryFacts]) -> Double { energy(pages, 8..<100) }
+        func all(_ pages: [LaidPage], _: [StoryFacts]) -> Double { energy(pages, 0..<100) }
+        // The energies of the nine forms are close to each other, so the differences are small.
+        XCTAssertGreaterThan(mean({ $0.boldness = 1 }, all) - mean({ $0.boldness = 0 }, all), 0.01)
+        XCTAssertGreaterThan(
+            mean({ $0.rhythm.opening = 1 }, opening) - mean({ $0.rhythm.opening = 0.1 }, opening), 0.08
+        )
+        XCTAssertGreaterThan(mean({ $0.rhythm.rest = 1 }, middle) - mean({ $0.rhythm.rest = 0 }, middle), 0.012)
+    }
+
+    func testReachIsHowFarAheadAPageLooks() {
+        func ahead(_ pages: [LaidPage], _ stories: [StoryFacts]) -> Double {
+            let place = Dictionary(uniqueKeysWithValues: stories.enumerated().map { ($1.id, $0) })
+            return Double(pages.flatMap(\.stories).enumerated().map { place[$1]! - $0 }.max() ?? 0)
+        }
+        XCTAssertEqual(mean({ $0.reach = 1 }, ahead), 0)
+        XCTAssertEqual(mean({ $0.reach = 5 }, ahead), 4)
+        XCTAssertGreaterThan(mean({ $0.reach = 60 }, ahead), 30)
     }
 
     // MARK: - The pictures
@@ -338,6 +437,16 @@ final class PageComposerTests: XCTestCase {
         }
     }
 
+    /// The stories of a rule may be too far down the queue for this call.
+    func testARuleWithStoriesFurtherDownIsNotReported() {
+        for base in FeedLook.Base.allCases {
+            var look: FeedLook = base == .cards ? .cards : .magazine
+            look.rules = [.init(when: .init(media: ["audio"]), use: ["duration-bars"])]
+            let stories = (1...120).map { story($0, media: $0 > 90 ? "audio" : "text", minutes: 10, look: look) }
+            for page in compose(stories, limit: 24) { XCTAssertEqual(page.unmetRules, []) }
+        }
+    }
+
     /// A story with a rule waits for its form while there is material for it.
     func testARuleIsKeptWhileThereIsMaterial() {
         var look = FeedLook.magazine
@@ -434,6 +543,95 @@ final class PageComposerTests: XCTestCase {
         }
     }
 
+    /// A rule may ask for the card itself, and then the stories before its own still need theirs.
+    func testARuleForTheCardLeavesNoFeedEmpty() {
+        func check(_ count: Int64, audio: Int64, _ rules: [FeedLook.Rule], line: UInt = #line) {
+            let look = FeedLook(base: .cards, rules: rules)
+            let pages = compose((1...count).map {
+                story($0, media: $0 == audio ? "audio" : "text", minutes: 10, look: look)
+            })
+            XCTAssertEqual(pages.flatMap(\.stories).sorted(), Array(1...count), line: line)
+            XCTAssertEqual(pages.first?.stories.first, 1, line: line)
+        }
+        check(8, audio: 3, [.init(when: .init(media: ["audio"]), use: ["card"])])
+        check(8, audio: 3, [.init(when: .init(media: ["audio"]), use: ["duration-bars", "card"])])
+        check(30, audio: 25, [.init(when: .init(media: ["audio"]), use: ["card"])])
+        check(8, audio: 3, [
+            .init(when: .init(media: ["audio"]), use: ["card"]), .init(when: .init(titleOver: 400), use: ["dates"]),
+        ])
+        check(5, audio: 3, [
+            .init(when: .init(media: ["audio"]), use: ["card"]), .init(when: .init(), use: ["title-columns"]),
+        ])
+    }
+
+    func testLaterCardRuleLeavesTheHeadAnOrdinaryCandidate() {
+        let rule = FeedLook.Rule(when: .init(media: ["audio"]), use: ["card"])
+        let look = FeedLook(base: .cards, rules: [rule])
+        let stories = [story(1, look: look), story(2, media: "audio", look: look)]
+        var material = PageMaterial(stories, limit: 6)
+        let window = material.window()
+        let choices = material.candidates(in: window, room: 6)
+        XCTAssertEqual(choices.map(\.stories), [[0]])
+        XCTAssertEqual(choices.map(\.asked), [0])
+        material.take([0], from: window)
+        let rest = material.window()
+        XCTAssertEqual(material.candidates(in: rest, room: 5).map(\.asked), [1])
+    }
+
+    func testSharedRulesArePreparedOnceButResolvedForEachLane() {
+        let rule = FeedLook.Rule(
+            when: .init(any: [.init(names: ["Café"]), .init(names: ["Jornal"])]), use: ["local"]
+        )
+        let common = FeedLook(base: .cards, rules: [rule], custom: ["local": .init(picture: .noPicture)])
+        let barred = FeedLook(never: ["local"]).filled(over: common)
+        let other = FeedLook(rules: [.init(when: .init(names: ["Other"]), use: ["local"])]).filled(over: common)
+        let stories = [common, barred, other, common].enumerated().map {
+            story(Int64($0 + 1), source: "CAFE - rádio", look: $1)
+        }
+        var material = PageMaterial(stories, limit: 24)
+        _ = material.window()
+        XCTAssertEqual(material.looks.count, 3)
+        XCTAssertEqual(material.ruleSetCount, 2)
+        let pages = compose(stories)
+        XCTAssertEqual(pages.map(\.form.key), ["local", "card", "card", "local"])
+        XCTAssertEqual(pages.map(\.unmetRules), [[], [0], [0], []])
+    }
+
+    func testAQueueAlwaysGivesPages() {
+        var chance = SplitMix(state: 9)
+        func any<Value>(_ values: [Value]) -> Value { values[Int(chance.next() % UInt64(values.count))] }
+        let conditions: [StoryCondition] = [
+            .init(), .init(media: ["audio"]), .init(topic: ["science"]), .init(picture: ["own"]), .init(shows: ["face"]),
+            .init(titleUnder: 40), .init(not: .init(media: ["text"])),
+        ]
+        let forms = PageForm.drawn.map(\.key) + ["plates", "own-a", "own-b"]
+        for _ in 0..<1500 {
+            let looks = (0..<any([1, 1, 2, 3])).map { _ in
+                FeedLook(
+                    base: any([.cards, .cards, .magazine]), reach: any([1, 5, 60]),
+                    never: (0..<any([0, 0, 1, 3])).map { _ in any(forms) },
+                    rules: (0..<any([0, 1, 2, 4])).map { _ in
+                        .init(when: any(conditions), use: (0..<any([1, 2])).map { _ in any(forms) })
+                    },
+                    custom: [
+                        "own-a": CustomForm(count: any([1, 5, 6])),
+                        "own-b": CustomForm(count: any([2, 6]), picture: .noPicture, needs: any(conditions)),
+                    ]
+                )
+            }
+            let start = Int(chance.next() % 300), count = any([1, 2, 7, 40]), limit = any([6, 7, 24])
+            let stories = LookStories.mixed[start..<(start + count)].map {
+                var story = $0
+                story.look = any(looks)
+                return story
+            }
+            let shown = compose(stories, limit: limit).flatMap(\.stories)
+            // No stop while there is a story and room for its card.
+            XCTAssertEqual(shown.count, min(limit, count))
+            XCTAssertEqual(Set(shown).count, shown.count)
+        }
+    }
+
     // MARK: - Odd input
 
     func testAnEmptyQueueHasNoPages() {
@@ -452,9 +650,9 @@ final class PageComposerTests: XCTestCase {
             let magazine = compose(LookStories.arrive(LookStories.mixed, seed: 4), limit: limit)
             XCTAssertEqual(magazine.flatMap(\.stories).count, limit)
         }
-        // With a page already made, a rule's stories wait for the next call instead of losing their form.
+        // No room left for the rule's page: the rest of the limit is cards.
         let pages = compose((1...12).map { story($0, look: look) }, limit: 6)
-        XCTAssertEqual(pages.map(\.stories), [[1, 2, 3, 4]])
+        XCTAssertEqual(pages.map(\.stories), [[1, 2, 3, 4], [5], [6]])
         XCTAssertEqual(pages[0].unmetRules, [])
     }
 
