@@ -1689,7 +1689,7 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         XCTAssertEqual(first.first?.catalogKey, whale.id)
         let preferred = Set(sources.prefix(40).map(\.id))
         let then = first[1...40].count { preferred.contains($0.catalogKey) }
-        XCTAssertGreaterThan(then, 13, "then mostly the preferred, 13 % of the others")
+        XCTAssertGreaterThanOrEqual(then, 20, "then mostly the preferred, 13 % of the others")
         XCTAssertLessThan(then, 40, "a preference never keeps the others waiting until its own run out")
 
         let hour: Int64 = 3_600_000, now = 100 * hour

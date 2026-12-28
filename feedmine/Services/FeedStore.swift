@@ -196,7 +196,14 @@ final class FeedStore {
 
     /// Read here and now, because the first plan of the feed has to name it.
     private func readActiveRecipe() {
-        activeRecipe = activePreset.curatedFeedID.flatMap { curatedFeedStore.recipe(id: $0) }
+        do {
+            activeRecipe = try activePreset.curatedFeedID.flatMap { try curatedFeedStore.recipe(id: $0) }
+        } catch {
+            Log.db.error("The open feed could not be read, the general one opens: \(error)")
+            activeRecipe = nil
+            // Without its recipe it would be the general feed under its name. The settings keep the reader's choice.
+            activePreset = .opening
+        }
     }
 
     /// Precomputed dictionary of source URL → scoring multiplier for the
@@ -4138,6 +4145,8 @@ final class FeedStore {
         cachedTaxonomyNodeIDs = []
         cachedTaxonomyShape = -1
         cachedTaxonomyFeedURLs = []
+        // Without the reader's, the languages are the feed's own again.
+        speakTheRecipesLanguages()
         scheduleFilterPersistence(generation: generation)
 
         progressiveFetchTask?.cancel()
@@ -5030,6 +5039,8 @@ final class FeedStore {
         }
         activePreset = preset
         Settings.activePreset = preset
+        // Another one when the feed could not be read.
+        let preset = activePreset
         speakTheRecipesLanguages()
         // Update presentation mode for the new preset
         switch preset {
@@ -5322,7 +5333,13 @@ final class FeedStore {
             // Collections use exclusive filtering, not scoring — no multipliers needed
             presetMultipliers = [:]
         case .curatedFeed(let curatedFeedID, _):
-            guard (try? await curatedFeedStore.curatedFeed(id: curatedFeedID)) != nil else {
+            var isGone = false
+            do {
+                isGone = try await curatedFeedStore.curatedFeed(id: curatedFeedID) == nil
+            } catch {
+                Log.db.error("Curated feed \(curatedFeedID) could not be looked up and stays open: \(error)")
+            }
+            guard !isGone else {
                 if activePreset == targetPreset {
                     activePreset = .everything
                     Settings.activePreset = .everything

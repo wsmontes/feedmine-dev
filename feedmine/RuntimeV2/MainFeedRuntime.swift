@@ -903,7 +903,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             await full.watch(
                 descriptors: launch.descriptors,
                 sources: launch.facts,
-                recipe: launch.recipe
+                recipe: launch.recipe,
+                for: launch.rule
             ) { [weak self] report in
                 guard let self else { return }
                 // Together, in one turn: the state and the report the loading surface's statement is

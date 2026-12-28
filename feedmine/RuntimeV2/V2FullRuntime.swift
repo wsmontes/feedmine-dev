@@ -328,35 +328,62 @@ struct RuntimeSupplyOffer: RunwaySupplyObserving {
 /// as cancelled rather than crashing.
 /// The catalogue entries the reader's filters are decided against. `nil` until the catalogue is watched.
 private final class SourceFacts: Sendable {
-    private let lock = NSLock()
-    nonisolated(unsafe) private var sources: [String: FeedSource]?
-    /// The one before stays: a page of it may still be on its way.
-    nonisolated(unsafe) private var recipes: [RecipeOfFeed] = []
+    /// Sources and recipe worked out together, for one choice of feed and filters.
+    private struct Known {
+        let rule: ReaderFilterRule
+        let sources: [String: FeedSource]
+        let recipe: RecipeOfFeed?
+    }
 
-    func store(_ sources: [String: FeedSource], recipe: RecipeOfFeed? = nil) {
+    private let lock = NSLock()
+    nonisolated(unsafe) private var known: Known?
+    /// The recipe before stays: a page of it may still be on its way. Its sources do not, as the reader may have
+    /// turned one off since.
+    nonisolated(unsafe) private var recipeBefore: RecipeOfFeed?
+
+    func store(_ sources: [String: FeedSource], recipe: RecipeOfFeed?, for rule: ReaderFilterRule) {
         lock.lock()
         defer { lock.unlock() }
-        self.sources = sources
-        guard let recipe else { return }
-        recipes = recipes.filter { $0.identity != recipe.identity }.suffix(1) + [recipe]
+        if let last = known?.recipe, last.identity != recipe?.identity { recipeBefore = last }
+        known = Known(rule: rule, sources: sources, recipe: recipe)
     }
 
     func recipe(of plan: FeedPlan) -> CompiledRecipe? {
         lock.lock()
         defer { lock.unlock() }
-        return recipes.last { $0.identity == plan.presetIdentity }?.compiled
+        return [known?.recipe, recipeBefore].compactMap { $0 }.first { $0.identity == plan.presetIdentity }?.compiled
     }
 
-    /// Whether there is what it takes to compose the plan. A feed never opens without its own recipe: that would be a
-    /// page of another feed.
+    /// Whether there is what it takes to compose the plan. A feed never opens with the sources or the recipe of
+    /// another: that would be a page of neither.
     func allow(_ plan: FeedPlan) -> Bool {
-        current() != nil && (!ReaderFilterRule(plan: plan).isRecipe || recipe(of: plan) != nil)
+        lock.lock()
+        defer { lock.unlock() }
+        return known.map { Self.serves($0, plan) } ?? false
+    }
+
+    /// The sources of the plan, `nil` when there are none of any feed yet.
+    func sources(of plan: FeedPlan) throws -> [String: FeedSource]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let known else { return nil }
+        guard Self.serves(known, plan) else { throw ReaderFilterRule.CatalogueNotLoaded() }
+        return known.sources
+    }
+
+    private static func serves(_ known: Known, _ plan: FeedPlan) -> Bool {
+        // The posts of a bookmark box are stored: it asks nothing of the sources.
+        guard plan.subjectSelection == nil else { return true }
+        let rule = ReaderFilterRule(plan: plan)
+        // Without a recipe on either side the sources at hand are of the catalogue, and the filters go over them.
+        guard rule.isRecipe || known.rule.isRecipe else { return true }
+        return known.rule == rule && (!rule.isRecipe || known.recipe?.identity == plan.presetIdentity)
     }
 
     func current() -> [String: FeedSource]? {
         lock.lock()
         defer { lock.unlock() }
-        return sources
+        return known?.sources
     }
 }
 
@@ -548,10 +575,7 @@ final class V2FullRuntime {
             // The runtime is handed only the sources the reader lets in, so a stored post from any other is
             // one it does not know: turned off, removed, or read once on its own page.
             eligibility: FeedEligibilitySource { [sourceFacts] plan in
-                if ReaderFilterRule(plan: plan.plan).isRecipe, !sourceFacts.allow(plan.plan) {
-                    throw ReaderFilterRule.CatalogueNotLoaded()
-                }
-                return try Self.admission(under: plan, from: sourceFacts.current())
+                try Self.admission(under: plan, from: sourceFacts.sources(of: plan.plan))
             },
             // A video's own record does not say it is one: the feed it came from does.
             kind: { candidate in
@@ -718,6 +742,7 @@ final class V2FullRuntime {
     /// session that restored a local edition keeps it, and one that had nothing to show asks for a
     /// composition now that there is something to compose from.
     ///
+    /// - Parameter rule: the choice `sources` and `recipe` were worked out for, when it may no longer be the one that runs.
     /// - Parameter onWatched: the owner's watch report, stated the moment it exists. It is the loading
     ///   surface's own source (`MainFeedLoadingStatement`), and this is the moment it is written: a
     ///   reader that took it later would read it after the first publication, when the loading surface is
@@ -726,9 +751,12 @@ final class V2FullRuntime {
         descriptors: [V2AcquisitionSourceDescriptor],
         sources: [String: FeedSource] = [:],
         recipe: RecipeOfFeed? = nil,
+        for rule: ReaderFilterRule? = nil,
         onWatched: @MainActor (V2AcquisitionReport) -> Void
     ) async {
-        sourceFacts.store(sources, recipe: recipe)
+        if let rule = rule ?? plan.current().map({ ReaderFilterRule(plan: $0.plan.plan) }) {
+            sourceFacts.store(sources, recipe: recipe, for: rule)
+        }
         report = await acquisition.watch(descriptors)
         onWatched(report)
         guard let session else { return }
@@ -944,7 +972,7 @@ final class V2FullRuntime {
             seed: seed
         ))
         owesPageForPlan = true
-        if let sources { sourceFacts.store(sources, recipe: recipe) }
+        if let sources { sourceFacts.store(sources, recipe: recipe, for: ReaderFilterRule(plan: plan.plan)) }
         if let descriptors { report = await acquisition.watch(descriptors) }
         await settleOnCurrentPlan()
     }

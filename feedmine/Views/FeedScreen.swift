@@ -1562,7 +1562,7 @@ struct FeedScreen: View {
     }
 
     #if INSTRUMENTATION
-    /// A launch with `-recipe`, and the text of one after it, makes a feed of it and leaves it open.
+    /// A launch with `-recipe`, and the text of one after it, makes a feed of it once and leaves it open.
     private func openRecipeOfTheLaunch() async {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "-recipe"), arguments.indices.contains(index + 1),
@@ -1570,7 +1570,9 @@ struct FeedScreen: View {
         do {
             let recipe = try RecipeReader.read(Data(arguments[index + 1].utf8), vocabulary: vocabulary)
             try await Task.sleep(for: .seconds(5))
-            let feed = try await loader.createCuratedFeed(recipe)
+            let made = try await loader.loadCuratedFeeds().first { $0.recipe.digest == recipe.digest }
+            let feed: CuratedFeed
+            if let made { feed = made } else { feed = try await loader.createCuratedFeed(recipe) }
             loader.setActivePreset(.curatedFeed(curatedFeedID: feed.id, curatedFeedName: feed.name))
         } catch {
             FeedMetrics.stopwatch("recipe refused \((error as? RecipeProblems)?.text ?? "\(error)")")

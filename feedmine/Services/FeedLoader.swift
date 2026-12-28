@@ -885,13 +885,20 @@ final class FeedLoader {
             || selectedContentType != .all || hasLanguageSelection
     }
 
+    /// Whether the only filter is the languages the open feed came with.
+    private var showsTheFeedAsMade: Bool {
+        guard let recipe = activeRecipe else { return false }
+        return !hasRegionSelection && !hasTaxonomySelection && selectedContentType == .all
+            && selectedLanguages == Set(recipe.allLanguages)
+    }
+
     /// The reader's filters last as long as the reader is here and four hours more.
     func readerLeft(at now: Date = Date()) {
         if hasExpiringFilters { Settings.filterSetAt = now.timeIntervalSince1970 }
     }
 
     func readerCameBack(at now: Date = Date()) {
-        guard hasExpiringFilters, store.filtersExpired(at: now) else { return }
+        guard hasExpiringFilters, !showsTheFeedAsMade, store.filtersExpired(at: now) else { return }
         TaxonomyStore.shared.clearSelection()
         store.clearAllFilters()
     }

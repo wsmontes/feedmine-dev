@@ -507,6 +507,84 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         await fixture.full.teardown()
     }
 
+    /// Back in a feed, what is at hand is still of the one left: a page made then would lack whole lanes.
+    func testAFeedReopenedWaitsForItsOwnSources() async throws {
+        let everything = FeedRecipe(name: "All", lanes: [lane("All", 1, .init())])
+        let english = FeedRecipe(name: "English", lanes: [lane("English", 1, .init(sources: ["https://feeds.example.test/en.xml"]))])
+        let both = try plan(preset: identity(everything))
+        let fixture = try await RunningFixture(plan: both)
+        defer { fixture.close() }
+        let sources = [fixture.english, fixture.spanish]
+        let first = RecipeOfFeed(
+            identity: identity(everything), compiled: await RecipeCatalogue.compile(everything, sources: sources)
+        )
+        let second = RecipeOfFeed(
+            identity: identity(english), compiled: await RecipeCatalogue.compile(english, sources: sources)
+        )
+        func openEnglish() async throws {
+            await fixture.full.planReplaced(
+                try plan(preset: identity(english)), descriptors: fixture.descriptors,
+                sources: [fixture.english.id: fixture.english], recipe: second
+            )
+        }
+        func shown() throws -> EditorialRevision? {
+            try fixture.repository.activeEdition(for: both.context)?.editorialRevision
+        }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources, recipe: first) { _ in }
+        XCTAssertEqual(try shown(), both.editorialRevision)
+
+        try await openEnglish()
+        fixture.publishNews()
+        await fixture.full.planReplaced(both)
+        XCTAssertNotEqual(try shown(), both.editorialRevision, "a page of this feed from the sources of the other")
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources, recipe: first) { _ in }
+        XCTAssertEqual(try shown(), both.editorialRevision)
+
+        // Its own, but worked out for another choice of filters.
+        try await openEnglish()
+        let spanish = try plan(languages: ["es"], preset: identity(everything))
+        await fixture.full.planReplaced(
+            spanish, descriptors: fixture.descriptors, sources: [fixture.spanish.id: fixture.spanish], recipe: first
+        )
+        XCTAssertEqual(try shown(), spanish.editorialRevision)
+        await fixture.full.planReplaced(both)
+        XCTAssertEqual(try shown(), spanish.editorialRevision, "only the Spanish sources are at hand")
+        await fixture.full.teardown()
+    }
+
+    func testTheMainFeedReopenedWaitsForItsOwnSources() async throws {
+        let main = try plan()
+        let fixture = try await RunningFixture(plan: main)
+        defer { fixture.close() }
+        func shown() throws -> EditorialRevision? {
+            try fixture.repository.activeEdition(for: main.context)?.editorialRevision
+        }
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        XCTAssertEqual(try shown(), main.editorialRevision)
+        let recipe = FeedRecipe(name: "Mine", lanes: [lane("All", 1, .init())])
+        let mine = try plan(preset: identity(recipe))
+        await fixture.full.planReplaced(
+            mine, descriptors: fixture.descriptors, sources: [fixture.english.id: fixture.english],
+            recipe: RecipeOfFeed(
+                identity: identity(recipe), compiled: await RecipeCatalogue.compile(recipe, sources: [fixture.english])
+            )
+        )
+        XCTAssertEqual(try shown(), mine.editorialRevision)
+
+        fixture.publishNews()
+        await fixture.full.planReplaced(main)
+        XCTAssertEqual(try shown(), mine.editorialRevision, "only the sources of the recipe are at hand")
+        await fixture.full.watch(descriptors: fixture.descriptors, sources: fixture.sources) { _ in }
+        XCTAssertEqual(try shown(), main.editorialRevision)
+        await fixture.full.teardown()
+    }
+
+    private final class ReadCount: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func next() -> Int { lock.withLock { count += 1; return count } }
+    }
+
     @MainActor private struct OpenFeed {
         let store: FeedStore
         let loader: FeedLoader
@@ -624,6 +702,79 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertTrue(plan.plan.presetIdentity.hasSuffix("|" + open.feed.recipe.digest))
     }
 
+    /// Another page under the name of the feed would pass for the feed.
+    func testAFeedThatCannotBeReadIsNotOpenUnderItsName() async throws {
+        let user = try UserStateStore(inMemory: true)
+        let open = try await openFeed(twoLanes, userState: user)
+        let mine = open.store.activePreset
+        try await user.db.write { try $0.execute(sql: "ALTER TABLE curated_feed RENAME TO kept") }
+        await open.store.rebuildPresetMultipliers()
+        XCTAssertEqual(open.store.activePreset, mine, "a feed that could not be read is not one that is gone")
+        XCTAssertEqual(Settings.activePreset, mine)
+
+        let reopened = FeedLoader(store: try FeedStore(inMemory: true, userState: user))
+        XCTAssertEqual(reopened.activePreset, .opening)
+        XCTAssertNil(reopened.activeRecipe)
+        XCTAssertEqual(open.contexts.mainFeed(loader: reopened).plan.plan.presetIdentity, PresetSelector.opening.cacheKey)
+        XCTAssertEqual(Settings.activePreset, mine, "the reader did not leave it")
+
+        reopened.setActivePreset(mine)
+        XCTAssertEqual(reopened.activePreset, .opening)
+
+        try await user.db.write { try $0.execute(sql: "ALTER TABLE kept RENAME TO curated_feed") }
+        reopened.setActivePreset(mine)
+        XCTAssertEqual(reopened.activePreset, mine)
+        XCTAssertEqual(reopened.activeRecipe, open.feed.recipe)
+    }
+
+    func testAFeedIsReadOnceMoreWhenTheFirstReadFails() async throws {
+        // Puts the settings back at the end. Its own store reads another database.
+        _ = try await openFeed(twoLanes)
+        let user = try UserStateStore(inMemory: true)
+        let id = try await CuratedFeedStore(db: user.db).create(twoLanes)
+        let mine = PresetSelector.curatedFeed(curatedFeedID: id, curatedFeedName: "Mine")
+        Settings.activePreset = mine
+        let reads = ReadCount()
+        try await user.db.write { db in
+            db.add(function: DatabaseFunction("answers", argumentCount: 0) { _ in
+                if reads.next() == 1 { throw DatabaseError(resultCode: .SQLITE_IOERR) }
+                return true
+            })
+            try db.execute(sql: """
+                ALTER TABLE curated_feed RENAME TO kept;
+                CREATE VIEW curated_feed AS SELECT * FROM kept WHERE answers();
+                """)
+        }
+        let reopened = FeedLoader(store: try FeedStore(inMemory: true, userState: user))
+        XCTAssertGreaterThan(reads.next(), 2)
+        XCTAssertEqual(reopened.activePreset, mine)
+        XCTAssertEqual(reopened.activeRecipe, twoLanes)
+    }
+
+    /// The same as when the app is opened again after that time.
+    func testExpiredFiltersLeaveTheFeedItsLanguages() async throws {
+        let expires = Settings.filterAutoExpire, kind = Settings.filterContentType
+        defer { Settings.filterAutoExpire = expires; Settings.filterContentType = kind }
+        Settings.filterAutoExpire = true
+        let open = try await openFeed(twoLanes)
+        let page = open.plan, epoch = open.store.presentationEpoch, left = Date()
+
+        open.loader.readerLeft(at: left)
+        open.loader.readerCameBack(at: left.addingTimeInterval(5 * 3600))
+        XCTAssertEqual(open.store.activeLanguages, ["en"])
+        XCTAssertEqual(open.plan.editorialRevision, page.editorialRevision)
+        XCTAssertEqual(open.store.presentationEpoch, epoch, "nothing of the reader's had to go")
+
+        open.store.setFilter(region: nil, nodeIDs: [], type: .video, languages: ["pt"])
+        XCTAssertNotEqual(open.plan.editorialRevision, page.editorialRevision)
+        open.loader.readerLeft(at: left)
+        open.loader.readerCameBack(at: left.addingTimeInterval(5 * 3600))
+        XCTAssertEqual(open.store.activeContentType, .all)
+        XCTAssertEqual(open.store.activeLanguages, ["en"])
+        XCTAssertFalse(open.store.hasUserClearedLanguageFilter)
+        XCTAssertEqual(open.plan.editorialRevision, page.editorialRevision)
+    }
+
     /// A feed of the Composer against what it was before recipes: how much of the theme there is among the sources the
     /// old engine chose, and how much in a hundred cards of the recipe.
     func testAConvertedFeedStillLeansTheSameWay() async throws {
@@ -696,7 +847,7 @@ final class ReaderFilterRuntimeTests: XCTestCase {
             let known = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
             let cards = try hundredCards(of: compiled, from: line.prefix(count).compactMap { known[$0.catalogKey] })
             XCTAssertEqual(cards.count, 100)
-            XCTAssertGreaterThanOrEqual(cards.count { known[$0]?.topic == "food-drink" }, 20, "\(name): 10 % of the sources")
+            XCTAssertGreaterThanOrEqual(cards.count { known[$0]?.topic == "food-drink" }, 80, "\(name): 10 % of the sources")
         }
     }
 
@@ -1425,6 +1576,16 @@ final class RunningFixture {
             onPageOwed: onPageOwed,
             onSnapshot: { [weak self] in self?.delivered.append(($0, $1)) }
         )
+    }
+
+    /// A story of each source that no page had before.
+    func publishNews() {
+        StubURLProtocol.answer { request in
+            let isEnglish = request.url?.lastPathComponent == "en.xml"
+            return (200, ["ETag": "\"v2\""], Data(Self.rss(
+                title: isEnglish ? "Another example post in English" : "Otra noticia de ejemplo en español"
+            ).utf8))
+        }
     }
 
     func close() {
