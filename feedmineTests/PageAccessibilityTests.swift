@@ -32,6 +32,22 @@ final class PageAccessibilityTests: XCTestCase {
         }
     }
 
+    func testAStoryOffersItsActionsByName() {
+        let titles = FeedItemView.accessibilityActionTitles(
+            isBookmarked: false, pageTitle: "Open Podcast Page", hasSource: true, hasCollection: true,
+            hasImage: true, hasURL: true, outsideOffers: ["Chrome"]
+        )
+        XCTAssertEqual(titles, [
+            "Save to Favorites", "Open Podcast Page", "View Source", "Add Source to Collection",
+            "Copy Link", "Share as Image", "Share Link", "Chrome",
+        ])
+        let saved = FeedItemView.accessibilityActionTitles(
+            isBookmarked: true, pageTitle: nil, hasSource: false, hasCollection: false,
+            hasImage: false, hasURL: false, outsideOffers: []
+        )
+        XCTAssertEqual(saved, ["Remove", "Copy Link"])
+    }
+
     func testTheReadingOrderOfAStoryIsTitleSourceAndDuration() throws {
         let form = try house("duration-bars")
         let story = try row(

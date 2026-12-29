@@ -83,10 +83,6 @@ private struct AccessibleStory: View {
             onViewSource: actions.onViewSource, onAddSourceToCollection: actions.onAddSourceToCollection
         )
         .equatable()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: PageView.accessibleLabel(for: row)))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { actions.onOpen(row.item) }
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
         .onScrollVisibilityChange(threshold: space.threshold(forHeight: height)) { visible in
             actions.onStoryShown(row.item.id, visible)

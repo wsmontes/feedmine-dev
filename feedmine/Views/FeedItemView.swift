@@ -11,6 +11,7 @@ import FeedRuntime
 struct FeedItemView: View {
     @Environment(FeedLoader.self) private var loader
     @Environment(MainFeedRuntime.self) private var runtime
+    @Environment(\.dynamicTypeSize) private var textSize
     let item: FeedItem
     /// The V2 presentation of this card.
     var card: CardPresentation
@@ -42,6 +43,10 @@ struct FeedItemView: View {
     private var isSaved: Bool {
         actionSurface == .main ? card.isBookmarked : loader.bookmarkedIDs.contains(item.id)
     }
+
+    /// A story on a page is one element, and at the accessibility sizes a card is too: its actions are named
+    /// accessibility actions instead of hidden children.
+    private var singleElement: Bool { drawing != nil || textSize.isAccessibilitySize }
 
     /// An episode plays on a tap, so its page needs a way of its own.
     private var episodePage: FeedItem.Page? {
@@ -118,12 +123,68 @@ struct FeedItemView: View {
             impact.impactOccurred()
             Task { await performCardAction(offer) }
         }
-        .accessibilityElement(children: drawing == nil ? .contain : .ignore)
+        .accessibilityElement(children: singleElement ? .ignore : .contain)
         .accessibilityIdentifier("feed-item-\(CuratedPreferenceEngine.baseLanguage(item.language) ?? "und")-\(item.id)")
         .accessibilityLabel(
-            drawing == nil ? Text("\(item.title) from \(item.sourceTitle)") : Text(verbatim: Self.spoken(item, card, day: drawnDay))
+            singleElement
+                ? Text(verbatim: Self.spoken(item, card, day: drawnDay))
+                : Text("\(item.title) from \(item.sourceTitle)")
         )
-        .accessibilityAddTraits(drawing == nil ? [] : .isButton)
+        .accessibilityAddTraits(singleElement ? .isButton : [])
+        .accessibilityAction {
+            if singleElement { Task { await performCardAction(offer) } }
+        }
+        .accessibilityActions {
+            if singleElement { accessibleActions }
+        }
+    }
+
+    /// The names of the actions VoiceOver offers for one story, in the order it reads them.
+    static func accessibilityActionTitles(
+        isBookmarked: Bool, pageTitle: String?, hasSource: Bool, hasCollection: Bool, hasImage: Bool,
+        hasURL: Bool, outsideOffers: [String]
+    ) -> [String] {
+        var titles = [isBookmarked ? String(localized: "Remove") : String(localized: "Save to Favorites")]
+        if let pageTitle { titles.append(pageTitle) }
+        if hasSource { titles.append(String(localized: "View Source")) }
+        if hasCollection { titles.append(String(localized: "Add Source to Collection")) }
+        titles.append(String(localized: "Copy Link"))
+        if hasImage { titles.append(String(localized: "Share as Image")) }
+        if hasURL { titles.append(String(localized: "Share Link")) }
+        titles += outsideOffers
+        return titles
+    }
+
+    /// What the context menu offers, named for VoiceOver when the story is one element.
+    @ViewBuilder
+    private var accessibleActions: some View {
+        Button(card.isBookmarked ? String(localized: "Remove") : String(localized: "Save to Favorites")) {
+            runtime.toggleBookmark(itemID: item.id)
+        }
+        if let page = episodePage, let opensEpisodePage {
+            Button(page.actionName, action: opensEpisodePage)
+        }
+        if let onViewSource {
+            Button(String(localized: "View Source")) { onViewSource() }
+        }
+        if let onAddSourceToCollection {
+            Button(String(localized: "Add Source to Collection")) { onAddSourceToCollection() }
+        }
+        Button(String(localized: "Copy Link")) {
+            UIPasteboard.general.url = URL(string: item.url)
+            onCopy?()
+        }
+        Button(String(localized: "Share as Image")) {
+            if let image = renderCardAsImage(item: item) { ShareSheet.present([image]) }
+        }
+        if let url = URL(string: item.url) {
+            Button(String(localized: "Share Link")) { ShareSheet.present([url]) }
+        }
+        ForEach(item.outsideOffers, id: \.app) { offer in
+            Button(offer.app.actionName) {
+                Task { if await item.open(offer) { runtime.opened(itemID: item.id) } }
+            }
+        }
     }
 
     /// On a page the story is one element, so it says by itself all that is drawn of it.
