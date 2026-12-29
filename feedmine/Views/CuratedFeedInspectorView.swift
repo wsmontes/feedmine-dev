@@ -70,6 +70,7 @@ struct CuratedFeedInspectorView: View {
             VStack(spacing: 18) {
                 identityCard
                 languageCard
+                appearanceCard
                 if recipe.lanes.count > 1 { lanesCard }
                 CuratedProfileControls(
                     profile: profile,
@@ -87,6 +88,35 @@ struct CuratedFeedInspectorView: View {
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
+    }
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Appearance")
+                .font(.headline)
+            NavigationLink {
+                LookEditorView(look: recipe.look, allowsFollowApp: true) { look in
+                    recipe.look = look
+                }
+            } label: {
+                HStack {
+                    Text(recipe.look == nil ? "Default" : "Appearance")
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(.quiet)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("inspector.look")
+            ForEach(LookSettings.summary(of: recipe.look ?? LookSettings.shared.appLook)) { notice in
+                Label(notice.text, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.quiet)
+            }
+        }
+        .padding(17)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(engine.ink.opacity(0.12), lineWidth: 0.6))
     }
 
     private var identityCard: some View {

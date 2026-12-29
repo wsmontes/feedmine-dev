@@ -2840,6 +2840,7 @@ private struct FeedList: View, Equatable {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
             }
+            LookInviteView()
             ForEach(sections) { section in
                 Section {
                     // Rows are the runtime's presentation, already ordered: the card carries identity, media and

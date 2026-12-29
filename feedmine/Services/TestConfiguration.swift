@@ -73,6 +73,9 @@ struct TestConfiguration: Sendable {
     /// Reset content filters on launch (UITest isolation).
     let resetFilters: Bool
 
+    /// Simulate a reader who updated from the version without looks.
+    let updatesLook: Bool
+
     // MARK: - Locale
 
     /// Override AppleLanguages for locale-specific testing.
@@ -93,6 +96,7 @@ struct TestConfiguration: Sendable {
         skipOnboarding: Bool = false,
         showOnboarding: Bool = false,
         resetFilters: Bool = false,
+        updatesLook: Bool = false,
         appleLanguages: String? = nil
     ) {
         self.isUITesting = isUITesting
@@ -107,6 +111,7 @@ struct TestConfiguration: Sendable {
         self.skipOnboarding = skipOnboarding
         self.showOnboarding = showOnboarding
         self.resetFilters = resetFilters
+        self.updatesLook = updatesLook
         self.appleLanguages = appleLanguages
     }
 
@@ -161,6 +166,7 @@ struct TestConfiguration: Sendable {
             skipOnboarding: args.contains("-UITestSkipOnboarding"),
             showOnboarding: args.contains("-UITestShowOnboarding"),
             resetFilters: args.contains("-UITestResetFilters"),
+            updatesLook: args.contains("-UITestLookUpdate"),
             appleLanguages: extractAppleLanguages(args)
         )
     }

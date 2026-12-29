@@ -51,6 +51,14 @@ struct SettingsSheetView: View {
                         .pickerStyle(.segmented)
                         .frame(width: 200)
                     }
+                    NavigationLink {
+                        LookEditorView(look: LookSettings.shared.appLook) { look in
+                            if let look { LookSettings.shared.setAppLook(look) }
+                        }
+                    } label: {
+                        Label("Appearance", systemImage: "rectangle.3.group")
+                    }
+                    .accessibilityIdentifier("settings.look")
                 }
 
                 // MARK: - Language

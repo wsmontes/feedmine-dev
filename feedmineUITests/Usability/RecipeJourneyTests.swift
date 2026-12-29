@@ -4,6 +4,11 @@ import XCTest
 @MainActor
 final class RecipeJourneyTests: XCTestCase {
     private let app = XCUIApplication()
+
+    override func tearDown() {
+        guard testRun?.failureCount ?? 0 > 0 else { return }
+        print("SCREEN \(app.staticTexts.allElementsBoundByIndex.prefix(40).map { $0.label })")
+    }
     private var cards: XCUIElementQuery {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed-item-'"))
     }
@@ -96,5 +101,56 @@ final class RecipeJourneyTests: XCTestCase {
         let editor = app.textViews["recipe-json"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertEqual(editor.value as? String, json)
+    }
+
+    /// A reader who updated is invited once; the magazine scrolls, a story opens and comes back to the same place,
+    /// and the cards are one tap away in Appearance.
+    func testTheLookInvitationLeadsToTheMagazineAndBackToCards() {
+        continueAfterFailure = false
+        app.launchArguments = [
+            "-ui-testing", "-AppleLanguages", "(en)", "-UITestSkipOnboarding", "-UITestResetFilters", "-UITestLookUpdate"
+        ]
+        app.launch()
+        let invite = app.buttons["look-invite-magazine"]
+        XCTAssertTrue(invite.waitForExistence(timeout: 45), "the updated reader is invited")
+        XCTAssertTrue(app.buttons["look-invite-cards"].exists)
+        invite.tap()
+        XCTAssertTrue(invite.waitForNonExistence(timeout: 10), "the invitation is gone after accepting")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "the magazine shows stories")
+        var seen = Set<String>()
+        for _ in 0..<20 {
+            for card in cards.allElementsBoundByIndex where card.exists && card.isHittable {
+                seen.insert(card.identifier)
+            }
+            app.swipeUp(velocity: 480)
+        }
+        XCTAssertGreaterThanOrEqual(seen.count, 20, "20 pages of the magazine were scrolled")
+        let card = cards.allElementsBoundByIndex.first { $0.exists && $0.isHittable }!
+        let same = card.identifier
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.72)).tap()
+        let close = app.navigationBars.buttons["Close"].firstMatch
+        if close.waitForExistence(timeout: 20) { close.tap() } else { app.buttons["Close"].firstMatch.tap() }
+        XCTAssertTrue(
+            waitUntil(10) { self.app.descendants(matching: .any)[same].exists },
+            "the same story is still on screen after closing it"
+        )
+        app.buttons["more-menu"].firstMatch.tap()
+        tap("Settings")
+        let look = app.descendants(matching: .any).matching(identifier: "settings.look").firstMatch
+        for _ in 0..<6 where !look.exists { app.swipeUp() }
+        XCTAssertTrue(look.waitForExistence(timeout: 10))
+        look.tap()
+        let cardsChoice = app.buttons["look-ready-cards"].firstMatch
+        XCTAssertTrue(cardsChoice.waitForExistence(timeout: 15))
+        cardsChoice.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        if app.buttons["Done"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Done"].firstMatch.tap() }
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 30))
+    }
+
+    private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        return condition()
     }
 }

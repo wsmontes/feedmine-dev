@@ -13,6 +13,11 @@ extension FeedLook {
     }
 }
 
+extension FeedLook {
+    /// The look block as the recipe writes it, for editing it by hand.
+    public var text: String { RecipeWriter.text(of: self) }
+}
+
 extension FeedRecipe {
     /// Keep the full digest as the compilation cache key, including all weights.
     public var editorialDigest: String {
@@ -46,6 +51,14 @@ enum RecipeWriter {
             case .list, .object: false
             }
         }
+    }
+
+    static func text(of look: FeedLook) -> String {
+        var written = ""
+        if case .object(let body)? = Self.look(look).first?.value {
+            write(.object(body), indent: "", into: &written)
+        }
+        return written
     }
 
     static func text(of recipe: FeedRecipe, named: Bool) -> String {

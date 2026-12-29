@@ -174,6 +174,9 @@ extension CustomForm.PictureStyle {
 extension PageForm {
     static let card = "card"
 
+    /// The names of the forms this build knows how to draw.
+    public static var drawnKeys: Set<String> { Set(drawn.map(\.key)) }
+
     /// The only list of the names that have a drawing. A name of `FormName` that is not here is never used.
     static let drawn: [FormChoice] = {
         let withoutPhoto = ["repeated", "none", "poor"]

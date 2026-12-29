@@ -250,6 +250,11 @@ struct FeedmineApp: App {
         TestConfiguration.active = testConfiguration.isUITesting || testConfiguration.isPerformanceTesting
             ? testConfiguration
             : nil
+        if testConfiguration.updatesLook {
+            UserDefaults.standard.removeObject(forKey: LookSettings.appLookKey)
+            UserDefaults.standard.removeObject(forKey: LookSettings.inviteSeenKey)
+            UserDefaults.standard.set(true, forKey: Keys.hasSeenOnboarding)
+        }
         // Before anything reads them: the store keeps the preset it was made with, and the page was then asked for
         // under one preset and composed under another.
         if testConfiguration.resetFilters {

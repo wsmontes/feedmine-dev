@@ -592,6 +592,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
             _ = loader.selectedLanguages
             _ = loader.selectedNodeIDs
             _ = SurfaceContextAdapters.declaredContentFilters
+            _ = LookSettings.shared.appLook
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isCatalogueObservationAttached else { return }
