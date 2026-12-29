@@ -312,6 +312,8 @@ Repetida: o mesmo `media_candidate.resource_url`, ou o mesmo digest, em outras d
 
 ## Travessia — propostas da última rodada para as tarefas 6 a 14
 
+> Substituída em 28/12/2026: as passagens foram aprovadas e entram pelas Tarefas 17 a 19, com campos na receita. Fica como registro.
+
 Uma linha que sai de uma foto e encontra a próxima história pode convidar o leitor a descer. A passagem dura duas ou três histórias. Cada uma conserva título, fonte, toque e leitura próprios. O gesto funciona com a página parada, inclusive numa captura de tela.
 
 - **6 e 7 · A dobra.** Experimentar uma borda compartilhada dentro de uma única página já composta. Usar a sequência escolhida e respeitar as regras da receita. Nunca puxar uma matéria para fazer par bonito. Sem vizinho, mudança de edição ou perda de uma imagem, voltar às peças independentes. Fixar a composição na publicação.
@@ -437,6 +439,43 @@ func testAnInvalidTextIsNotSaved()            // mostra o lugar; o visual anteri
 - [ ] **Step 5:** Repetir os testes. Jornada nova em `scripts/release_tests.py`, suíte `journeys`: abrir como quem atualizou, aceitar o convite, rolar
   20 páginas, abrir uma história, voltar ao mesmo lugar, voltar a cartões. Commit `feat(look): readers choose and edit the look`
 
+**Ordem da Parte 3:** 9, 17, 10, 11, 12, 18, 13, 19, 14. As Tarefas 17 a 19 foram aprovadas pelo dono do produto em 28/12/2026. A 17 vem antes de qualquer forma elaborada.
+
+**Referência das formas novas:** `linguagem-visual/travessia.js` (Órbita, Voo, Maré, e as funções de recorte, cor e título) e `linguagem-visual/nove.js` (as nove; usa as
+funções do primeiro). As páginas com fotos estão em `Artifacts/travessia/`, só no Mac do dono do produto.
+
+### Task 17: Notícia grave
+
+**Files:** Create `FeedDomain/Look/GraveWords.swift`; Modify `StoryFacts.swift`, `PageComposer.swift`, `PageMaterial.swift`, `FeedRuntime/Session/PageLayoutStep.swift`, `feedmine/Look/PiecesView.swift`,
+`scripts/recipe_schema.py` (uma frase); Test `GraveWordsTests.swift`, `PageComposerTests.swift`
+
+**Interfaces — Produces:**
+
+```swift
+public enum GraveWords { public static func mark(_ text: String, language: String?) -> Bool?   // nil: idioma sem lista
+                         public static let languages: Set<String> }
+// StoryFacts.isGrave: Bool            nil vira false; calculado do título e do resumo
+// PageForm.isSober: Bool              papel, preto ou branco; foto inteira; sem inclinação, passagem, recorte ou cor viva
+// CustomForm.sober() -> CustomForm    a mesma forma sem esses efeitos
+```
+
+- [ ] **Step 1:** Testes que falham:
+
+```swift
+func testGraveStoriesOnlyGetSoberForms()        // 500 páginas com sementes diferentes, 20% graves: nenhuma em forma festiva
+func testAReadersOwnFormIsSoberedNotRefused()   // regra pede forma própria inclinada e colorida: vem sem os efeitos, com a história
+func testAGraveStoryDoesNotJoinAFestivePage()   // página de três: a grave fica fora ou a página inteira é sóbria
+func testWordsMatchWholeWordsOnly()             // "guerra" sim, "guerrilha do marketing" não; maiúsculas e acentos não importam
+func testEveryLanguageOfTheAppHasAListOrSaysNo()
+func testNothingIsLostOrReordered()             // mesmas histórias com e sem a marca
+```
+
+- [ ] **Step 2:** PACOTE `GraveWordsTests|PageComposerTests`. Esperado: não compila.
+- [ ] **Step 3:** Implementar. Listas curtas por idioma, com formas flexionadas e palavras inteiras; em chinês, japonês e tailandês, por trecho. Uma palavra ambígua entra: errar para o sóbrio é barato.
+- [ ] **Step 4:** Repetir. Conferir os 374 títulos do protótipo, só no Mac: marcados, enganos e, lendo todos, os que escaparam. **Portão:** no máximo 1 em 10 graves escapa em português e inglês, e
+  no máximo 3% dos outros são marcados. Títulos reais não entram no repositório.
+- [ ] **Step 5:** Commit `feat(look): grave news is never dressed up`
+
 ### Task 10: Formas elaboradas, foto conduz
 
 **Files:** Create `Look/HouseForms.swift`, `feedmine/Look/Forms/PictureForms.swift`; Test `HouseFormsTests.swift`, `feedmineTests/HouseFormDrawingTests.swift`
@@ -457,7 +496,7 @@ Material, energia e altura vêm de `F`, `pick`, `en` e `he` do protótipo; o des
 
 **Formas:** `headline`, `front-page`, `first-lines`, `questions`, `fading-titles`, `poem`, `notes`, `ledger`, `title-and-thumb`, `series`, `voice`, `band`, `episode-cover`, `fallback`.
 
-`headline`, `questions`, `fading-titles` e `poem` usam só títulos. As que mostram começo de texto (no protótipo, `EX`) usam o resumo da história; com menos
+`headline`, `series` e `ledger` levam o desenho aprovado em 28/12/2026: Capitular, Oficina e Calendário. `headline`, `questions`, `fading-titles` e `poem` usam só títulos. As que mostram começo de texto (no protótipo, `EX`) usam o resumo da história; com menos
 de 120 letras de resumo, a forma não é candidata. Vale também para `text-around` e as demais formas com `EX` das outras tarefas.
 
 - [ ] **Step 1–4:** Os quatro passos da Tarefa 10, com estas formas. Commit `feat(look): type-led forms`
@@ -469,9 +508,32 @@ de 120 letras de resumo, a forma não é candidata. Vale também para `text-arou
 **Formas:** `plates`, `shelf`, `records`, `film-strip`, `portraits`, `slanted`, `postcards`, `field-notes`, `bench`, `gallery-wall`, `album`, `comic`, `level-select`,
 `frames`, `stairs`, `cover-mosaic`, `three-covers`, `small-pair`.
 
-`plates` pede comida reconhecida em todas as fotos, venha da fonte que vier. `portraits` pede um rosto só em cada.
+`plates`, `postcards`, `records`, `film-strip` e `cover-mosaic` levam o desenho aprovado em 28/12/2026: Prato duplo, Correio, Lado B, Sessão dupla e Veneziana. `plates` pede comida reconhecida em todas as fotos, venha da fonte que vier. `portraits` pede um rosto só em cada.
 
 - [ ] **Step 1–4:** Os quatro passos da Tarefa 10, com estas formas. Commit `feat(look): forms for sets`
+
+### Task 18: Passagens, recortes de foto e pares de cor
+
+**Files:** Create `feedmine/Look/Joins.swift`; Modify `FeedLook.swift`, `LookReader.swift`, `FormName.swift`, `PageForm.swift`, `PageComposer.swift`, `StoryFacts.swift`, `FeedMedia/PictureReading.swift`, `PiecesView.swift`, `FocusedImage.swift`, `scripts/recipe_schema.py`,
+`scripts/recipe_check.py`; Test `LookReaderTests.swift`, `PageComposerTests.swift`, `scripts/test_recipe_schema.py`, `feedmineTests/JoinDrawingTests.swift`
+
+**Interfaces — Produces:**
+
+```swift
+public enum Join: String, Codable, Sendable, CaseIterable { case none, wave, scallop, diagonal, torn, fold, band, thread }
+// CustomForm.join: Join?     PictureStyle.Shape += arch, pill     background += "pair"
+// FormName: orbit, flight, tide, skylight, counterpoint, on-a-wire, herbarium, seam, turned-page, crossroads, staff, spool
+struct JoinView: View { let join: Join; let above: Color; let below: Color; let seed: UInt64 }   // mesma semente, mesmo desenho
+enum PairColors { static func of(tint: String) -> (pale: Color, deep: Color, mid: Color, ink: Color) }   // PictureFacts.tint
+// PictureFacts.flatShare: Double?    parte da foto numa cor só; sobe PictureFacts.version
+```
+
+- [ ] **Step 1:** Testes que falham: cada valor novo é lido, escrito e conferido; valor errado diz lugar e opções; `join` com `count: 1` é erro com lugar; `arch`, `pill` e `circle` nunca recebem foto com
+  texto; `ink` sobre `pale` tem 4,5 em 360 matizes; foto cinza dá papel e laranja; foto com `flatShare` acima de 0,3 ou reconhecida como documento, placa ou captura de tela não abre página; duas páginas com a mesma passagem têm pelo menos 6 páginas entre elas quando há outra opção;
+  cada passagem é desenhada a 375 e 430 pt, em claro, escuro e da direita para a esquerda, sem cobrir título; não recebe toque nem foco do VoiceOver.
+- [ ] **Step 2:** O pedido à IA tem limite de 64.000 bytes e sobram cerca de 50. Encurtar descrições do schema antes de acrescentar as novas. O limite não muda e nenhuma regra de sentido se perde.
+- [ ] **Step 3:** Implementar. Um nome lido e ainda sem desenho segue a regra de hoje: válido, nunca candidato, regra sem material.
+- [ ] **Step 4:** PACOTE e APP das classes acima, `python3 -m unittest discover -s scripts`. Esperado: 0 falhas. Commit `feat(look): one story leads into the next`
 
 ### Task 13: Formas que recortam o assunto
 
@@ -486,6 +548,19 @@ de 120 letras de resumo, a forma não é candidata. Vale também para `text-arou
 - [ ] **Step 5:** Medir no iPhone 14 Plus. **Portão:** até 150 ms por máscara, no máximo uma por leva. O Vision não faz recorte de assunto no simulador:
   ali o teste usa uma máscara gravada.
 - [ ] **Step 6:** Commit `feat(look): forms that cut out the subject`
+
+### Task 19: As doze formas de passagem
+
+**Files:** Create `feedmine/Look/Forms/JoinedForms.swift`, `feedmine/Look/Forms/EpisodeForms.swift`; Modify `HouseForms.swift`, `PageForm.swift` (`drawn`) e os testes da Tarefa 10
+
+**Formas:** `skylight`, `counterpoint`, `on-a-wire`, `herbarium`, `seam`, `turned-page`, `crossroads`; `staff`, `spool`; `orbit`, `flight`, `tide`, com as variações Penumbra, Gravura e Isóbaras.
+
+Material e desenho vêm das duas referências; as regras, da seção "Passagens entre histórias" do desenho. `orbit`, `flight` e `tide` usam a máscara da Tarefa 13: no máximo uma por leva; sem ela, não são candidatas.
+`staff` e `spool` pedem três ou mais episódios da mesma fonte, com duração. Energia: `herbarium`, `turned-page`, `staff` e `spool` até 0,55; as outras de 0,7 a 0,9.
+
+- [ ] **Step 1–4:** Os quatro passos da Tarefa 10, com estas formas, e mais estes testes: história grave nunca entra em nenhuma; em 200 sorteios de 40 histórias de teste, cada forma não episódica é possível em
+  pelo menos 90% (`tide`: 40%); nenhuma palavra é partida; `seam` recusa foto com texto; `flight` e `seam` não ficam a menos de 12 páginas uma da outra.
+- [ ] **Step 5:** Rolar 60 páginas com histórias variadas e olhar todas. Mais de duas passagens a cada dez páginas é demais: ajustar o peso. Commit `feat(look): twelve forms that lead the eye down`
 
 ### Task 14: A prova da revista
 

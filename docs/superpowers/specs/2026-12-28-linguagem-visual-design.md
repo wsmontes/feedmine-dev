@@ -114,14 +114,63 @@ As mesmas da receita (`topic`, `media`, `names`, `all`, `any`, `not`), mais o qu
 |---|---|
 | `arrange` | `stack`, `grid`, `mural`, `side`, `zigzag`, `cascade` |
 | `count`, `columns`, `lead` | quantas histórias, colunas, e se a primeira é maior |
-| `picture` | `false`, ou `shape` (`own`, `1:1`, `4:5`, `3:2`, `16:9`, `2:1`, `circle`), `focus` (`subject`, `face`), `size`, `frame` (`none`, `white`, `black`, `shadow`, `round`), `tilt` |
+| `picture` | `false`, ou `shape` (`own`, `1:1`, `4:5`, `3:2`, `16:9`, `2:1`, `circle`, `arch`, `pill`), `focus` (`subject`, `face`), `size`, `frame` (`none`, `white`, `black`, `shadow`, `round`), `tilt` |
 | `title` | `place` (`above`, `below`, `over`), `size` (`small` a `huge`, ou `descending`), `align` |
-| `background` | `paper`, `picture`, `black`, `white` ou uma cor |
+| `background` | `paper`, `picture`, `pair`, `black`, `white` ou uma cor. `pair`: cada história com a cor da própria foto, clara na primeira, escura na seguinte |
+| `join` | como uma história passa à outra: `none`, `wave`, `scallop`, `diagonal`, `torn`, `fold`, `band`, `thread` |
 | `measure` | `duration` desenha uma barra; `date` mostra o dia |
 | `energy` | 0 a 1. Em que ponto do ritmo ela cabe |
 
 As formas elaboradas (título por trás do assunto, texto em volta do objeto, estante, discos) vêm prontas e se usam pelo nome.
 Elas não se escrevem com estas peças.
+
+## Passagens entre histórias
+
+Aprovado pelo dono do produto em 28/12/2026, depois de ver as formas montadas por regra com 374 histórias reais.
+
+Uma história pode puxar a outra: uma onda, um fio, uma dobra, uma faixa. A passagem é uma peça (`join`), e se combina com o recorte da foto (`shape`) e com o
+par de cores (`background: "pair"`). Assim o leitor e a IA também a usam em formas próprias.
+
+**Doze formas novas, pelo nome:**
+
+| Nome | Forma | Passagem | Em 40 histórias sorteadas |
+|---|---|---|---|
+| `orbit` | Órbita: foto em círculo, linha que chega ao recorte da seguinte | `thread` | 80 de 80 |
+| `flight` | Voo: recorte sobre círculo de cor, faixa, foto rasgada | `band`, `torn` | 78 de 80 |
+| `tide` | Maré: recorte em uma cor, paisagem, número do título | `torn` | 46 de 80 |
+| `skylight` | Claraboia: foto em arco e foto em círculo | `none` | 58 de 60 |
+| `counterpoint` | Contracanto: duas cores da mesma foto | `wave` | 60 de 60 |
+| `on-a-wire` | No fio: um fio por três histórias | `thread` | 58 de 60 |
+| `herbarium` | Herbário: foto em pílula | `scallop` | 59 de 60 |
+| `seam` | Costura: faixa com o título saindo da foto | `band` | 59 de 60 |
+| `turned-page` | Virada: canto dobrado | `fold` | 60 de 60 |
+| `crossroads` | Encruzilhada: podcasts em blocos | `diagonal` | 59 de 60 |
+| `staff` | Pauta: episódios de uma fonte; a nota mostra a duração | `none` | só uma fonte |
+| `spool` | Carretel: idem; o rolo mostra a duração | `thread` | só uma fonte |
+
+Penumbra, Gravura e Isóbaras são variações de `orbit`, `flight` e `tide`, escolhidas pelo material. Prato duplo, Correio, Lado B, Sessão dupla, Veneziana, Oficina,
+Calendário e Capitular dão desenho novo a `plates`, `postcards`, `records`, `film-strip`, `cover-mosaic`, `series`, `ledger` e `headline`.
+
+Regras que o teste ensinou:
+
+- Só se corta foto sem rosto e sem texto. Nas outras formas ela aparece inteira.
+- Recorte do assunto só quando é uma peça só, não encosta no alto nem nos dois lados, tem 260 px ou mais e a foto não tem texto.
+- Documento, placa, captura de tela e foto com mais de 30% de uma cor só não abrem uma página.
+- A cor sai da foto. Foto cinza usa papel e laranja. Letra com contraste de pelo menos 4,5.
+- Itálico no título inteiro ou onde ele já se divide (dois-pontos, travessão, aspas). Nunca numa palavra solta.
+- Nenhum enfeite sem função. Linhas paralelas só onde medem algo.
+- Histórias de fontes diferentes, salvo em feed de uma fonte. O número grande só quando está no título e não é ano nem número de episódio.
+- A passagem é desenho: não recebe toque nem leitura em voz alta, e nunca escolhe histórias por parecerem ligadas.
+- Duas formas com a mesma passagem ficam longe uma da outra, como se fossem quase a mesma forma.
+
+## Notícia grave
+
+Morte, guerra, violência, desastre e doença não recebem festa. O app reconhece essas histórias por palavras do título e do resumo, nos idiomas em que ele existe. Uma
+história grave só entra em forma sóbria: papel, preto ou branco, foto inteira, sem inclinação, sem cor viva, sem passagem e sem recorte. Vale também
+para formas próprias e para regras do leitor: a forma perde esses efeitos, não a história. Na dúvida, sóbria. Idioma sem lista não é marcado, e a edição diz isso.
+
+Teste com uma lista curta em português, inglês e espanhol nos mesmos 374 títulos: 12 marcados, 9 com razão. Os três enganos ("Gears of War", por exemplo) custam só
+uma página mais quieta. Quantas escaparam ainda não foi contado.
 
 ## Como o material certo é encontrado
 
@@ -206,6 +255,7 @@ receita recebida começa desligada.
 | Título longo ou em outro alfabeto | A forma declara o tamanho que aceita. Árabe e hebraico espelham |
 | Regra que nada satisfaz | Vale a escolha normal, e a prévia avisa |
 | Campo errado | A receita não entra. A mensagem diz o lugar e os valores que servem |
+| Notícia grave | Forma sóbria, sempre |
 | Misturar receitas | O visual de cada faixa acompanha a faixa. O do topo vem da receita com maior parte |
 | iPad | A mesma composição, com mais colunas. A desenhar |
 
