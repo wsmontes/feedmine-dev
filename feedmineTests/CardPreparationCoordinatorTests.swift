@@ -391,6 +391,259 @@ final class CardPreparationCoordinatorTests: XCTestCase {
         let remaining = await coordinator.editorialAheadCount
         XCTAssertEqual(remaining, 7, "Should have 7 items remaining after committing 3")
     }
+
+    // MARK: - An article's picture is looked up once
+
+    private func insertFeedItem(id: String, url: String, into db: DatabaseQueue) throws {
+        try db.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO feed_item
+                      (id, source_url, source_title, region, category, title, excerpt, url,
+                       published_at, fetched_at)
+                    VALUES (?, 'https://example.com/feed', 'Source', 'world', 'news', 'Title',
+                            'Excerpt', ?, 0, 0)
+                    """,
+                arguments: [id, url]
+            )
+        }
+    }
+
+    private func articleItem(id: String, url: String) -> FeedItem {
+        FeedItem(
+            id: id, sourceTitle: "Source", sourceURL: "https://example.com",
+            category: "news", title: "Title", excerpt: "Excerpt",
+            url: url, imageURL: nil, publishedAt: Date()
+        )
+    }
+
+    private func articlePNG(width: Int = 120, height: Int = 80) -> Data {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format)
+        return renderer.image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }.pngData()!
+    }
+
+    private func articleSession(timeout: TimeInterval = 6) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CardPreparationArticleProtocol.self]
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        return URLSession(configuration: configuration)
+    }
+
+    private func imageSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    private func articleResponse(for request: URLRequest, image: URL) -> (HTTPURLResponse, Data) {
+        articlePageResponse(for: request, image: image)
+    }
+
+    private func seedStoredArticleResolution(
+        itemID: String, imageURL: URL, into db: DatabaseQueue
+    ) async throws {
+        let key = ImageCacheKey.forURL(imageURL)
+        let now = Int64(Date().timeIntervalSince1970)
+        let record = ImageResolutionRecord(
+            itemID: itemID, candidateFingerprint: imageURL.absoluteString,
+            state: ImageResolutionOutcome.resolved.rawValue, cacheKey: key,
+            resolvedURL: imageURL.absoluteString, pixelWidth: 120, pixelHeight: 80, byteCount: 600,
+            attemptCount: 1, lastAttemptAt: now, nextRetryAt: nil,
+            failureClass: ImageResolutionSource.articleOpenGraph.rawValue, failureCode: nil, updatedAt: now
+        )
+        try await db.write { db in try record.save(db) }
+    }
+
+    private func prepare(
+        _ items: [FeedItem], db: DatabaseQueue, epoch: UInt64, policy: RunwayPolicy = RunwayPolicy(),
+        articleTimeout: TimeInterval = 6
+    ) async -> (coordinator: CardPreparationCoordinator, context: FeedPresentationContext) {
+        let store = MediaAssetStore(db: db, session: imageSession())
+        let resolver = ArticleImageResolver(session: articleSession(timeout: articleTimeout))
+        let coordinator = CardPreparationCoordinator(mediaStore: store, policy: policy, articleResolver: resolver)
+        let context = makeContext(epoch: epoch)
+        await coordinator.replaceEditorialSequence(items, context: context)
+        await coordinator.fillRunway(targetRenderReady: items.count, context: context)
+        return (coordinator, context)
+    }
+
+    private func waitReady(
+        _ coordinator: CardPreparationCoordinator, count: Int, context: FeedPresentationContext, timeout: TimeInterval = 4
+    ) async -> [PreparedFeedCard] {
+        await coordinator.waitForContiguousPrefix(
+            minimumCount: count, maximumCount: count,
+            deadline: ContinuousClock().now.advanced(by: .seconds(timeout)), context: context
+        )
+    }
+
+    /// The picture an article page gave this item before is still on disk: the card gets it and no page is asked.
+    func testStoredArticleResolutionUsesCachedBytesWithoutRequestingThePage() async throws {
+        let db = try DatabaseQueue()
+        try FeedStore.migrate(db)
+        let id = "stored-\(UUID().uuidString)"
+        let page = "https://article.test/stored-\(UUID().uuidString)"
+        let imageURL = URL(string: "https://cdn.example.test/stored-\(UUID().uuidString).png")!
+        let key = ImageCacheKey.forURL(imageURL)
+        let data = articlePNG()
+        try await DiskImageCache().store(data, key: key)
+        defer { Task { await DiskImageCache().remove(key: key) } }
+        try insertFeedItem(id: id, url: page, into: db)
+        try await seedStoredArticleResolution(itemID: id, imageURL: imageURL, into: db)
+
+        CardPreparationArticleProtocol.reset { request in
+            articlePageResponse(for: request, image: imageURL)
+        }
+        StubURLProtocol.reset()
+        StubURLProtocol.answer { _ in (200, ["Content-Type": "image/png"], data) }
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+
+        let (coordinator, context) = await prepare([articleItem(id: id, url: page)], db: db, epoch: 1)
+        let ready = await waitReady(coordinator, count: 1, context: context)
+        XCTAssertEqual(ready.count, 1)
+        if case .image = ready.first?.media {} else { XCTFail("the card must show the stored picture") }
+        XCTAssertTrue(CardPreparationArticleProtocol.requested.isEmpty, "the article page must not be requested")
+        XCTAssertTrue(StubURLProtocol.requests().isEmpty, "no network at all")
+    }
+
+    /// Two articles share one cover: both keep the resolution, and a fresh store and coordinator ask no page.
+    func testTwoArticlesWithOneCoverKeepTheirResolution() async throws {
+        let db = try DatabaseQueue()
+        try FeedStore.migrate(db)
+        let suffix = UUID().uuidString
+        let pageOne = "https://article.test/one-\(suffix)", pageTwo = "https://article.test/two-\(suffix)"
+        let idOne = "one-\(suffix)", idTwo = "two-\(suffix)"
+        let cover = URL(string: "https://cdn.example.test/cover-\(suffix).png")!
+        let coverKey = ImageCacheKey.forURL(cover)
+        let data = articlePNG()
+        defer { Task { await DiskImageCache().remove(key: coverKey) } }
+        try insertFeedItem(id: idOne, url: pageOne, into: db)
+        try insertFeedItem(id: idTwo, url: pageTwo, into: db)
+
+        CardPreparationArticleProtocol.reset { request in
+            articlePageResponse(for: request, image: cover)
+        }
+        StubURLProtocol.reset()
+        StubURLProtocol.answer { _ in (200, ["Content-Type": "image/png"], data) }
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+
+        let items = [articleItem(id: idOne, url: pageOne), articleItem(id: idTwo, url: pageTwo)]
+        let (first, firstContext) = await prepare(items, db: db, epoch: 1)
+        let firstReady = await waitReady(first, count: 2, context: firstContext, timeout: 6)
+        XCTAssertEqual(firstReady.count, 2)
+        XCTAssertTrue(firstReady.allSatisfy { if case .image = $0.media { return true } else { return false } })
+        XCTAssertEqual(CardPreparationArticleProtocol.requested.count, 2)
+        XCTAssertEqual(StubURLProtocol.requests().count, 1, "the cover is downloaded once")
+
+        let pagesBefore = CardPreparationArticleProtocol.requested.count
+        let downloadsBefore = StubURLProtocol.requests().count
+        // A new store (cold memory) and coordinator, same database and disk cache.
+        let (second, secondContext) = await prepare(items, db: db, epoch: 2)
+        let secondReady = await waitReady(second, count: 2, context: secondContext, timeout: 3)
+        XCTAssertEqual(secondReady.count, 2)
+        XCTAssertTrue(secondReady.allSatisfy { if case .image = $0.media { return true } else { return false } })
+        XCTAssertEqual(CardPreparationArticleProtocol.requested.count, pagesBefore, "no article page is asked again")
+        XCTAssertEqual(StubURLProtocol.requests().count, downloadsBefore, "no download at all")
+    }
+
+    /// The article page never answers in time: the card goes out with its stand-in at the deadline, and the cards
+    /// after it are published.
+    func testAnArticlePageThatNeverAnswersDoesNotHoldTheDeadline() async throws {
+        let db = try DatabaseQueue()
+        try FeedStore.migrate(db)
+        let suffix = UUID().uuidString
+        let slowPage = "https://article.test/slow-\(suffix)", fastPage = "https://article.test/fast-\(suffix)"
+        let slowID = "slow-\(suffix)", fastID = "fast-\(suffix)"
+        let slowCover = URL(string: "https://cdn.example.test/slow-\(suffix).png")!
+        let fastImage = URL(string: "https://cdn.example.test/fast-\(suffix).png")!
+        let slowKey = ImageCacheKey.forURL(slowCover), fastKey = ImageCacheKey.forURL(fastImage)
+        let data = articlePNG()
+        defer {
+            Task {
+                await DiskImageCache().remove(key: slowKey)
+                await DiskImageCache().remove(key: fastKey)
+            }
+        }
+        try insertFeedItem(id: slowID, url: slowPage, into: db)
+        try insertFeedItem(id: fastID, url: fastPage, into: db)
+
+        CardPreparationArticleProtocol.reset { request in
+            if request.url?.absoluteString.contains("/slow-") == true { return nil }
+            return articlePageResponse(for: request, image: slowCover)
+        }
+        StubURLProtocol.reset()
+        StubURLProtocol.answer { _ in (200, ["Content-Type": "image/png"], data) }
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+
+        var policy = RunwayPolicy()
+        policy.initialPublishedCount = 1
+        policy.initialViewportDeadline = .milliseconds(150)
+        policy.nearRunwayDeadline = .seconds(3)
+        let slow = articleItem(id: slowID, url: slowPage)
+        let fast = FeedItem(
+            id: fastID, sourceTitle: "Source", sourceURL: "https://example.com", category: "news",
+            title: "Title", excerpt: "Excerpt", url: fastPage, imageURL: fastImage.absoluteString, publishedAt: Date()
+        )
+        let started = ContinuousClock().now
+        let (coordinator, context) = await prepare(
+            [slow, fast], db: db, epoch: 1, policy: policy, articleTimeout: 1.5
+        )
+        let ready = await waitReady(coordinator, count: 2, context: context, timeout: 0.9)
+        let elapsed = ContinuousClock().now - started
+        XCTAssertEqual(ready.count, 2, "the slow article page must not hold the cards after it")
+        XCTAssertLessThan(elapsed, .milliseconds(800))
+        XCTAssertEqual(ready.first?.layout, .textOnly, "the slow card goes out with its stand-in")
+        if case .image = ready.last?.media {} else { XCTFail("the next card is published with its picture") }
+        // Let the unanswered page time out so it does not linger into another test.
+        try? await Task.sleep(for: .milliseconds(1_600))
+    }
+
+    /// The stored resolution's bytes were evicted: the article page is asked again, as before.
+    func testStoredArticleResolutionWithEvictedBytesAsksThePageAgain() async throws {
+        let db = try DatabaseQueue()
+        try FeedStore.migrate(db)
+        let suffix = UUID().uuidString
+        let page = "https://article.test/evicted-\(suffix)"
+        let id = "evicted-\(suffix)"
+        let cover = URL(string: "https://cdn.example.test/evicted-\(suffix).png")!
+        let key = ImageCacheKey.forURL(cover)
+        let data = articlePNG()
+        await DiskImageCache().remove(key: key)
+        defer { Task { await DiskImageCache().remove(key: key) } }
+        try insertFeedItem(id: id, url: page, into: db)
+        try await seedStoredArticleResolution(itemID: id, imageURL: cover, into: db)
+
+        CardPreparationArticleProtocol.reset { request in
+            articlePageResponse(for: request, image: cover)
+        }
+        StubURLProtocol.reset()
+        StubURLProtocol.answer { _ in (200, ["Content-Type": "image/png"], data) }
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+
+        let (coordinator, context) = await prepare([articleItem(id: id, url: page)], db: db, epoch: 1)
+        let ready = await waitReady(coordinator, count: 1, context: context)
+        XCTAssertEqual(ready.count, 1)
+        if case .image = ready.first?.media {} else { XCTFail("the page is asked again and gives the picture") }
+        XCTAssertEqual(CardPreparationArticleProtocol.requested.count, 1, "the page is asked when the bytes are gone")
+    }
 }
 
 // MARK: - MediaAssetStore single-flight under cancellation
@@ -419,6 +672,50 @@ private actor WaitGate {
     }
 
     var opened: Bool { isOpen }
+}
+
+private func articlePageResponse(for request: URLRequest, image: URL) -> (HTTPURLResponse, Data) {
+    let html = #"<html><head><meta property="og:image" content="\#(image.absoluteString)"></head></html>"#
+    let response = HTTPURLResponse(
+        url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+        headerFields: ["Content-Type": "text/html; charset=utf-8"]
+    )!
+    return (response, Data(html.utf8))
+}
+
+private final class CardPreparationArticleProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) private static var handler: (@Sendable (URLRequest) -> (HTTPURLResponse, Data)?)?
+    nonisolated(unsafe) private static var urls: [String] = []
+    private static let lock = NSLock()
+
+    static var requested: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return urls
+    }
+
+    static func reset(_ handler: (@Sendable (URLRequest) -> (HTTPURLResponse, Data)?)? = nil) {
+        lock.lock()
+        Self.handler = handler
+        urls = []
+        lock.unlock()
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        Self.urls.append(request.url?.absoluteString ?? "")
+        let handler = Self.handler
+        Self.lock.unlock()
+        guard let handler, request.url != nil, let (response, data) = handler(request) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 final class MediaAssetStoreSharedWaitTests: XCTestCase {

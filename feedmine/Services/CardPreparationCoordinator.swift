@@ -84,12 +84,14 @@ actor CardPreparationCoordinator {
     private let mediaStore: MediaAssetStore
     private let policy: RunwayPolicy
     private let limiter: AsyncLimiter
+    private let articleResolver: ArticleImageResolver
 
     // MARK: - Initialization
 
-    init(mediaStore: MediaAssetStore, policy: RunwayPolicy) {
+    init(mediaStore: MediaAssetStore, policy: RunwayPolicy, articleResolver: ArticleImageResolver = .shared) {
         self.mediaStore = mediaStore
         self.policy = policy
+        self.articleResolver = articleResolver
         self.limiter = AsyncLimiter(categories: [
             ("direct_image", 8),
             ("article_html", 3),
@@ -586,6 +588,12 @@ actor CardPreparationCoordinator {
         // ms=1`, not one image, on a feed where every card carried `canResolveArticleImage`. The resolver the
         // legacy path already uses is called here too, under the same deadline and the same slot budget; the
         // candidate lookup happens before a slot is taken, so an article page never occupies a download slot.
+        // An article's picture is looked up once: the resolution kept with the item is reused, with no request,
+        // while its bytes remain in memory or on disk.
+        if !Task.isCancelled, let stored = await mediaStore.storedArticlePicture(for: item.id),
+           ContinuousClock().now < deadline {
+            return stored
+        }
         guard item.canResolveArticleImage, let articleURL = URL(string: item.url) else {
             // Why a card ends with a stand-in and never gets art: the direct URL is absent or unparsable and
             // there is no article page to ask. Measured on a fast scroll: 224 such retries in one session,
@@ -595,7 +603,12 @@ actor CardPreparationCoordinator {
             Log.feed.info("[Media] unresolved item=\(item.id) rawImage=\(rawState) canResolveArticle=\(item.canResolveArticleImage ? 1 : 0) — no artwork source for this item")
             return nil
         }
-        let candidates = await ArticleImageResolver.shared.imageURLs(for: articleURL)
+        // The page is read under the picture's own deadline; a late answer finishes on its own and is kept for the
+        // deferred retry.
+        let lookup = Task<[URL], Error> { await self.articleResolver.imageURLs(for: articleURL) }
+        let candidates = await (try? raceWithDeadline(deadline: deadline) {
+            try await awaitSharedTaskRespectingCancellation(lookup)
+        }) ?? []
         if candidates.isEmpty {
             Log.feed.info("[Media] unresolved item=\(item.id) rawImage=\((item.bestImageURL ?? "nil") == "nil" ? "absent" : "present") articleHost=\(articleURL.host ?? "-") — the article page yielded no candidates")
         }

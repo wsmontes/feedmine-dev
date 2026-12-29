@@ -69,12 +69,24 @@ actor MediaAssetStore {
             } else {
                 asset = await assetFromMemory(memoryImage, cacheKey: memKey, source: request.source)
             }
+            if request.source == .articleOpenGraph, let url = request.url {
+                await persistResolution(
+                    itemID: request.itemID, cacheKey: memKey, pixelWidth: asset.pixelWidth,
+                    pixelHeight: asset.pixelHeight, byteCount: asset.byteCount, url: url, source: request.source
+                )
+            }
             ImageLog.resolveTiming(url: request.url, outcome: "memory", ms: Self.ms(since: startedAt), bytes: asset.byteCount)
             return asset
         }
 
         if let entry = inFlight[key] {
             let shared = try? await awaitSharedTaskRespectingCancellation(entry.task)
+            if let shared, request.source == .articleOpenGraph, let url = request.url {
+                await persistResolution(
+                    itemID: request.itemID, cacheKey: shared.cacheKey, pixelWidth: shared.pixelWidth,
+                    pixelHeight: shared.pixelHeight, byteCount: shared.byteCount, url: url, source: request.source
+                )
+            }
             ImageLog.resolveTiming(url: request.url, outcome: "shared", ms: Self.ms(since: startedAt), bytes: shared?.byteCount ?? 0)
             return shared
         }
@@ -99,6 +111,42 @@ actor MediaAssetStore {
             ImageLog.resolveTiming(url: request.url, outcome: "miss", ms: Self.ms(since: startedAt), bytes: 0)
         }
         return result
+    }
+
+    /// The picture an article page gave this item before, read from memory or disk with no network. Nil when the
+    /// stored resolution is not an article's or its bytes are gone, so the caller asks the page again.
+    func storedArticlePicture(for itemID: String) async -> ResolvedImageAsset? {
+        let record: ImageResolutionRecord?
+        do {
+            record = try await db.read { db in
+                try ImageResolutionRecord
+                    .filter(ImageResolutionRecord.Columns.itemID == itemID)
+                    .filter(ImageResolutionRecord.Columns.state == ImageResolutionOutcome.resolved.rawValue)
+                    .filter(ImageResolutionRecord.Columns.failureClass == ImageResolutionSource.articleOpenGraph.rawValue)
+                    .fetchOne(db)
+            }
+        } catch {
+            return nil
+        }
+        guard let record, let cacheKey = record.cacheKey else { return nil }
+        if let image = memoryCache.image(for: cacheKey) {
+            let size = Self.pixelSize(of: image)
+            return ResolvedImageAsset(
+                cacheKey: cacheKey, pixelWidth: size.width, pixelHeight: size.height,
+                byteCount: record.byteCount ?? 0, source: .articleOpenGraph
+            )
+        }
+        guard let data = await diskCache.data(for: cacheKey),
+              Self.hasSafeImageDimensions(data),
+              let image = ImageCache.downsample(data: data, to: ImageCache.downsampleMaxDimension) else {
+            return nil
+        }
+        memoryCache.setImage(image, for: cacheKey, cost: Self.memoryCost(of: image))
+        let size = Self.pixelSize(of: image)
+        return ResolvedImageAsset(
+            cacheKey: cacheKey, pixelWidth: size.width, pixelHeight: size.height,
+            byteCount: data.count, source: .articleOpenGraph
+        )
     }
 
     /// Elapsed milliseconds, for the media-path timing logs.
@@ -143,8 +191,15 @@ actor MediaAssetStore {
             // without cost counts as zero bytes against `totalCostLimit`, so
             // restored bitmaps made the limit mean nothing.
             memoryCache.setImage(image, for: cacheKey, cost: Self.memoryCost(of: image))
+            let asset = assetMetadata(from: image, cacheKey: cacheKey, data: data, source: request.source)
+            if request.source == .articleOpenGraph, let url = request.url {
+                await persistResolution(
+                    itemID: request.itemID, cacheKey: cacheKey, pixelWidth: asset.pixelWidth,
+                    pixelHeight: asset.pixelHeight, byteCount: data.count, url: url, source: request.source
+                )
+            }
             ImageLog.resolveTiming(url: request.url, outcome: "disk", ms: Self.ms(since: startedAt), bytes: data.count)
-            return assetMetadata(from: image, cacheKey: cacheKey, data: data, source: request.source)
+            return asset
         }
 
         guard let url = request.url else { return nil }
@@ -166,17 +221,19 @@ actor MediaAssetStore {
             let cost = Self.memoryCost(of: image)
             memoryCache.setImage(image, for: cacheKey, cost: cost)
 
+            let asset = assetMetadata(from: image, cacheKey: cacheKey, data: data, source: request.source)
             await persistResolution(
                 itemID: request.itemID,
                 cacheKey: cacheKey,
-                data: data,
+                pixelWidth: asset.pixelWidth,
+                pixelHeight: asset.pixelHeight,
+                byteCount: data.count,
                 url: url,
-                source: request.source,
-                image: image
+                source: request.source
             )
             ImageLog.resolveTiming(url: url, outcome: "download", ms: Self.ms(since: startedAt), bytes: data.count)
             ImageLog.downloadSuccess(url, size: data.count)
-            return assetMetadata(from: image, cacheKey: cacheKey, data: data, source: request.source)
+            return asset
         } catch {
             ImageLog.resolveTiming(url: url, outcome: "error", ms: Self.ms(since: startedAt), bytes: 0)
             ImageLog.downloadFailed(url, error: error)
@@ -300,7 +357,8 @@ actor MediaAssetStore {
     }
 
     private func persistResolution(
-        itemID: String, cacheKey: String, data: Data, url: URL, source: ImageResolutionSource, image: UIImage
+        itemID: String, cacheKey: String, pixelWidth: Int, pixelHeight: Int, byteCount: Int,
+        url: URL, source: ImageResolutionSource
     ) async {
         let fingerprint = ImageCandidateFingerprint.compute(
             feedImageURL: url.absoluteString,
@@ -308,12 +366,11 @@ actor MediaAssetStore {
             youTubeThumbnailURL: nil
         )
         let now = Int64(Date().timeIntervalSince1970)
-        let size = Self.pixelSize(of: image)
         let record = ImageResolutionRecord(
             itemID: itemID, candidateFingerprint: fingerprint,
             state: ImageResolutionOutcome.resolved.rawValue,
             cacheKey: cacheKey, resolvedURL: url.absoluteString,
-            pixelWidth: size.width, pixelHeight: size.height, byteCount: data.count,
+            pixelWidth: pixelWidth, pixelHeight: pixelHeight, byteCount: byteCount,
             attemptCount: 1, lastAttemptAt: now, nextRetryAt: nil,
             failureClass: source.rawValue, failureCode: nil,
             updatedAt: now
