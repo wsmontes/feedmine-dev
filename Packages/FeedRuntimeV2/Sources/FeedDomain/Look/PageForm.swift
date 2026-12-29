@@ -42,20 +42,34 @@ public struct PageForm: Hashable, Codable, Sendable {
 
     /// Paper, black or white, a whole picture, no tilt, no crop and no live colour.
     public var isSober: Bool {
-        guard let custom else { return true }
-        return custom.sober() == custom
+        if let custom { return custom.sober() == custom }
+        return HouseForms.isSober(key)
     }
 
     /// The same form without the effects a grave story never gets.
     public func sober() -> PageForm {
         var form = self
-        form.custom = custom?.sober()
+        if let custom {
+            form.custom = custom.sober()
+            return form
+        }
+        guard !HouseForms.isSober(key), let house = HouseForms.form(for: key) else { return form }
+        let picture: CustomForm.Picture = house.isPictureLed
+            ? .styled(.init(shape: .own, focus: .subject, size: .full, frame: .none, tilt: 0))
+            : .noPicture
+        form.custom = CustomForm(
+            arrange: .stack, count: house.count, picture: picture, title: .init(size: .medium), background: "paper",
+            energy: 0.35
+        ).saidInFull
         return form
     }
 
     /// The color behind the page, when it is always the same one.
     var fixedBackground: String? {
-        custom?.background.flatMap { ["paper", "picture"].contains($0) ? nil : $0.lowercased() }
+        if let custom {
+            return custom.background.flatMap { ["paper", "picture"].contains($0) ? nil : $0.lowercased() }
+        }
+        return HouseForms.fixedBackground(key)
     }
 }
 
@@ -94,6 +108,8 @@ struct FormChoice: Sendable {
     let page: PageForm
     let weight: Double
     let needs: PreparedCondition
+    /// The house form's name when it is drawn by the app, empty for a form of pieces.
+    let houseKey: String
 
     var key: String { page.key }
 
@@ -106,12 +122,24 @@ struct FormChoice: Sendable {
         )
         weight = custom.weight ?? 0
         needs = PreparedCondition(custom.needs ?? StoryCondition())
+        houseKey = ""
+    }
+
+    init(house: HouseForm) {
+        page = PageForm(
+            key: house.key, count: house.count, energy: house.energy, height: house.height,
+            isPictureLed: house.isPictureLed, custom: nil
+        )
+        weight = house.weight
+        needs = PreparedCondition(StoryCondition())
+        houseKey = house.key
     }
 
     /// Whether the story can be drawn this way, whatever a rule says.
     func fits(_ story: StoryFacts, called: [String]) -> Bool {
         // The way out of every story.
         if key == PageForm.card { return true }
+        if !houseKey.isEmpty { return HouseForms.accepts(houseKey, story) }
         guard let custom = page.custom, needs.holds(for: story, called: called) else { return false }
         if custom.measure == .duration, (story.minutes ?? 0) <= 0 { return false }
         if custom.measure == .date, story.date == nil { return false }
@@ -204,9 +232,12 @@ extension PageForm {
     static let card = "card"
 
     /// The names of the forms this build knows how to draw.
-    public static var drawnKeys: Set<String> { Set(drawn.map(\.key)) }
+    public static var drawnKeys: Set<String> { Set(drawn.map(\.key)).union(HouseForms.all.map(\.key)) }
 
-    /// The only list of the names that have a drawing. A name of `FormName` that is not here is never used.
+    /// The pieces forms and the house forms with a drawing in this build.
+    static let allDrawn: [FormChoice] = drawn + HouseForms.all.map(FormChoice.init(house:))
+
+    /// The pieces forms. A name of `FormName` that is not here and not a house form is never used.
     static let drawn: [FormChoice] = {
         let withoutPhoto = ["repeated", "none", "poor"]
         let whole = CustomForm.Picture.styled(.init(shape: .own))

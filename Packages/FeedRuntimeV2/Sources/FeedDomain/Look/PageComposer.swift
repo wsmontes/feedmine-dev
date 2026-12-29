@@ -59,6 +59,8 @@ private struct PageLayout {
 
     private var material: PageMaterial
     private var past: [Past]
+    /// How many pages of each form have come out in this call and the pages before it.
+    private var usesByForm: [String: Int] = [:]
     private var screen: Double
     private var room: Int
     private let seed: UInt64
@@ -126,6 +128,7 @@ private struct PageLayout {
                 topics: page.topics.map { material.number(of: $0) }
             )
         }
+        usesByForm = after.reduce(into: [:]) { $0[$1.form.key, default: 0] += 1 }
         self.material = material
         // Beyond this a screen more or less makes no difference, and a number that is none would stop the app.
         screen = screensRead.isFinite ? min(max(0, screensRead), 1e9) : 0
@@ -173,6 +176,7 @@ private struct PageLayout {
                 form: form, sources: next.stories.map(material.source), topics: next.stories.compactMap(material.topic)
             ))
             past.removeFirst(max(0, past.count - Self.memory))
+            usesByForm[form.key, default: 0] += 1
             screen += form.height
             room -= next.stories.count
             material.take(next.stories, from: window)
@@ -227,7 +231,7 @@ private struct PageLayout {
         var value = seed ^ (UInt64((screen * 20).rounded()) &* 0x9E37_79B9_7F4A_7C15)
         value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
         value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
-        return (value ^ (value >> 31)) % 10 == 0
+        return (value ^ (value >> 31)) % 9 == 0
     }
 
     // MARK: - The score
@@ -236,7 +240,7 @@ private struct PageLayout {
     private func score(_ candidate: PageMaterial.Candidate, _ places: [Int: Int]) -> Double {
         let look = material.looks[candidate.look], choice = look.choices[candidate.choice]
         let form = choice.page(for: material.stories[candidate.stories[0]], isMagazine: look.isMagazine)
-        let uses = past.count { $0.form.key == form.key }
+        let uses = usesByForm[form.key] ?? 0
         let ago = past.lastIndex { $0.form.key == form.key }.map { past.count - $0 }
         // A card without a good picture is only the way out.
         var score = form.key == PageForm.card && !form.isPictureLed ? 20 : choice.weight
@@ -269,6 +273,8 @@ private struct PageLayout {
         if isNew, screen > 8, wanted > 0.8 { score += 14 }
         score += (look.image - 0.6) * 70 * (form.isPictureLed ? 1 : -1)
         score += (look.density - 0.5) * 80 * (form.count >= 3 ? 1 : form.isTall ? -1 : 0)
+        // A magazine opens with a page that carries the reader in; a quiet page would be a false start.
+        if past.isEmpty, look.isMagazine, form.energy < 0.6 { score -= 60 }
         return score
     }
 

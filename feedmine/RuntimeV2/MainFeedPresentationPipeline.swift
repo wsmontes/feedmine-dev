@@ -49,9 +49,9 @@ struct PagePlace: Equatable, Sendable {
     let slot: Int
     let count: Int
 
-    /// Nil for a page whose form this version has no drawing for: its stories are cards.
-    init?(_ layout: PublishedLayout) {
-        guard layout.form.custom != nil else { return nil }
+        /// Nil for a page whose form this version has no drawing for: its stories are cards.
+        init?(_ layout: PublishedLayout) {
+            guard layout.form.custom != nil || HouseForms.form(for: layout.form.key) != nil else { return nil }
         start = layout.pageStart
         slot = layout.slot
         count = layout.form.count

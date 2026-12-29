@@ -25,7 +25,7 @@ struct PreparedLook {
         isMagazine = look.base != .cards
         let banned = Set(look.never).subtracting([PageForm.card])
         let own = look.custom.filter { !FormName.all.contains($0.key) }.sorted { $0.key < $1.key }
-        let choices = (own.map { FormChoice($0.key, $0.value) } + PageForm.drawn).filter {
+        let choices = (own.map { FormChoice($0.key, $0.value) } + PageForm.allDrawn).filter {
             !banned.contains($0.key) && $0.page.count <= limit
         }
         self.choices = choices
@@ -207,6 +207,22 @@ struct PageMaterial {
             return prepared.choices.indices.flatMap { index -> [Candidate] in
                 let count = prepared.choices[index].page.count, pool = pools[index]
                 guard count <= room else { return [] }
+                let houseKey = prepared.choices[index].houseKey
+                if !houseKey.isEmpty {
+                    let asked = pool.asked, free = pool.free
+                    let candidates = asked.isEmpty ? free : asked + free
+                    let poolStories = candidates.map { stories[$0] }
+                    let pickedStories = (!asked.isEmpty ? HouseForms.pick(houseKey, from: asked.map { stories[$0] }) : nil)
+                        ?? HouseForms.pick(houseKey, from: poolStories)
+                    guard let pickedStories else { return [] }
+                    let picked = pickedStories.compactMap { pickedStory in
+                        candidates.first { stories[$0].id == pickedStory.id }
+                    }
+                    guard picked.count == count else { return [] }
+                    if !prepared.isMagazine && picked.first != head { return [] }
+                    let atHead = asked.isEmpty ? 0 : picked.count { asked.contains($0) }
+                    return [Candidate(look: look, choice: index, stories: picked, asked: atHead)]
+                }
                 guard prepared.isMagazine else {
                     // A rule further down the queue says nothing about its head.
                     let isAsked = pool.asked.first == head, page = isAsked ? pool.asked : pool.free

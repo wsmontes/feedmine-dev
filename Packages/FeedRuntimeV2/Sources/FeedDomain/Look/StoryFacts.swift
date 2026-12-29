@@ -85,13 +85,15 @@ public struct StoryFacts: Hashable, Sendable {
     public var pictureIsUnread: Bool
     /// One cover for many stories.
     public var pictureIsRepeated: Bool
+    /// A video short enough to stand as a portrait poster rather than a cinema frame.
+    public var isShortVideo: Bool
     /// Already filled: the lane's over the feed's over the app's.
     public var look: FeedLook
 
     public init(
         id: Int64, source: String, topic: String? = nil, media: String, title: String, text: String? = nil,
         minutes: Int? = nil, date: Date? = nil, picture: PictureFacts? = nil, pictureIsUnread: Bool = false,
-        pictureIsRepeated: Bool = false, language: String? = nil, look: FeedLook
+        pictureIsRepeated: Bool = false, isShortVideo: Bool = false, language: String? = nil, look: FeedLook
     ) {
         self.id = id
         self.source = source
@@ -105,6 +107,7 @@ public struct StoryFacts: Hashable, Sendable {
         self.picture = picture
         self.pictureIsUnread = pictureIsUnread && picture == nil
         self.pictureIsRepeated = pictureIsRepeated
+        self.isShortVideo = isShortVideo
         self.look = look
     }
 

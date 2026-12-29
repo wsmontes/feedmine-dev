@@ -42,6 +42,10 @@ struct PageView: View, Equatable {
             PiecesView(form: pieces, rows: page.rows, width: space.width) { row, drawing in
                 PageStory(row: row, drawing: drawing, day: pieces.day(of: row), actions: actions)
             }
+        } else if let form = page.form, HouseForms.form(for: form.key) != nil {
+            HouseFormView(form: form, rows: page.rows, width: space.width) { row, drawing in
+                PageStory(row: row, drawing: drawing, day: nil, actions: actions)
+            }
         } else if let row = page.rows.first {
             FeedListRow(
                 row: row, onOpen: actions.onOpen, onCopy: actions.onCopy, onPlaybackFailed: actions.onPlaybackFailed,

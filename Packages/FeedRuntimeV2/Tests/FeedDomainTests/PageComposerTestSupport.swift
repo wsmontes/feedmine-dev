@@ -25,7 +25,7 @@ enum LookStories {
                         isCalmBelow: $0.calmBelow < 15, isDrawing: expectedKind == "drawing", tint: $0.tint
                     )
                 },
-                pictureIsRepeated: expectedKind == "repeated", look: .magazine
+                pictureIsRepeated: expectedKind == "repeated", isShortVideo: media == "short", look: .magazine
             )
         }
     }
