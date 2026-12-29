@@ -142,6 +142,39 @@ final class PictureFactsStoreTests: RuntimeV2TestCase {
         XCTAssertEqual(try store.facts(for: [digest]), [digest: a])
     }
 
+    /// A story is not published yet when its page is chosen, so nothing else says which picture is its own.
+    func testAStoryIsFoundByThePictureReadForIt() throws {
+        let key = try ensureSource("one")
+        let ids = try (0..<4).map {
+            try OriginRevisionID(insertSupplyRow(
+                objectKey: "one-\($0)", sourceIDs: [key], observedAt: Int64($0), mediaRoles: [.image]
+            ).revisionID)
+        }
+        let facts = PictureFacts(width: 1200, height: 630)
+        try store.save(facts, digest: digest)
+        try store.link(ids[0], to: digest)
+        try store.link(ids[1], to: "not measured")
+        try store.link(ids[2], to: digest)
+        try store.link(ids[2], to: nil)
+        let known = try store.pictures(for: ids)
+        XCTAssertEqual(known.facts, [ids[0]: facts])
+        XCTAssertEqual(known.without, [ids[2]])
+        try database.write { try $0.execute(sql: "UPDATE picture_facts SET version = 1") }
+        XCTAssertTrue(try store.pictures(for: ids).facts.isEmpty, "to be read again")
+        XCTAssertEqual(try store.pictures(for: ids).without, [ids[2]])
+    }
+
+    func testDifferentURLsReadAsTheSamePictureAreRepeatedBeforeTheyArePublished() throws {
+        let records = try stories(3, sameURL: false)
+        for record in records {
+            let revision = try database.read {
+                try Int64.fetchOne($0, sql: "SELECT current_revision_id FROM origin_record WHERE id = ?", arguments: [record.rawValue])
+            }
+            try store.link(try OriginRevisionID(XCTUnwrap(revision)), to: digest)
+        }
+        XCTAssertEqual(try store.repeatedPictures(among: records), Set(records))
+    }
+
     func testUpgradeFromV10KeepsStories() throws {
         let db = try DatabaseQueue()
         try RuntimeMigrations.through("v10_published_lane").migrate(db)
@@ -154,5 +187,39 @@ final class PictureFactsStoreTests: RuntimeV2TestCase {
             XCTAssertEqual(try String.fetchOne($0, sql: "SELECT display_title FROM source"), "News")
             XCTAssertTrue(try $0.tableExists("picture_facts"))
         }
+    }
+
+    /// Cards published before pages existed stay as they were, and count as no page.
+    func testCardsPublishedBeforeThePagesAreStillCards() throws {
+        let location = freshLocation(named: "cards-before")
+        do {
+            let before = try RuntimeDatabase(location: location, migrator: RuntimeMigrations.through("v11_picture_facts"))
+            try before.write { db in
+                let long = String(repeating: "a", count: 64)
+                try db.execute(sql: """
+                    INSERT INTO feed_edition (edition_id, context_key, editorial_revision, publication_schema_version,
+                        epoch, seed, state, tail_segment_ordinal, tail_absolute_ordinal, created_at_ms, activated_at_ms)
+                    VALUES (1, 'main', '\(long)', 1, 1, x'01', 'active', 0, 29, 1, 1);
+                    INSERT INTO feed_segment (segment_id, edition_id, segment_ordinal, absolute_ordinal_start,
+                        absolute_ordinal_end, policy_revision, seed, committed_at_ms)
+                    VALUES (1, 1, 0, 0, 29, '\(long)', x'01', 1);
+                    """)
+                for ordinal in 0..<30 {
+                    try db.execute(sql: """
+                        INSERT INTO published_card (edition_id, segment_id, absolute_ordinal, origin_record_id,
+                            origin_revision_id, title, published_at_kind, observation_at_ms, render_contract_version,
+                            render_kind, render_media_slot, payload_digest, publication_schema_version)
+                        VALUES (1, 1, ?, ?, ?, ?, 'none', 1, 1, 'textOnly', 'none', ?, 1)
+                        """, arguments: [ordinal, ordinal + 1, ordinal + 1, "Card \(ordinal)", long])
+                }
+            }
+        }
+        let repository = PublicationRepository(database: try RuntimeDatabase(location: location))
+        let cards = try repository.cards(in: EditionID(1))
+        XCTAssertEqual(cards.map(\.payload.title), (0..<30).map { "Card \($0)" })
+        XCTAssertTrue(cards.allSatisfy { $0.layout == nil })
+        let history = try repository.pageHistory(in: EditionID(1))
+        XCTAssertTrue(history.pages.isEmpty)
+        XCTAssertEqual(history.screensRead, 0)
     }
 }

@@ -38,25 +38,43 @@ public struct PictureFactsStore: Sendable {
         }
     }
 
-    /// Read already published photos in one pass, without loading their image bytes.
-    public func pictures(for revisions: [OriginRevisionID]) throws -> [OriginRevisionID: PictureFacts] {
-        guard !revisions.isEmpty else { return [:] }
-        let marks = Array(repeating: "?", count: revisions.count).joined(separator: ",")
+    /// Remembers which picture a story is drawn with. Without a digest, that it has none worth showing.
+    public func link(_ revision: OriginRevisionID, to digest: String?) throws {
+        try database.write { db in
+            try db.execute(sql: """
+                INSERT INTO story_picture(origin_revision_id, content_digest) VALUES (?, ?)
+                ON CONFLICT(origin_revision_id) DO UPDATE SET content_digest = excluded.content_digest
+                WHERE content_digest IS NOT excluded.content_digest
+                """, arguments: [revision.rawValue, digest])
+        }
+    }
+
+    /// What is known of the pictures of some stories. One in neither was not measured yet.
+    public struct Known: Sendable {
+        public var facts: [OriginRevisionID: PictureFacts] = [:]
+        /// Their picture is an icon: a card is better without it.
+        public var without: Set<OriginRevisionID> = []
+
+        public init() {}
+    }
+
+    public func pictures(for revisions: [OriginRevisionID]) throws -> Known {
+        guard !revisions.isEmpty else { return Known() }
         return try database.read { db in
             let rows = try Row.fetchAll(db, sql: """
-                SELECT m.origin_revision_id, f.facts FROM media_preparation m
-                JOIN asset_version a ON a.asset_version_id = m.asset_version_id
-                JOIN picture_facts f ON f.content_digest = a.content_digest
-                WHERE m.state = 'prepared' AND f.version = ? AND m.origin_revision_id IN (\(marks))
-                AND m.role IN ('image','poster','thumbnail')
+                SELECT p.origin_revision_id, p.content_digest, f.facts FROM story_picture p
+                LEFT JOIN picture_facts f ON f.content_digest = p.content_digest AND f.version = ?
+                WHERE p.origin_revision_id IN (\(databaseQuestionMarks(count: revisions.count)))
                 """, arguments: StatementArguments([PictureFacts.version]) + StatementArguments(revisions.map(\.rawValue)))
             let decoder = JSONDecoder()
-            var result: [OriginRevisionID: PictureFacts] = [:]
-            for row in rows {
-                let json: String = row["facts"]
-                result[try OriginRevisionID(row["origin_revision_id"])] = try? decoder.decode(PictureFacts.self, from: Data(json.utf8))
+            return try rows.reduce(into: Known()) { known, row in
+                let revision = try OriginRevisionID(row["origin_revision_id"])
+                if let json: String = row["facts"] {
+                    known.facts[revision] = try? decoder.decode(PictureFacts.self, from: Data(json.utf8))
+                } else if (row["content_digest"] as String?) == nil {
+                    known.without.insert(revision)
+                }
             }
-            return result
         }
     }
 
@@ -77,11 +95,13 @@ public struct PictureFactsStore: Sendable {
                     ) <= 20 AS is_recent
                 FROM members e CROSS JOIN selection_supply s ON s.origin_record_id = e.origin_record_id
             )
-            SELECT r.source_id, r.origin_record_id, r.is_recent, m.*, a.content_digest
+            SELECT r.source_id, r.origin_record_id, r.is_recent, m.*, a.content_digest,
+                l.content_digest AS linked_digest
             FROM recent r CROSS JOIN media_candidate m ON m.origin_revision_id = r.origin_revision_id
             LEFT JOIN media_preparation p ON p.origin_revision_id = m.origin_revision_id
                 AND p.role = m.role AND p.candidate_key = m.role || '#' || m.position AND p.state = 'prepared'
             LEFT JOIN asset_version a ON a.asset_version_id = p.asset_version_id
+            LEFT JOIN story_picture l ON l.origin_revision_id = r.origin_revision_id
             WHERE r.is_recent OR r.origin_record_id IN (\(marks))
             ORDER BY m.position, m.id
             """
@@ -98,13 +118,15 @@ public struct PictureFactsStore: Sendable {
             var isRecent = false
             var candidates: [MediaCandidateSnapshot] = []
             var digests: [String: String] = [:]
+            /// The bytes of the one it is drawn with, read before it was published.
+            var read: String?
 
             /// The one it is drawn with, by its address and, when it was read, by its bytes: a cover may be served
             /// under several addresses.
             var names: [String] {
                 guard let index = MediaCandidateSnapshot.preferredIndex(in: candidates) else { return [] }
                 let drawn = candidates[index]
-                return ["url:" + drawn.resourceURL] + (digests[drawn.candidateKey].map { ["digest:" + $0] } ?? [])
+                return ["url:" + drawn.resourceURL] + [digests[drawn.candidateKey], read].compactMap { $0.map { "digest:" + $0 } }
             }
         }
         let ids = Array(Set(records.map(\.rawValue)))
@@ -118,6 +140,7 @@ public struct PictureFactsStore: Sendable {
                 let story = Story(source: row["source_id"], record: row["origin_record_id"])
                 stories[story, default: Pictures()].isRecent = row["is_recent"]
                 stories[story]?.candidates.append(candidate)
+                stories[story]?.read = row["linked_digest"]
                 if let digest: String = row["content_digest"] { stories[story]?.digests[candidate.candidateKey] = digest }
             }
             struct Name: Hashable {

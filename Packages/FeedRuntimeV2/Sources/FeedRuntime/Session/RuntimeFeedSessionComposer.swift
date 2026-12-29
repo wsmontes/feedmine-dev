@@ -193,6 +193,14 @@ private actor CompositionLedger {
     private var windows: [String: Window] = [:]
     private var lastKinds: [EditionID: String] = [:]
     private var searches: [String: [Int: LaneSearch]] = [:]
+    private var leads: [String: PageLayoutStep.Lead] = [:]
+    private var openings: [String: EditionID] = [:]
+
+    func record(context: String, lead: PageLayoutStep.Lead) { leads[context] = lead }
+    func lead(context: String) -> PageLayoutStep.Lead? { leads[context] }
+    /// The edition whose opening left stories for the cards that follow it, until those are out.
+    func record(context: String, openingWithMore edition: EditionID?) { openings[context] = edition }
+    func openingWithMore(context: String) -> EditionID? { openings[context] }
 
     func record(context: String, supplyGeneration: UInt64, editionID: EditionID) {
         generation[context] = supplyGeneration
@@ -431,12 +439,31 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             return rest
         }
         let recipe = recipeAtWork(for: input.plan)
-        let (acquired, local) = await acquire(
-            for: input, reason: reason, context: context, under: recipe, admitting: admits, at: at
-        )
+        let view = ledgerKey(context, input.plan.editorialRevision)
+        // A made page opens with a few of the stories it had, and the next cards are among the others. The network is
+        // asked meanwhile, for those after them.
+        let isAfterOpening: Bool
+        if reason == .replenishment, let edition = await ledger.openingWithMore(context: view) {
+            isAfterOpening = (try? repository.activeEdition(for: context))?.editionID == edition
+        } else {
+            isAfterOpening = false
+        }
+        let acquired: AcquisitionRunSummary?, local: LocalPage?
+        if isAfterOpening {
+            (acquired, local) = (nil, nil)
+            if let acquisition {
+                await errand.start(for: input.plan.editorialRevision) {
+                    await acquisition.acquire(for: input.plan, reason: reason, at: at)
+                }
+            }
+        } else {
+            (acquired, local) = await acquire(
+                for: input, reason: reason, context: context, under: recipe, admitting: admits, at: at
+            )
+        }
         // Replaced by other filters meanwhile: what follows would be made for nobody.
         try Task.checkCancellation()
-        let supplyRemains = local != nil || acquired?.catalogueRemains ?? false
+        let supplyRemains = local != nil || (isAfterOpening && acquisition != nil) || acquired?.catalogueRemains ?? false
 
         // 2. The guard that makes an idle launch reach a steady state.
         //
@@ -585,17 +612,34 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let candidates = sequencer.sequence(
             draft: draft, plan: input.plan, history: past.history, isArranged: recipe != nil, reach: reach
         )
+        if isAfterOpening, candidates.cards.isEmpty {
+            // Nothing of it is wanted any more, so the network has to say.
+            await ledger.record(context: view, openingWithMore: nil)
+            return try await composeEdition(context: context, reason: reason, at: at)
+        }
         let firstPage = reason != .replenishment
         let sequence: EditorialSequence
+        var lead: PageLayoutStep.Lead?
         if composes {
             let limit = input.plan.budget.cardLimit
-            sequence = try await PageLayoutStep(
+            let before: PageLayoutStep.Lead
+            if let known = await ledger.lead(context: view) {
+                before = known
+            } else {
+                before = recipe.map { PageLayoutStep.lead(of: $0.recipe, published: past.lanes) } ?? [:]
+            }
+            let laid = try await PageLayoutStep(
                 database: database, repository: repository, media: media, kind: kind, source: sourceInfo
             ).lay(
-                candidates, in: editionID, start: token.tail.nextAbsoluteOrdinal,
+                candidates,
+                batch: sequencer.sequence(
+                    draft: draft, plan: input.plan, history: past.history, isArranged: recipe != nil
+                ),
+                in: editionID, start: token.tail.nextAbsoluteOrdinal,
                 limit: firstPage ? min(limit, openingCards ?? 5, 5) : limit,
-                opening: firstPage, look: input.look, recipe: recipe?.recipe
+                opening: firstPage, look: input.look, recipe: recipe?.recipe, lead: before
             )
+            (sequence, lead) = (laid.sequence, laid.lead)
         } else if firstPage, !candidates.isOpening {
             sequence = EditorialSequence(
                 context: candidates.context, editorialRevision: candidates.editorialRevision,
@@ -668,9 +712,15 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             fromOrdinal: opened.edition.tail.absoluteOrdinal + 1,
             limit: .max
         )
+        if composes {
+            if let lead { await ledger.record(context: view, lead: lead) }
+            let hasMore = firstPage && candidates.cards.count > sequence.cards.count
+            await ledger.record(context: view, openingWithMore: hasMore ? editionID : nil)
+        }
         // Only now: a page that was got ready, or did not go out, leaves what it found where it was.
         if recipe != nil {
-            let chosen = Set(sequence.cards.map(\.choice.originRecordID))
+            // What the pages passed over is still among the next ones.
+            let chosen = Set(candidates.cards.map(\.choice.originRecordID))
             await ledger.record(
                 context: ledgerKey(context, input.plan.editorialRevision),
                 searches: selected.searches.map { lane in

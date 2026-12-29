@@ -79,6 +79,8 @@ public struct StoryFacts: Hashable, Sendable {
     public var date: Date?
     /// Nil without a picture, and also while it was not measured.
     public var picture: PictureFacts?
+    /// It says it has a picture, and nobody measured it yet: nothing about it is known, not even that it is good.
+    public var pictureIsUnread: Bool
     /// One cover for many stories.
     public var pictureIsRepeated: Bool
     /// Already filled: the lane's over the feed's over the app's.
@@ -86,8 +88,8 @@ public struct StoryFacts: Hashable, Sendable {
 
     public init(
         id: Int64, source: String, topic: String? = nil, media: String, title: String, text: String? = nil,
-        minutes: Int? = nil, date: Date? = nil, picture: PictureFacts? = nil, pictureIsRepeated: Bool = false,
-        look: FeedLook
+        minutes: Int? = nil, date: Date? = nil, picture: PictureFacts? = nil, pictureIsUnread: Bool = false,
+        pictureIsRepeated: Bool = false, look: FeedLook
     ) {
         self.id = id
         self.source = source
@@ -98,12 +100,15 @@ public struct StoryFacts: Hashable, Sendable {
         self.minutes = minutes
         self.date = date
         self.picture = picture
+        self.pictureIsUnread = pictureIsUnread && picture == nil
         self.pictureIsRepeated = pictureIsRepeated
         self.look = look
     }
 
-    public var pictureKind: PictureKind {
-        guard let picture, picture.aspect != nil else { return .none }
+    /// Nil while it is not known.
+    public var pictureKind: PictureKind? {
+        if pictureIsUnread { return nil }
+        guard let picture, picture.aspect != nil else { return PictureKind.none }
         if pictureIsRepeated { return .repeated }
         if picture.width < 320 { return .poor }
         if picture.width < 560 { return .small }
@@ -116,7 +121,7 @@ public struct StoryFacts: Hashable, Sendable {
 
     /// Whether the picture shows `subject`, one of the values of `shows`. Nil while nobody looked for it.
     func shows(_ subject: String) -> Bool? {
-        guard let picture else { return false }
+        guard let picture else { return pictureIsUnread ? nil : false }
         switch subject {
         case "face": return !picture.faces.isEmpty
         case "text": return picture.hasText
@@ -167,7 +172,7 @@ struct PreparedCondition: Sendable {
     private func answer(for story: StoryFacts, called: [String]) -> Bool? {
         guard names.isEmpty || called.contains(where: names.contains), condition.matchesFields(of: story)
         else { return false }
-        var isKnown = true
+        var isKnown = !(story.pictureIsUnread && condition.asksOfPicture)
         if !condition.shows.isEmpty {
             switch Self.isAny(of: condition.shows, where: story.shows) {
             case false?: return false
@@ -214,11 +219,15 @@ struct PreparedCondition: Sendable {
 }
 
 extension StoryCondition {
+    /// Anything but what it shows.
+    fileprivate var asksOfPicture: Bool { !picture.isEmpty || !shape.isEmpty }
+
+    /// What is asked of a picture nobody measured is left for later.
     fileprivate func matchesFields(of story: StoryFacts) -> Bool {
         (topic.isEmpty || topic.contains { Self.topic(story.topic, isIn: $0) })
             && (media.isEmpty || media.contains(story.media))
-            && (picture.isEmpty || picture.contains(story.pictureKind.rawValue))
-            && (shape.isEmpty || story.pictureShape.map { shape.contains($0.rawValue) } ?? false)
+            && (picture.isEmpty || story.pictureKind.map { picture.contains($0.rawValue) } ?? true)
+            && (shape.isEmpty || story.pictureIsUnread || story.pictureShape.map { shape.contains($0.rawValue) } ?? false)
             && (titleOver.map { story.title.count > $0 } ?? true)
             && (titleUnder.map { story.title.count < $0 } ?? true)
             && (longerThan.map { (story.minutes ?? 0) > $0 } ?? true)

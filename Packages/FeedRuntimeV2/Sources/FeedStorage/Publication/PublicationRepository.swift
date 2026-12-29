@@ -811,7 +811,8 @@ public struct PublicationRepository: Sendable {
                 arguments: [cardID.rawValue]
             )
             guard let row = rows.first else { return nil }
-            return try Self.cardRecord(db, row: row)
+            var forms = PageForms()
+            return try Self.cardRecord(db, row: row, forms: &forms)
         }
     }
 
@@ -1205,8 +1206,8 @@ public struct PublicationRepository: Sendable {
                     primary_action_kind, primary_action_reference, interaction_summary,
                     render_contract_version, render_kind, render_media_slot, render_aspect_ratio,
                     payload_digest, publication_schema_version, lane, kind,
-                    page_start, page_slot, page_form
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    page_start, page_slot, page_form, page_screens
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, arguments: [
                 payload.editionID.rawValue,
                 segmentID.rawValue,
@@ -1236,6 +1237,7 @@ public struct PublicationRepository: Sendable {
                 card.layout?.pageStart,
                 card.layout?.slot,
                 try card.layout.map { String(decoding: try JSONEncoder().encode($0.form), as: UTF8.self) },
+                card.layout?.screensAbove,
             ])
             let cardID = try PublicationCardID(db.lastInsertedRowID)
             cardIDs.append(cardID)
@@ -1615,49 +1617,66 @@ public struct PublicationRepository: Sendable {
             arguments += [limit]
         }
         let rows = try Row.fetchAll(db, sql: sql, arguments: arguments)
-        return try rows.map { try cardRecord(db, row: $0) }
+        var forms = PageForms()
+        return try rows.map { try cardRecord(db, row: $0, forms: &forms) }
     }
 
-    private static func layout(_ row: Row) -> PublishedLayout? {
-        guard let start: Int = row["page_start"], let slot: Int = row["page_slot"],
-              let text: String = row["page_form"], start >= 0, slot >= 0,
-              let form = try? JSONDecoder().decode(PageForm.self, from: Data(text.utf8)),
-              form.count > slot, form.count <= 120, form.height > 0,
-              start == (row["absolute_ordinal"] as Int) - slot else { return nil }
-        return PublishedLayout(pageStart: start, slot: slot, form: form)
-    }
+    /// The forms of the pages being read. Every card of a page says the same one, and it is read once.
+    private struct PageForms {
+        private var last: (text: String, form: PageForm?)?
 
-    /// Keep the total height, but only materialize the last twenty pages.
-    public func pageHistory(in edition: EditionID) throws -> (pages: [PageRecord], screensRead: Double) {
-        try database.read { db in
-            let height = try Double.fetchOne(db, sql: """
-                SELECT TOTAL(CASE WHEN json_valid(page_form) THEN json_extract(page_form, '$.height') END)
-                FROM published_card WHERE edition_id = ? AND page_slot = 0
-                """, arguments: [edition.rawValue]) ?? 0
-            let rows = try Row.fetchAll(db, sql: """
-                SELECT page_start, page_slot, page_form, absolute_ordinal, source_display_name
-                FROM published_card WHERE edition_id = ? AND page_start IN (
-                    SELECT page_start FROM published_card WHERE edition_id = ? AND page_slot = 0
-                    ORDER BY absolute_ordinal DESC LIMIT 20
-                ) ORDER BY absolute_ordinal
-                """, arguments: [edition.rawValue, edition.rawValue])
-            var pages: [PageRecord] = []
-            var start: Int?
-            for row in rows {
-                guard let item = Self.layout(row) else { continue }
-                if item.slot == 0 {
-                    start = item.pageStart
-                    pages.append(PageRecord(form: item.form, sources: [], topics: []))
-                }
-                if start == item.pageStart, let name: String = row["source_display_name"] {
-                    pages[pages.count - 1].sources.append(name)
-                }
-            }
-            return (pages, height)
+        mutating func layout(_ row: Row) -> PublishedLayout? {
+            guard let start: Int = row["page_start"], let slot: Int = row["page_slot"],
+                  let text: String = row["page_form"], start >= 0, slot >= 0 else { return nil }
+            if last?.text != text { last = (text, try? JSONDecoder().decode(PageForm.self, from: Data(text.utf8))) }
+            guard let form = last?.form, form.count > slot, form.count <= 120, form.height > 0,
+                  start == (row["absolute_ordinal"] as Int) - slot else { return nil }
+            return PublishedLayout(pageStart: start, slot: slot, form: form, screensAbove: row["page_screens"] ?? 0)
         }
     }
 
-    private static func cardRecord(_ db: Database, row: Row) throws -> PublishedCardRecord {
+    /// The last pages of an edition, oldest first, and how many screens it has.
+    public struct PageHistory: Sendable {
+        public struct Page: Sendable {
+            public let form: PageForm
+            public fileprivate(set) var sources: [EditorialSourceKey]
+        }
+
+        public fileprivate(set) var pages: [Page] = []
+        public fileprivate(set) var screensRead = 0.0
+    }
+
+    public func pageHistory(in edition: EditionID) throws -> PageHistory {
+        try database.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT c.page_start, c.page_slot, c.page_form, c.page_screens, c.absolute_ordinal,
+                       s.editorial_key, s.canonicalization_version
+                FROM published_card c LEFT JOIN source s ON s.id = c.source_id
+                WHERE c.edition_id = ? AND c.page_start IN (
+                    SELECT page_start FROM published_card WHERE edition_id = ? AND page_slot = 0
+                    ORDER BY absolute_ordinal DESC LIMIT 20
+                ) ORDER BY c.absolute_ordinal
+                """, arguments: [edition.rawValue, edition.rawValue])
+            var history = PageHistory(), forms = PageForms()
+            var start: Int?
+            for row in rows {
+                guard let item = forms.layout(row) else { continue }
+                if item.slot == 0 {
+                    start = item.pageStart
+                    history.pages.append(.init(form: item.form, sources: []))
+                    history.screensRead = item.screensAbove + item.form.height
+                }
+                if start == item.pageStart, let key: String = row["editorial_key"] {
+                    history.pages[history.pages.count - 1].sources.append(try EditorialSourceKey(
+                        catalogIdentity: key, canonicalizationVersion: row["canonicalization_version"]
+                    ))
+                }
+            }
+            return history
+        }
+    }
+
+    private static func cardRecord(_ db: Database, row: Row, forms: inout PageForms) throws -> PublishedCardRecord {
         guard let cardID = try? PublicationCardID(row["publication_card_id"]),
               let editionID = try? EditionID(row["edition_id"]),
               let segmentID = try? SegmentID(row["segment_id"]),
@@ -1770,7 +1789,7 @@ public struct PublicationRepository: Sendable {
             publicationSchemaVersion: row["publication_schema_version"]
         )
         return PublishedCardRecord(
-            layout: layout(row),
+            layout: forms.layout(row),
             payload: PublishedCardPayload(cardID: cardID, frozen: frozen),
             segmentID: segmentID,
             payloadDigest: row["payload_digest"]

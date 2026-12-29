@@ -1273,6 +1273,32 @@ final class RetentionCoordinatorTests: RuntimeV2TestCase {
         XCTAssertEqual(try durabilityState(ofAssetID: assetRow), "bytes_removed")
     }
 
+    /// Pages look at many pictures they do not use. Those have no bytes here to be cleared with.
+    func testPicturesMeasuredAndNeverPublishedDoNotPileUp() async throws {
+        let kept = RetentionCoordinator.unpublishedPictures
+        let extra = 3
+        let key = try ensureSource("many")
+        let first = try insertSupplyRow(objectKey: "first", sourceIDs: [key], observedAt: 1)
+        try database.write { db in
+            try db.execute(sql: """
+                WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+                INSERT INTO picture_facts(content_digest, version, facts) SELECT 'd' || i, 1, '{}' FROM n
+                """, arguments: [kept + extra])
+            try db.execute(sql: """
+                WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+                INSERT INTO origin_revision (id, origin_record_id, payload_digest, observed_at, created_at,
+                    identity_confidence) SELECT 1000 + i, ?, CAST('p' || i AS BLOB), 1, 0, 'high' FROM n
+                """, arguments: [kept + extra, first.recordID])
+            try db.execute(sql: "INSERT INTO story_picture SELECT id, 'd' FROM origin_revision WHERE id > 1000")
+        }
+        try declare(RetentionPolicy(retentionClass: .publishedAssetBytes, maxBytes: 100))
+        _ = try await coordinator(media: CountingMediaPort(), clock: SteppingClock(TestInstant.seconds(60))).run()
+        XCTAssertEqual(try rowCount("picture_facts", in: database), kept)
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM picture_facts WHERE content_digest = 'd1'"), 0)
+        XCTAssertEqual(try rowCount("story_picture", in: database), kept)
+        XCTAssertEqual(try scalar("SELECT MIN(origin_revision_id) FROM story_picture"), 1004)
+    }
+
     /// A pinned version cannot be taken, so it must not consume the byte budget either: before the fix
     /// the pinned (older) version was charged to the budget, the run stopped short, and the newer
     /// unreferenced version was never collected (ADR-004 D8; V2-17). The pin is the production one —

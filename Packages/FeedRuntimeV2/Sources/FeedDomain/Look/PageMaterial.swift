@@ -150,11 +150,13 @@ struct PageMaterial {
         return names.count - 1
     }
 
-    /// What the next page may look at, already read.
-    mutating func window() -> ArraySlice<Int> {
-        guard let head = queue.first else { return [] }
+    /// What the next page may look at, already read: the first stories waiting, of those that may come out.
+    mutating func window(_ isOpen: ((Int) -> Bool)? = nil) -> ArraySlice<Int> {
+        guard let head = queue.first(where: { isOpen?($0) ?? true }) else { return [] }
         read(through: head)
-        let window = queue.prefix(looks[readings[head].look].reach)
+        let reach = looks[readings[head].look].reach
+        let window = isOpen.map { isOpen in ArraySlice(queue.lazy.filter { isOpen($0) }.prefix(reach)) }
+            ?? queue.prefix(reach)
         if let last = window.last { read(through: last) }
         return window
     }
@@ -234,8 +236,7 @@ struct PageMaterial {
     }
 
     /// The first story waiting, as a card. It asks for nothing, so no queue is ever left without a next page.
-    var wayOut: Candidate? {
-        guard let head = queue.first else { return nil }
+    func wayOut(for head: Int) -> Candidate? {
         let look = readings[head].look
         guard let card = looks[look].choices.firstIndex(where: { $0.key == PageForm.card }) else { return nil }
         return Candidate(look: look, choice: card, stories: [head], asked: 0)

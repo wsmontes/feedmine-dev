@@ -1,5 +1,20 @@
 import Foundation
 
+/// How many stories of each lane the pages of one call take together. Which ones, and in what order, is up to the
+/// pages.
+public struct LaneRoom: Sendable {
+    let lanes: [Int64: String]
+    let counts: [String: ClosedRange<Int>]
+
+    /// - Parameters:
+    ///   - lanes: the lane of each story, by its id.
+    ///   - counts: by lane. Some choice of stories must fit all of them at once, or the pages end early.
+    public init(lanes: [Int64: String], counts: [String: ClosedRange<Int>]) {
+        self.lanes = lanes
+        self.counts = counts
+    }
+}
+
 /// Turns the stories waiting into the pages of a magazine: which form comes next, and with which of them.
 ///
 /// Every possible page gets a score, and the best one is laid. The same stories, past and seed always give the same
@@ -12,13 +27,14 @@ public enum PageComposer {
     ///   - limit: how many stories to use; fewer come out only when there are no more. Best 24 or above: what waits is
     ///     offered again with nothing said of how long it waited, so a story that few forms take may be left behind for
     ///     up to 5 calls with 24, 27 with 12 and 63 with 5.
+    ///   - lanes: nil when the stories come from one place.
     ///   - variesForLearning: one page in ten takes the second best form, so that there is something to compare.
     public static func compose(
         _ stories: [StoryFacts], after: [PageRecord], screensRead: Double, limit: Int, seed: UInt64,
-        variesForLearning: Bool = false
+        lanes: LaneRoom? = nil, variesForLearning: Bool = false
     ) -> [LaidPage] {
         guard limit > 0, !stories.isEmpty else { return [] }
-        var layout = PageLayout(stories, after: after, screensRead: screensRead, limit: limit, seed: seed)
+        var layout = PageLayout(stories, after: after, screensRead: screensRead, limit: limit, seed: seed, lanes: lanes)
         return layout.pages(variesForLearning: variesForLearning)
     }
 }
@@ -49,8 +65,60 @@ private struct PageLayout {
     private let isOneSource: Bool
     private let isOneTopic: Bool
     private let isOneCover: Bool
+    private var turns: Turns?
 
-    init(_ stories: [StoryFacts], after: [PageRecord], screensRead: Double, limit: Int, seed: UInt64) {
+    /// What each lane may still take, and what it must.
+    private struct Turns {
+        /// By position in the stories.
+        let lanes: [Int]
+        var least: [Int]
+        var most: [Int]
+
+        init(_ room: LaneRoom, _ stories: [StoryFacts]) {
+            let names = room.counts.keys.sorted()
+            let numbers = Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, $0) })
+            // One that is of no lane has a place of its own, without a limit.
+            lanes = stories.map { story in room.lanes[story.id].flatMap { numbers[$0] } ?? names.count }
+            least = names.map { room.counts[$0]?.lowerBound ?? 0 } + [0]
+            most = names.map { room.counts[$0]?.upperBound ?? 0 } + [.max]
+        }
+
+        /// Whether, after this many of each lane, the others still get what is theirs.
+        private func leaves(_ taken: [Int], of room: Int) -> Bool {
+            var owed = 0
+            for lane in taken.indices {
+                if taken[lane] > most[lane] { return false }
+                owed += max(0, least[lane] - taken[lane])
+            }
+            return owed <= room - taken.reduce(0, +)
+        }
+
+        func allows(_ stories: [Int], room: Int) -> Bool {
+            var taken = Array(repeating: 0, count: most.count)
+            for story in stories { taken[lanes[story]] += 1 }
+            return leaves(taken, of: room)
+        }
+
+        mutating func take(_ stories: [Int]) {
+            for story in stories {
+                least[lanes[story]] = max(0, least[lanes[story]] - 1)
+                if most[lanes[story]] != .max { most[lanes[story]] -= 1 }
+            }
+        }
+
+        /// The lanes that may give the next story.
+        func open(room: Int) -> [Bool] {
+            most.indices.map { lane in
+                var taken = Array(repeating: 0, count: most.count)
+                taken[lane] = 1
+                return leaves(taken, of: room)
+            }
+        }
+    }
+
+    init(
+        _ stories: [StoryFacts], after: [PageRecord], screensRead: Double, limit: Int, seed: UInt64, lanes: LaneRoom?
+    ) {
         var material = PageMaterial(stories, limit: limit)
         past = after.suffix(Self.memory).map { page in
             Past(
@@ -62,11 +130,14 @@ private struct PageLayout {
         // Beyond this a screen more or less makes no difference, and a number that is none would stop the app.
         screen = screensRead.isFinite ? min(max(0, screensRead), 1e9) : 0
         room = limit
+        turns = lanes.map { Turns($0, stories) }
         self.seed = seed
         isOneSource = Self.largestShare(of: stories.map(\.source)) > Self.sameness
         isOneTopic = Self.largestShare(of: stories.map(\.topic)) >= Self.sameness
-        let kinds = stories.map(\.pictureKind)
-        isOneCover = Self.largestShare(of: kinds) > Self.sameness && !kinds.contains(.own)
+        // Many pictures not measured yet are not one cover.
+        let kinds = stories.compactMap(\.pictureKind)
+        isOneCover = Self.largestShare(of: kinds) * Double(kinds.count) > Self.sameness * Double(stories.count)
+            && !kinds.contains(.own)
     }
 
     private static func largestShare<Value: Hashable>(of values: [Value]) -> Double {
@@ -79,8 +150,15 @@ private struct PageLayout {
         /// By look: the rules that got their page.
         var met: [Int: Set<Int>] = [:]
         while room > 0 {
-            let window = material.window()
-            guard let next = next(in: window, variesForLearning: variesForLearning) ?? material.wayOut else { break }
+            let window: ArraySlice<Int>
+            if let turns {
+                let open = turns.open(room: room)
+                window = material.window { open[turns.lanes[$0]] }
+            } else {
+                window = material.window()
+            }
+            guard let next = next(in: window, variesForLearning: variesForLearning)
+                ?? window.first.flatMap(material.wayOut) else { break }
             let look = material.looks[next.look], choice = look.choices[next.choice]
             let form = choice.page(for: material.stories[next.stories[0]], isMagazine: look.isMagazine)
             if next.asked > 0 {
@@ -94,6 +172,7 @@ private struct PageLayout {
             screen += form.height
             room -= next.stories.count
             material.take(next.stories, from: window)
+            turns?.take(next.stories)
         }
         // A rule whose page may come in another call is not one without stories.
         var unmet: [Int: [Int]] = [:]
@@ -114,7 +193,8 @@ private struct PageLayout {
     // MARK: - The choice
 
     private func next(in window: ArraySlice<Int>, variesForLearning: Bool) -> PageMaterial.Candidate? {
-        let candidates = material.candidates(in: window, room: room)
+        var candidates = material.candidates(in: window, room: room)
+        if let turns { candidates.removeAll { !turns.allows($0.stories, room: room) } }
         let last = past.last?.form.key
         func repeats(_ candidate: PageMaterial.Candidate) -> Bool { key(of: candidate) == last && candidate.asked == 0 }
         var allowed = candidates.filter { !repeats($0) }

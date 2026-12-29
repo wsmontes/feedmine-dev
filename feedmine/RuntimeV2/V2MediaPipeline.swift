@@ -212,14 +212,22 @@ private struct PictureReadings: Sendable {
         }
     }
 
-    func offer(_ id: AssetVersionID, classify: Bool) {
+    /// - Parameter story: whose picture it is. The next pages find what is measured here by it.
+    func offer(_ id: AssetVersionID, of story: OriginRevisionID? = nil, classify: Bool) {
         guard enabled() else { return }
         Self.queue.async {
             autoreleasepool {
                 guard enabled() else { return }
+                if let story { try? store.link(story, to: id.contentDigest.hex) }
                 _ = self.readNow(id, classify: classify)
             }
         }
+    }
+
+    /// The picture of this story is only an icon.
+    func dismiss(_ story: OriginRevisionID) {
+        guard enabled() else { return }
+        Self.queue.async { try? store.link(story, to: nil) }
     }
 
     /// Waits for what the serial queue is doing, then reads or returns what is already stored.
@@ -316,13 +324,24 @@ private actor PicturesAhead {
     private var plans: [OriginRevisionID: Task<PublishedCardMediaPlan, Never>] = [:]
     private var order: [OriginRevisionID] = []
     /// The first cards of each filter, twice over.
-    private static let limit = 40
+    static let ofEachFilter = 40
+    /// All that two batches of a feed of pages look at.
+    static let ofThePages = 120
 
-    func start(_ revision: OriginRevisionID, _ work: @escaping @Sendable () async -> PublishedCardMediaPlan) {
-        guard plans[revision] == nil else { return }
-        plans[revision] = Task(priority: .utility, operation: work)
+    private let limit: Int
+
+    init(limit: Int) { self.limit = limit }
+
+    @discardableResult
+    func start(
+        _ revision: OriginRevisionID, _ work: @escaping @Sendable () async -> PublishedCardMediaPlan
+    ) -> Task<PublishedCardMediaPlan, Never> {
+        if let plan = plans[revision] { return plan }
+        let plan = Task(priority: .utility, operation: work)
+        plans[revision] = plan
         order.append(revision)
-        while order.count > Self.limit { plans.removeValue(forKey: order.removeFirst())?.cancel() }
+        while order.count > limit { plans.removeValue(forKey: order.removeFirst())?.cancel() }
+        return plan
     }
 
     /// Waits for one still on its way.
@@ -348,7 +367,11 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     private let preparation: MediaPreparation
     private let assets: LocalAssetStore
     private let clock: any EditorialClock
-    private let ahead = PicturesAhead()
+    private let ahead = PicturesAhead(limit: PicturesAhead.ofEachFilter)
+    /// Those the pages looked at to choose among them.
+    private let nearby = PicturesAhead(limit: PicturesAhead.ofThePages)
+    /// Fewer than the downloads allowed at once, so that the cards of the page itself never wait behind these.
+    private let errands = PictureErrands(together: 4)
     private let readings: PictureReadings
 
     /// How long one page may wait for its pictures.
@@ -392,6 +415,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                 group.addTask {
                     let revision = card.choice.originRevisionID
                     if let ready = await ahead.take(revision), isStillStored(ready) { return (card.ordinal, ready) }
+                    if let ready = await nearby.take(revision), isStillStored(ready) { return (card.ordinal, ready) }
                     return (card.ordinal, await plan(revision: revision, deadline: deadline, classify: classify))
                 }
             }
@@ -403,33 +427,28 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         }
     }
 
-    /// Reads what a page is about to be made of, preparing the missing pictures first. Only the batches
-    /// outside the opening call this, and never longer than the caller's deadline.
+    /// Reads what a page is about to be made of, preparing the missing pictures first. Only the batches outside the
+    /// opening call this. What is not ready in time goes on, and is there for the batch after it.
     func readPictures(
         for ids: [OriginRevisionID], until deadline: ContinuousClock.Instant
     ) async -> [OriginRevisionID: PictureFacts] {
-        var found: [OriginRevisionID: PictureFacts] = [:]
-        let remaining = deadline - ContinuousClock.now
-        let seconds = Double(remaining.components.seconds)
-            + Double(remaining.components.attoseconds) / 1_000_000_000_000_000_000
-        guard seconds > 0 else { return found }
-        let end = clock.now.addingTimeInterval(seconds)
-        for revision in ids {
-            guard ContinuousClock.now < deadline else { break }
-            let plan = await plan(revision: revision, deadline: end, classify: true)
-            guard ContinuousClock.now < deadline else { continue }
-            var asset: PublishedAssetRequest?
-            for entry in plan.entries {
-                if case .prepared(let prepared) = entry { asset = prepared; break }
-            }
-            guard let asset,
-                  let digest = try? LocalAssetStore.digest(hex: asset.contentDigest),
-                  let recipe = try? MediaRecipeVersion(asset.recipeVersion)
-            else { continue }
-            let id = AssetVersionID(contentDigest: digest, recipeVersion: recipe)
-            if let facts = await readings.read(id, classify: true) { found[revision] = facts }
+        guard readings.enabled() else { return [:] }
+        // The answer still has to get there.
+        return await errands.read(ids, until: deadline - .milliseconds(20)) { revision in
+            guard readings.enabled() else { return nil }
+            let end = clock.now.addingTimeInterval(Self.timeAllowed)
+            // The very picture the card is published with, if it is.
+            let ready = await nearby.start(revision) {
+                await plan(revision: revision, deadline: end, classify: true)
+            }.value
+            guard let asset = ready.entries.lazy.compactMap({ entry -> PublishedAssetRequest? in
+                if case .prepared(let asset) = entry { asset } else { nil }
+            }).first,
+                let digest = try? LocalAssetStore.digest(hex: asset.contentDigest),
+                let recipe = try? MediaRecipeVersion(asset.recipeVersion)
+            else { return nil }
+            return await readings.read(AssetVersionID(contentDigest: digest, recipeVersion: recipe), classify: true)
         }
-        return found
     }
 
     func prepareAhead(for sequence: EditorialSequence) async {
@@ -498,6 +517,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                 let prepared = try await prepare(candidate, declaredAt: url, deadline: deadline)
                 if let width = prepared.descriptor.pixelWidth, width < Self.smallestPhotoWidth {
                     // A logo or an icon: the card reads better as text than with it stretched across.
+                    readings.dismiss(revision)
                     entries.append(.noMedia(candidateKey: candidate.candidateKey, role: candidate.role))
                     continue
                 }
@@ -505,7 +525,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                     entries.append(placeholder(candidate))
                     continue
                 }
-                readings.offer(prepared.descriptor.assetVersionID, classify: classify)
+                readings.offer(prepared.descriptor.assetVersionID, of: revision, classify: classify)
                 entries.append(.prepared(try PublishedAssetRequest(
                     candidateKey: candidate.candidateKey,
                     role: candidate.role,
@@ -568,7 +588,10 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
             return nil
         }
 
-        readings.offer(AssetVersionID(contentDigest: digest, recipeVersion: recipe), classify: classify)
+        readings.offer(
+            AssetVersionID(contentDigest: digest, recipeVersion: recipe), of: candidate.originRevisionID,
+            classify: classify
+        )
         return try? PublishedAssetRequest(
             candidateKey: candidate.candidateKey,
             role: candidate.role,

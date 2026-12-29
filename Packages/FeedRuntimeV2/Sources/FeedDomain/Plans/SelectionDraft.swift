@@ -546,19 +546,23 @@ public struct PublishedHistory: Hashable, Sendable {
 
 // MARK: - Editorial sequence
 
-/// One card of the editorial order, with the occurrence identity a repeat would need.
+/// Where a card stands in the page it was published in.
 public struct PublishedLayout: Hashable, Sendable {
     public let pageStart: Int
     public let slot: Int
     public let form: PageForm
+    /// How many screens of its edition come before the page.
+    public let screensAbove: Double
 
-    public init(pageStart: Int, slot: Int, form: PageForm) {
+    public init(pageStart: Int, slot: Int, form: PageForm, screensAbove: Double) {
+        self.screensAbove = screensAbove
         self.pageStart = pageStart
         self.slot = slot
         self.form = form
     }
 }
 
+/// One card of the editorial order, with the occurrence identity a repeat would need.
 public struct PlannedCard: Hashable, Sendable {
     public let layout: PublishedLayout?
     public let ordinal: Int

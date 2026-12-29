@@ -455,7 +455,9 @@ public struct RetentionCoordinator: Sendable {
                 totalBytes: try committedAssetBytes(in: database)
             )
             let eligible = candidates.filter { selected.contains($0["asset_version_id"] as Int64) }
-            return (try Self.markBytesRemoved(eligible, in: database), blockedByPin)
+            let removed = try Self.markBytesRemoved(eligible, in: database)
+            try Self.forgetUnpublishedPictures(in: database)
+            return (removed, blockedByPin)
         }
         guard let media, !taken.keys.isEmpty else {
             return ClassOutcome(
@@ -652,7 +654,7 @@ public struct RetentionCoordinator: Sendable {
                 let size: Int64 = candidate["bytes"]
                 // The revision's children are part of its payload: they go with it, in this
                 // transaction, so no candidate or offer survives its revision.
-                for table in ["media_candidate", "interaction_offer"] {
+                for table in ["media_candidate", "interaction_offer", "story_picture"] {
                     try database.execute(
                         sql: "DELETE FROM \(table) WHERE origin_revision_id = ?",
                         arguments: [id]
@@ -1001,6 +1003,26 @@ public struct RetentionCoordinator: Sendable {
             return try Self.markBytesRemoved(rows.filter { ids.contains($0["asset_version_id"] as Int64) }, in: database)
         }
     }
+
+    /// What was measured for pages that did not use it has no bytes to go with: only the newest stay.
+    private static func forgetUnpublishedPictures(in database: Database) throws {
+        try database.execute(sql: """
+            DELETE FROM picture_facts WHERE rowid IN (
+                SELECT f.rowid FROM picture_facts f WHERE NOT EXISTS (
+                    SELECT 1 FROM asset_version a
+                    WHERE a.content_digest = f.content_digest AND a.durability_state = 'committed'
+                ) ORDER BY f.rowid DESC LIMIT -1 OFFSET ?
+            )
+            """, arguments: [unpublishedPictures])
+        try database.execute(sql: """
+            DELETE FROM story_picture WHERE origin_revision_id IN (
+                SELECT origin_revision_id FROM story_picture ORDER BY origin_revision_id DESC LIMIT -1 OFFSET ?
+            )
+            """, arguments: [unpublishedPictures])
+    }
+
+    /// Several times what the pages of a day look at.
+    static let unpublishedPictures = 5_000
 
     /// Marks the named rows as released and returns the identities the media side must delete.
     private static func markBytesRemoved(_ rows: [Row], in database: Database) throws -> [MediaAssetKey] {

@@ -782,22 +782,53 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         }
     }
 
+    /// Knows some pictures, and may take its time to say so.
+    private actor PictureDouble: FeedCompositionMediaPreparing {
+        private let facts: PictureFacts?
+        private let delay: Duration
+        private(set) var reads: [[OriginRevisionID]] = []
+        private(set) var prepared: [EditorialSequence] = []
+
+        init(_ facts: PictureFacts? = nil, delay: Duration = .zero) {
+            self.facts = facts
+            self.delay = delay
+        }
+
+        func prepareMedia(for sequence: EditorialSequence, at: Date) async -> [PublishedCardMediaPlan] {
+            prepared.append(sequence)
+            return []
+        }
+
+        /// Deaf to its deadline.
+        func readPictures(
+            for ids: [OriginRevisionID], until deadline: ContinuousClock.Instant
+        ) async -> [OriginRevisionID: PictureFacts] {
+            reads.append(ids)
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            return facts.map { facts in Dictionary(uniqueKeysWithValues: ids.map { ($0, facts) }) } ?? [:]
+        }
+    }
+
     private func manySources(
         _ count: Int, acquisition: any FeedCompositionAcquiring, media: (any FeedCompositionMediaPreparing)? = nil,
-        openingCards: Int?, eligibility: FeedEligibilitySource? = nil
+        openingCards: Int?, eligibility: FeedEligibilitySource? = nil, roles: [MediaRole] = [],
+        look: FeedLook? = nil
     ) throws -> (composer: RuntimeFeedSessionComposer, plan: ResolvedFeedPlan, box: ComposerPlanBox, other: FeedCompositionPlan) {
         let names = (0..<count).map { "catalog:many\($0)" }
         let sources = try names.map { try insertSource($0) }
         let keys = try names.map { try sourceKey($0) }
-        for index in 0..<count { try admitItems(2, prefix: "m\(index)", source: sources[index]) }
+        for index in 0..<count { try admitItems(2, prefix: "m\(index)", source: sources[index], mediaRoles: roles) }
         let projections = projections(catalogKeys: keys)
         func view(_ region: String) throws -> FeedCompositionPlan {
-            compositionPlan(try resolver.resolve(try makePlan(
+            let plain = compositionPlan(try resolver.resolve(try makePlan(
                 sourceSelection: keys.map { SourceSelection(sourceKey: $0, enabled: true) },
                 budget: try makeBudget(cardLimit: 24, poolLimit: 96, providerQuota: 8),
                 applySeen: false,
                 region: region
             ), projections: projections), projections: projections)
+            return FeedCompositionPlan(
+                plan: plain.plan, projections: projections, seed: plain.seed, look: look ?? plain.look
+            )
         }
         let box = ComposerPlanBox(try view(""))
         let composer = RuntimeFeedSessionComposer(
@@ -815,12 +846,181 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         return (composer, plan.context)
     }
 
+    /// The very stories, in the very order, and nothing asked of their pictures.
     func testCardsPublishExactlyWhatTheyDidBefore() async throws {
-        let (composer, context) = try pages(.cards)
-        let opening = try await composer.compose(context: context, reason: .cold, at: clockDate)
-        XCTAssertEqual(opening.cards.count, 5)
-        XCTAssertTrue(opening.cards.allSatisfy { $0.layout == nil })
-        XCTAssertEqual(try repository.cards(in: opening.edition.editionID), opening.cards)
+        let media = PictureDouble(PictureFacts(width: 1600, height: 900))
+        let (composer, plan, _, _) = try manySources(
+            24, acquisition: OpenCatalogue(), media: media, openingCards: 5, roles: [.image], look: .cards
+        )
+        var keys: [OriginRecordID: String] = [:]
+        for source in 0..<24 {
+            for story in 0..<2 { keys[try OriginRecordID(recordID("m\(source)-\(story)"))] = "\(source)-\(story)" }
+        }
+        var batches: [[String]] = []
+        for reason in [FeedSessionCompositionReason.cold, .replenishment, .replenishment, .replenishment] {
+            let batch = try await composer.compose(context: plan.context, reason: reason, at: clockDate).cards
+            XCTAssertTrue(batch.allSatisfy { $0.layout == nil })
+            batches.append(records(batch).compactMap { keys[$0] })
+        }
+        XCTAssertEqual(batches, Self.cardsOfBefore)
+        let (reads, prepared) = await (media.reads, media.prepared)
+        XCTAssertTrue(reads.isEmpty)
+        XCTAssertEqual(prepared.map(\.cards.count), batches.map(\.count))
+    }
+
+    private static let cardsOfBefore = [
+        ["0-1", "1-1", "10-1", "11-1", "12-1"],
+        ["13-1", "14-1", "15-1", "16-1", "17-1", "18-1", "19-1", "2-1", "20-1", "21-1"],
+        ["22-1", "23-1", "3-1", "4-1", "5-1", "6-1", "7-1", "8-1", "9-1"],
+        ["0-0", "1-0", "10-0", "11-0"],
+    ]
+
+    /// The first pages are made of what is known. What is not costs the reader a wait.
+    func testTheOpeningNeverReadsPictures() async throws {
+        let media = PictureDouble()
+        let (composer, plan, _, _) = try manySources(
+            40, acquisition: OpenCatalogue(), media: media, openingCards: 5, roles: [.image], look: .magazine
+        )
+        for reason in [FeedSessionCompositionReason.cold, .refresh] {
+            _ = try await composer.compose(context: plan.context, reason: reason, at: clockDate)
+        }
+        var reads = await media.reads
+        XCTAssertTrue(reads.isEmpty)
+        _ = try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate)
+        reads = await media.reads
+        XCTAssertEqual(reads.count, 1)
+        XCTAssertGreaterThan(reads.first?.count ?? 0, 24, "the pages may use stories from far ahead")
+    }
+
+    /// No picture arrived in time: the pages are those of stories that may have one.
+    func testAPictureNotMeasuredIsNotAStoryWithoutOne() async throws {
+        var look = FeedLook.magazine
+        look.rules = [.init(when: .init(not: .init(shows: ["food"])), use: ["title-columns"])]
+        let (composer, plan, _, _) = try manySources(
+            40, acquisition: OpenCatalogue(), media: PictureDouble(), openingCards: 5, roles: [.image], look: look
+        )
+        for reason in [FeedSessionCompositionReason.cold, .replenishment, .replenishment] {
+            let cards = try await composer.compose(context: plan.context, reason: reason, at: clockDate).cards
+            XCTAssertFalse(cards.isEmpty)
+            XCTAssertEqual(Set(cards.map { $0.layout?.form.key }), ["card"])
+        }
+    }
+
+    /// Whoever reads the pictures may be stuck behind anything. The page is not.
+    func testAPageWaitsForPicturesOnlySoLong() async throws {
+        let media = PictureDouble(PictureFacts(width: 1600, height: 900), delay: .seconds(3))
+        let (composer, plan, _, _) = try manySources(
+            40, acquisition: OpenCatalogue(), media: media, openingCards: 5, roles: [.image], look: .magazine
+        )
+        _ = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        let started = ContinuousClock.now
+        let page = try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate)
+        let waited = ContinuousClock.now - started
+        XCTAssertEqual(page.cards.count, 24)
+        XCTAssertGreaterThan(waited, .milliseconds(290))
+        XCTAssertLessThan(waited, .milliseconds(900))
+    }
+
+    func testPicturesReadInTimeReachThePage() async throws {
+        let media = PictureDouble(PictureFacts(width: 1600, height: 900))
+        let (composer, plan, _, _) = try manySources(
+            40, acquisition: OpenCatalogue(), media: media, openingCards: 5, roles: [.image], look: .magazine
+        )
+        _ = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        let page = try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate)
+        XCTAssertTrue(page.cards.contains { ["mural", "quiet-photo"].contains($0.layout?.form.key) })
+    }
+
+    /// Measured for a page before, by whatever feed, and asked of nobody again.
+    func testPicturesAlreadyMeasuredReachEvenTheOpening() async throws {
+        let media = PictureDouble()
+        var look = FeedLook.magazine
+        look.rules = [.init(when: .init(picture: ["own"]), use: ["quiet-photo"])]
+        let (composer, plan, _, _) = try manySources(
+            40, acquisition: OpenCatalogue(), media: media, openingCards: 5, roles: [.image], look: look
+        )
+        let store = PictureFactsStore(database: database)
+        let revisions = try await database.read { try Int64.fetchAll($0, sql: "SELECT id FROM origin_revision") }
+        for id in revisions {
+            try store.save(PictureFacts(width: 1600, height: 900), digest: "d\(id)")
+            try store.link(try OriginRevisionID(id), to: "d\(id)")
+        }
+        for reason in [FeedSessionCompositionReason.cold, .replenishment] {
+            let cards = try await composer.compose(context: plan.context, reason: reason, at: clockDate).cards
+            XCTAssertEqual(Set(cards.map { $0.layout?.form.key }), ["quiet-photo"])
+        }
+        let reads = await media.reads
+        XCTAssertTrue(reads.isEmpty)
+    }
+
+    /// What the segment says of itself is about its own size, not about how far ahead its pages looked.
+    func testAShortBatchSaysHowMuchItWanted() async throws {
+        let media = PictureDouble()
+        let (composer, plan, _, _) = try manySources(
+            8, acquisition: OpenCatalogue(), media: media, openingCards: 5, look: .magazine
+        )
+        for reason in [FeedSessionCompositionReason.cold, .replenishment] {
+            _ = try await composer.compose(context: plan.context, reason: reason, at: clockDate)
+        }
+        let prepared = await media.prepared
+        XCTAssertEqual(prepared.count, 2)
+        for sequence in prepared {
+            guard case .partial(let shortfall) = sequence.status else { return XCTFail("\(sequence.status)") }
+            XCTAssertEqual(shortfall.requested, 24)
+        }
+    }
+
+    /// The page has more to give, and the network may never answer.
+    func testTheFirstCardsAfterAMadeOpeningDoNotWaitForTheNetwork() async throws {
+        let network = SlowCatalogue()
+        let (composer, plan, _, _) = try manySources(40, acquisition: network, openingCards: 5, look: .magazine)
+        _ = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        await network.slowDown()
+        let started = ContinuousClock.now
+        let page = try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate)
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
+        XCTAssertEqual(page.cards.count, 24)
+        XCTAssertTrue(page.supplyRemains)
+        try await Task.sleep(for: .milliseconds(50))
+        let asked = await network.asked
+        XCTAssertEqual(asked, 2, "it was asked beside the page")
+    }
+
+    /// Nothing else to bring.
+    private struct ReadCatalogue: FeedCompositionAcquiring {
+        func acquire(
+            for plan: ResolvedFeedPlan, reason: FeedSessionCompositionReason, at: Date
+        ) async -> AcquisitionRunSummary? { AcquisitionRunSummary(purpose: .bootstrap, stop: .planCompleted) }
+    }
+
+    /// What the opening left is no longer wanted: only the network can say whether there is more.
+    func testARefillWithNothingStoredWaitsForTheNetwork() async throws {
+        let network = AskedCatalogue(), off = SourcesOff()
+        let (composer, plan, _, _) = try manySources(
+            40, acquisition: network, openingCards: 5,
+            eligibility: FeedEligibilitySource { _ in { !off.contains($0.sourceKey) } }, look: .magazine
+        )
+        _ = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
+        for index in 0..<40 { off.insert(try sourceKey("catalog:many\(index)")) }
+        let page = try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate)
+        XCTAssertTrue(page.cards.isEmpty)
+        let reasons = await network.reasons
+        XCTAssertEqual(reasons, [.cold, .replenishment])
+    }
+
+    /// Pages take stories out of order, and still every one comes out, once.
+    func testNoStoryIsLostToThePages() async throws {
+        let (composer, plan, _, _) = try manySources(60, acquisition: ReadCatalogue(), openingCards: 5, look: .magazine)
+        var shown: [OriginRecordID] = []
+        for page in 0..<40 {
+            let composition = try await composer.compose(
+                context: plan.context, reason: page == 0 ? .cold : .replenishment, at: clockDate
+            )
+            shown += records(composition.cards)
+            if composition.cards.isEmpty { break }
+        }
+        XCTAssertEqual(shown.count, 120)
+        XCTAssertEqual(Set(shown).count, 120)
     }
 
     func testTheOpeningDoesNotWaitForMorePictures() async throws {
@@ -860,6 +1060,16 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         let forms = cards.compactMap { $0.layout }.filter { $0.slot == 0 }.map(\.form)
         XCTAssertGreaterThan(forms.count, 20)
         XCTAssertEqual(past.pages.map(\.form), Array(forms.suffix(20)))
+        // The pages before go by the names the next stories go by, whatever name was printed on the card.
+        let records = PageLayoutStep(
+            database: database, repository: repository, media: nil, kind: { _ in "text" },
+            source: { ("name of " + $0.catalogIdentity, "topic of " + $0.catalogIdentity) }
+        ).records(of: past)
+        let last = try XCTUnwrap(records.last)
+        XCTAssertEqual(last.sources.count, last.form.count)
+        XCTAssertTrue(last.sources.allSatisfy { $0.hasPrefix("name of catalog:many") })
+        XCTAssertTrue(last.topics.allSatisfy { $0.hasPrefix("topic of catalog:many") })
+        XCTAssertEqual(last.topics.count, last.form.count)
         XCTAssertEqual(past.screensRead, forms.reduce(0) { $0 + $1.height }, accuracy: 0.001)
     }
 
@@ -896,17 +1106,42 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
 
     /// Another filter's first pictures can be got ready before it is chosen, and that alone publishes nothing.
     func testThePicturesGotReadyAheadAreTheOnesThePageThenAsksFor() async throws {
+        try await picturesGotReadyAhead(look: .cards)
+    }
+
+    func testThePicturesGotReadyAheadAreThoseOfTheMadePageToo() async throws {
+        try await picturesGotReadyAhead(look: .magazine)
+    }
+
+    private func picturesGotReadyAhead(look: FeedLook) async throws {
         let media = MediaCalls()
-        let (composer, plan, box, other) = try manySources(24, acquisition: OpenCatalogue(), media: media, openingCards: 5)
+        var look = look
+        if look.composes { look.rules = [.init(when: .init(picture: ["own"]), use: ["quiet-photo"])] }
+        let (composer, plan, box, other) = try manySources(
+            24, acquisition: OpenCatalogue(), media: media, openingCards: 5, look: look
+        )
         let first = try await composer.compose(context: plan.context, reason: .cold, at: clockDate)
         await composer.prepareAhead(other, admitting: nil)
         XCTAssertEqual(try repository.activeEdition(for: plan.context)?.editionID, first.edition.editionID)
         box.store(other)
+        let ahead = await media.ahead
+        // Those further down have the pictures a rule wants. The opening goes without them.
+        let store = PictureFactsStore(database: database)
+        try store.save(PictureFacts(width: 1600, height: 900), digest: "photo")
+        for id in try await database.read({ try Int64.fetchAll($0, sql: "SELECT id FROM origin_revision") }) {
+            let revision = try OriginRevisionID(id)
+            if !(ahead.first ?? []).contains(revision) { try store.link(revision, to: "photo") }
+        }
         _ = try await composer.compose(context: plan.context, reason: .refresh, at: clockDate)
-        let (ahead, asked) = await (media.ahead, media.asked)
+        let asked = await media.asked
         XCTAssertEqual(ahead.count, 1)
         XCTAssertEqual(ahead[0].count, 5)
-        XCTAssertTrue(asked.contains(ahead[0]))
+        if look.composes {
+            // A page has its own order.
+            XCTAssertEqual(Set(asked.last ?? []), Set(ahead[0]))
+        } else {
+            XCTAssertTrue(asked.contains(ahead[0]))
+        }
     }
 
     /// The parts still to come leave with a page that is replaced.
@@ -1135,6 +1370,137 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
 
     // MARK: - A feed made by a recipe
 
+    /// Pages choose among what waits, and each lane keeps its part of the feed, with its own look.
+    func testTheSharesHoldInAFeedOfPages() async throws {
+        var bold = FeedLook(base: .magazine)
+        bold.custom = ["three": CustomForm(count: 3, picture: .noPicture, weight: 120)]
+        let lanes = [
+            LaneFixture(name: "News", share: 40, sources: 20, stories: 12, look: bold),
+            LaneFixture(name: "Science", share: 30, sources: 16, stories: 12, look: .magazine),
+            LaneFixture(name: "Food", share: 20, sources: 12, stories: 12, look: FeedLook(base: .cards)),
+            LaneFixture(name: "Cinema", share: 10, sources: 8, stories: 12, look: FeedLook(base: .magazine, density: 1)),
+        ]
+        try admitLanes(lanes)
+        let plan = try recipePlan()
+        let recipe = try compiled(lanes)
+        var composer = recipeComposer(ComposerPlanBox(plan), recipe, openingCards: 5)
+        var published: [Int] = [], ends: [Int] = [], shown: [OriginRecordID] = []
+        for page in 0..<12 {
+            // The app is opened again in the middle of it.
+            if page == 6 { composer = recipeComposer(ComposerPlanBox(plan), recipe, openingCards: 5) }
+            let cards = try await composer.compose(
+                context: plan.plan.context, reason: page == 0 ? .cold : .replenishment, at: clockDate
+            ).cards
+            let own = try self.lanes(of: cards)
+            published += own
+            shown += records(cards)
+            ends.append(published.count)
+            for (card, lane) in zip(cards, own) {
+                let key = try XCTUnwrap(card.layout?.form.key)
+                if lane == 2 { XCTAssertEqual(key, "card") }
+                if lane != 0 { XCTAssertNotEqual(key, "three") }
+            }
+            try admitItems(3, prefix: "late\(page)", source: try XCTUnwrap(sources(ofLane: page % 4).first))
+        }
+        XCTAssertEqual(published.count, 5 + 11 * 24)
+        XCTAssertEqual(Set(shown).count, shown.count)
+        XCTAssertTrue(try storedForms().contains("three"))
+        for end in ends where end >= 100 {
+            for lane in lanes.indices {
+                let count = published[(end - 100)..<end].count { $0 == lane }
+                XCTAssertEqual(Double(count), lanes[lane].share, accuracy: 5, "lane \(lane) at \(end)")
+            }
+        }
+    }
+
+    private func storedForms() throws -> Set<String> {
+        Set(try repository.cards(in: XCTUnwrap(repository.activeEdition(for: recipePlan().plan.context)).editionID)
+            .compactMap { $0.layout?.form.key })
+    }
+
+    /// The two oldest stories of a lane are the last of it to arrive, and a rule wants them side by side.
+    func testARuleFindsItsStoriesFarAheadInAFeedWithLanes() async throws {
+        let rare = ["catalog:lane0-20", "catalog:lane0-21"]
+        var look = FeedLook(base: .magazine)
+        look.custom = ["pair": CustomForm(count: 2, picture: .noPicture, needs: .init(names: rare))]
+        look.rules = [.init(when: .init(names: rare), use: ["pair"])]
+        var threes = FeedLook(base: .magazine)
+        threes.custom = ["three": CustomForm(count: 3, picture: .noPicture, weight: 160)]
+        let lanes = [
+            LaneFixture(name: "News", share: 50, sources: 20, stories: 1, look: look),
+            LaneFixture(name: "Science", share: 30, sources: 20, stories: 1, look: threes),
+            LaneFixture(name: "Food", share: 20, sources: 20, stories: 1, look: .magazine),
+        ]
+        try admitLanes(lanes)
+        for name in rare {
+            let source = try insertSource(name)
+            laneOfSource[source] = 0
+            try admitItems(1, prefix: name, source: source, authoredAt: { _ in Date(timeIntervalSince1970: 1) })
+        }
+        let plan = try recipePlan()
+        let recipe = CompiledRecipe(
+            FeedRecipe(name: "x", lanes: lanes.enumerated().map {
+                .init(name: $1.name, share: $1.share, from: .init(topic: ["topic\($0)"]), look: $1.look)
+            }),
+            sources: [22, 20, 20].enumerated().flatMap { lane, count in
+                (0..<count).map {
+                    RecipeSource(key: laneSource(lane, $0), title: "\(lane) \($0)", region: "global", media: "text",
+                                 topic: "topic\(lane)")
+                }
+            }
+        )
+        let composer = recipeComposer(ComposerPlanBox(plan), recipe, openingCards: 5)
+        _ = try await composer.compose(context: plan.plan.context, reason: .cold, at: clockDate)
+        let page = try await composer.compose(context: plan.plan.context, reason: .replenishment, at: clockDate).cards
+        XCTAssertEqual(page.count, 24)
+        XCTAssertEqual(page.count { $0.layout?.form.key == "pair" }, 2)
+        XCTAssertEqual(Double(try self.lanes(of: page).count { $0 == 0 }), 12, accuracy: 3)
+    }
+
+    /// As in a feed of cards: once it is found it keeps its share, for what a page did not take is not forgotten.
+    func testALaneFarDownKeepsItsShareInAFeedOfPages() async throws {
+        let lanes = [
+            LaneFixture(name: "Deep", share: 25, stories: 5, isBroad: true, look: .magazine),
+            LaneFixture(name: "News", share: 50, sources: 40, stories: 10, isBroad: true, look: .magazine),
+            LaneFixture(name: "Few", share: 25, sources: 6, stories: 20, look: .magazine),
+        ]
+        try admitLanes(lanes)
+        let plan = try recipePlan(budget: try smallWindows())
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes))
+        var pages: [[Int]] = []
+        for page in 0..<14 {
+            pages.append(try self.lanes(of: try await composer.compose(
+                context: plan.plan.context, reason: page == 0 ? .cold : .replenishment, at: clockDate
+            ).cards))
+        }
+        let first = try XCTUnwrap(pages.firstIndex { $0.contains(0) })
+        XCTAssertLessThanOrEqual(first, 5)
+        let since = pages[(first + 1)...].joined()
+        XCTAssertEqual(Double(since.count { $0 == 0 }) / Double(since.count), 0.25, accuracy: 0.05, "\(pages)")
+    }
+
+    /// A lane found far down the supply is remembered story by story until each one is out, whatever order the pages
+    /// take them in.
+    func testPagesLoseNoStoryOfASparseLane() async throws {
+        let lanes = [
+            LaneFixture(name: "Deep", share: 25, sources: 6, stories: 4, isBroad: true, look: .magazine),
+            LaneFixture(name: "News", share: 75, sources: 40, stories: 6, isBroad: true, look: .magazine),
+        ]
+        try admitLanes(lanes)
+        let plan = try recipePlan(budget: try smallWindows())
+        let composer = recipeComposer(ComposerPlanBox(plan), try compiled(lanes), openingCards: 5)
+        var shown: [OriginRecordID] = []
+        for page in 0..<80 {
+            let composition = try await composer.compose(
+                context: plan.plan.context, reason: page == 0 ? .cold : .replenishment, at: clockDate
+            )
+            shown += records(composition.cards)
+            if composition.cards.isEmpty, !composition.supplyRemains { break }
+        }
+        XCTAssertEqual(shown.count, 264)
+        XCTAssertEqual(Set(shown).count, 264)
+    }
+
     /// One lane and what is stored of it.
     private struct LaneFixture {
         var name: String
@@ -1143,6 +1509,7 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         var stories = 12
         /// Its catalogue is too large to be read by source: only the walk down the supply finds its stories.
         var isBroad = false
+        var look: FeedLook?
     }
 
     /// The lane of each source, whatever the lane is called now.
@@ -1164,7 +1531,7 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
     private func compiled(_ lanes: [LaneFixture]) throws -> CompiledRecipe {
         CompiledRecipe(
             FeedRecipe(name: "x", lanes: lanes.enumerated().map {
-                .init(name: $1.name, share: $1.share, from: .init(topic: ["topic\($0)"]))
+                .init(name: $1.name, share: $1.share, from: .init(topic: ["topic\($0)"]), look: $1.look)
             }),
             sources: lanes.enumerated().flatMap { lane, fixture in
                 (0..<(fixture.isBroad ? LaneDemand.narrowLimit + 1 : fixture.sources)).map {

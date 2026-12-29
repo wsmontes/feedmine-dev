@@ -332,7 +332,7 @@ final class PageComposerTests: XCTestCase {
         XCTAssertTrue(crossed.allSatisfy { (470...620).contains($0.picture?.width ?? 0) })
         for kind in ["none", "repeated", "drawing", "poor"] {
             for entry in LookStories.entries where entry.expectedKind == kind {
-                XCTAssertEqual(entry.story.pictureKind.rawValue, kind)
+                XCTAssertEqual(entry.story.pictureKind?.rawValue, kind)
             }
         }
         XCTAssertEqual(story(1, picture: photo(319)).pictureKind, .poor)
@@ -390,7 +390,7 @@ final class PageComposerTests: XCTestCase {
     func testAPictureOfImpossibleSizeIsNoPicture() {
         for (width, height) in [(0, 900), (1600, 0), (-5, 10)] {
             let broken = story(1, picture: photo(width, height))
-            XCTAssertEqual(broken.pictureKind, .none)
+            XCTAssertEqual(broken.pictureKind, StoryFacts.PictureKind.none)
             XCTAssertNil(broken.pictureShape)
             XCTAssertEqual(compose([broken]).map(\.stories), [[1]])
         }
@@ -738,6 +738,41 @@ final class PageComposerTests: XCTestCase {
         }
         XCTAssertTrue(StoryCondition(shows: ["food", "face"]).accepts(pending))
         XCTAssertTrue(StoryCondition(not: .init(shows: ["text"])).accepts(pending), "text was looked for")
+    }
+
+    /// It says it has a picture and nobody measured it. That is neither a good one, nor a bad one, nor none.
+    func testAPictureNobodyMeasuredIsOfNoKind() {
+        let unread = StoryFacts(id: 1, source: "a", media: "text", title: "A title", pictureIsUnread: true, look: .magazine)
+        XCTAssertNil(unread.pictureKind)
+        var asked = StoryFacts.PictureKind.allCases.map { StoryCondition(picture: [$0.rawValue]) }
+        asked += [.init(shape: ["tall"]), .init(shows: ["face"]), .init(shows: ["text"]), .init(shows: ["food"])]
+        for condition in asked {
+            XCTAssertFalse(condition.accepts(unread), "\(condition)")
+            XCTAssertFalse(StoryCondition(not: condition).accepts(unread), "\(condition)")
+        }
+        XCTAssertTrue(StoryCondition(media: ["text"]).accepts(unread))
+        XCTAssertTrue(StoryCondition(not: .init(media: ["audio"], picture: ["none"])).accepts(unread))
+        let many = (1...30).map {
+            StoryFacts(id: $0, source: "s\($0)", media: "text", title: "A title", pictureIsUnread: true, look: .magazine)
+        }
+        XCTAssertEqual(Set(compose(many).map(\.form.key)), ["card"])
+    }
+
+    /// The lanes say how many, the pages say which.
+    func testThePagesTakeWhatEachLaneMayGive() {
+        let stories = (1...60).map { story($0, picture: $0 % 3 == 0 ? photo() : nil) }
+        let lanes = Dictionary(uniqueKeysWithValues: stories.map { ($0.id, $0.id <= 30 ? "a" : $0.id <= 45 ? "b" : "c") })
+        for seed in 1...20 as ClosedRange<UInt64> {
+            let pages = PageComposer.compose(
+                stories, after: [], screensRead: 0, limit: 24, seed: seed,
+                lanes: LaneRoom(lanes: lanes, counts: ["a": 9...11, "b": 7...7, "c": 5...8])
+            )
+            let taken = pages.flatMap(\.stories)
+            XCTAssertEqual(taken.count, 24)
+            XCTAssertEqual(Set(taken).count, 24)
+            let count = Dictionary(grouping: taken) { lanes[$0]! }.mapValues(\.count)
+            XCTAssertTrue((9...11).contains(count["a"]!) && count["b"] == 7 && (5...8).contains(count["c"]!), "\(count)")
+        }
     }
 
     // MARK: - Time

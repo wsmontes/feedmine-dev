@@ -193,6 +193,18 @@ public enum RuntimeMigrations {
                 ALTER TABLE published_card ADD COLUMN page_form TEXT;
                 """)
         },
+
+        // Which picture a story is drawn with, known before it is published. No digest: it was looked at, and it is
+        // an icon. And how far down the edition each page starts, so that nobody adds up the ones above it.
+        MigrationStep(identifier: "v13_story_picture") { database in
+            try database.execute(sql: """
+                CREATE TABLE story_picture (
+                    origin_revision_id INTEGER PRIMARY KEY REFERENCES origin_revision(id),
+                    content_digest TEXT
+                );
+                ALTER TABLE published_card ADD COLUMN page_screens REAL;
+                """)
+        },
     ]
 
     // MARK: - v2: identity, acquisition, canonical and the selection projection

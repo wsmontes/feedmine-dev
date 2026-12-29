@@ -1728,3 +1728,188 @@ private struct NoUserActions: FeedSessionUserActions {
         throw Unused()
     }
 }
+
+/// What the pages know of the pictures of stories nobody published yet, down to the network.
+final class PicturesOfPagesTests: XCTestCase {
+    /// One picture for each address, and the first ones asked may be slow.
+    private actor Site: HTTPTransport {
+        private(set) var asked: [String] = []
+        private let pictures: [String: Data]
+        private let delay: Duration
+
+        init(_ pictures: [String: Data], delay: Duration = .zero) {
+            self.pictures = pictures
+            self.delay = delay
+        }
+
+        func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let url = try XCTUnwrap(request.url)
+            asked.append(url.lastPathComponent)
+            if delay > .zero { try await Task.sleep(for: delay) }
+            let body = pictures[url.lastPathComponent]
+            let response = try XCTUnwrap(HTTPURLResponse(
+                url: url, statusCode: body == nil ? 404 : 200, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "image/png"]
+            ))
+            return (body ?? Data(), response)
+        }
+    }
+
+    private var directory: URL!
+    private var database: RuntimeDatabase!
+
+    override func setUpWithError() throws {
+        directory = URL.temporaryDirectory.appending(path: "pictures-\(UUID().uuidString)")
+        database = try RuntimeDatabase(location: RuntimeDatabaseLocation(directory: directory.appending(path: "db")))
+    }
+
+    override func tearDown() {
+        database = nil
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// A strip too thin for Vision, which has no model to run in the simulator: it is measured without it.
+    private func picture(_ width: CGFloat, _ color: UIColor) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: 8), format: format).pngData {
+            color.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: width, height: 8))
+        }
+    }
+
+    /// Stories that say they have the picture of their name.
+    private func story(_ name: String) throws -> OriginRevisionID {
+        try database.write { db in
+            try db.execute(sql: """
+                INSERT INTO external_identity (connector_namespace, scope_key, key_kind, external_key, key_digest,
+                    identity_confidence, first_observed_at, last_observed_at)
+                VALUES ('test', 's', 'object', ?, zeroblob(16), 'high', 1, 1)
+                """, arguments: [Data(name.utf8)])
+            try db.execute(sql: """
+                INSERT INTO origin_record (connector_namespace, scope_key, primary_identity_id, availability,
+                    first_observed_at, last_observed_at) VALUES ('test', 's', ?, 'available', 1, 1)
+                """, arguments: [db.lastInsertedRowID])
+            let record = db.lastInsertedRowID
+            try db.execute(sql: """
+                INSERT INTO origin_revision (origin_record_id, payload_digest, headline, observed_at, created_at,
+                    identity_confidence) VALUES (?, ?, ?, 1, 0, 'high')
+                """, arguments: [record, Data(name.utf8), name])
+            let revision = db.lastInsertedRowID
+            try db.execute(sql: """
+                INSERT INTO media_candidate (origin_record_id, origin_revision_id, role, resource_url, position, created_at)
+                VALUES (?, ?, 'image', ?, 0, 0)
+                """, arguments: [record, revision, "https://site.example/\(name)"])
+            return try OriginRevisionID(revision)
+        }
+    }
+
+    private func pipeline(_ site: Site, reads: Bool = true) -> V2MediaPipeline {
+        V2MediaPipeline(
+            database: database, transport: site, rootDirectory: directory.appending(path: "media"),
+            clock: SystemEditorialClock(), readsPictures: { reads }
+        )
+    }
+
+    private func sequence(_ stories: [OriginRevisionID]) throws -> EditorialSequence {
+        EditorialSequence(
+            context: try MainFeedPlan.plan(MainFeedPlan.Inputs(scopeKey: "test")).context,
+            editorialRevision: try EditorialRevision(
+                schemeVersion: EditorialRevision.currentSchemeVersion, digest: String(repeating: "a", count: 64)
+            ),
+            seed: Data([1]), status: .complete,
+            cards: try stories.enumerated().map { index, story in
+                let key = SupplyStableKey(
+                    namespace: ConnectorNamespace("test"), scopeKey: "s", objectKeyBytes: Data("\(index)".utf8)
+                )
+                let score = SelectionScore(
+                    preferenceBonus: 0, explorationBonus: 0, matchedPreferences: [], isExploration: false
+                )
+                return PlannedCard(
+                    ordinal: index,
+                    choice: SelectionChoice(
+                        candidate: SupplyCandidate(
+                            stableKey: key, originRecordID: try OriginRecordID(story.rawValue), originRevisionID: story,
+                            payloadDigestHex: "00",
+                            sourceKey: try EditorialSourceKey(catalogIdentity: "s", canonicalizationVersion: 1),
+                            providerKey: nil, mediaRoles: [.image], filterText: "", observedAt: .now, sortDate: .now,
+                            sortDateIsFallback: false, sortDatePolicyVersion: 1
+                        ),
+                        score: score, orderKey: SelectionOrderKey(score: score.normalized, sortDate: .now, stableKey: key),
+                        clusterKey: key, relaxationReasons: []
+                    ),
+                    isRepeatOccurrence: false, previousOccurrenceEdition: nil
+                )
+            },
+            counts: EditorialSequenceCounts(
+                clustersCollapsed: 0, repetitionsSuppressed: 0, unseenSuppressed: 0, quotaDeferred: 0, quotaAdmitted: 0
+            ),
+            relaxations: []
+        )
+    }
+
+    /// The picture measured for a page is the one its card is published with, and it is downloaded once.
+    func testAPictureReadForAPageIsKeptForItsCard() async throws {
+        let site = Site(["photo": picture(900, .red), "icon": picture(60, .blue)])
+        let media = pipeline(site)
+        let photo = try story("photo"), icon = try story("icon"), lost = try story("lost")
+        let read = await media.preparer.readPictures(for: [photo, icon, lost], until: .now + .seconds(20))
+        XCTAssertEqual(read[photo]?.width, 900)
+        XCTAssertNil(read[icon])
+
+        let store = PictureFactsStore(database: database)
+        // The icon is noted beside the queue that reads.
+        for _ in 0..<100 where try store.pictures(for: [icon]).without.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        let known = try store.pictures(for: [photo, icon, lost])
+        XCTAssertEqual(known.facts, [photo: try XCTUnwrap(read[photo])], "for the next page, though it was not published")
+        XCTAssertEqual(known.without, [icon])
+
+        let plans = await media.preparer.prepareMedia(for: try sequence([photo]), at: .now)
+        guard case .prepared(let asset)? = plans.first?.entries.first else { return XCTFail("no picture") }
+        XCTAssertEqual(try store.facts(for: [asset.contentDigest])[asset.contentDigest], read[photo])
+        let asked = await site.asked
+        XCTAssertEqual(asked.count { $0 == "photo" }, 1)
+    }
+
+    /// The site takes longer than a page waits. The page goes, and the pictures are there for the next one.
+    func testPicturesThatComeLateAreThereForTheNextPage() async throws {
+        let names = (0..<7).map { "slow\($0)" }
+        let site = Site(
+            Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, picture(600 + CGFloat($0) * 10, .green)) }),
+            delay: .milliseconds(500)
+        )
+        let media = pipeline(site)
+        let stories = try names.map(story)
+        let started = ContinuousClock.now
+        let read = await media.preparer.readPictures(for: stories, until: started + .milliseconds(300))
+        XCTAssertLessThan(ContinuousClock.now - started, .milliseconds(450))
+        XCTAssertTrue(read.isEmpty)
+        let first = await site.asked
+        XCTAssertEqual(first.sorted(), Array(names.prefix(4)), "the nearest, several at a time")
+        let store = PictureFactsStore(database: database)
+        for _ in 0..<500 where try store.pictures(for: stories).facts.count < 7 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(try store.pictures(for: stories).facts.count, 7)
+        _ = await media.preparer.prepareMedia(for: try sequence(stories), at: .now)
+        let asked = await site.asked
+        XCTAssertEqual(asked.count, 7)
+    }
+
+    /// Cards have nothing to choose, so nothing is downloaded, measured or written down for them.
+    func testAFeedOfCardsReadsNoPicture() async throws {
+        let site = Site(["photo": picture(900, .red)])
+        let media = pipeline(site, reads: false)
+        let photo = try story("photo")
+        let read = await media.preparer.readPictures(for: [photo], until: .now + .seconds(5))
+        XCTAssertTrue(read.isEmpty)
+        var asked = await site.asked
+        XCTAssertTrue(asked.isEmpty)
+        _ = await media.preparer.prepareMedia(for: try sequence([photo]), at: .now)
+        asked = await site.asked
+        XCTAssertEqual(asked.count, 1, "the card still has its picture")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(try database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM story_picture") }, 0)
+        XCTAssertEqual(try database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM picture_facts") }, 0)
+    }
+}

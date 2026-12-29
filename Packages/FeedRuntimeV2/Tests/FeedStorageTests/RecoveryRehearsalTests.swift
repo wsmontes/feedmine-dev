@@ -293,6 +293,7 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
                 ![
                     "v6_retention_schema", "v7_user_list_membership", "v8_search_indexes", "v9_supply_by_source",
                     "v10_published_lane", "v11_picture_facts", "v12_published_layout",
+                    "v13_story_picture",
                 ].contains($0)
             },
             "the fixture really is the shipped set, and it has neither the retention nor the list-membership migration"
@@ -391,7 +392,7 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
         )
         XCTAssertEqual(
             try Set(tablesAfter).subtracting(tablesBefore),
-            ["gc_run", "gc_run_class", "retention_policy", "user_list_membership", "picture_facts"],
+            ["gc_run", "gc_run_class", "retention_policy", "user_list_membership", "picture_facts", "story_picture"],
             "only retention, list membership and picture analysis added tables"
         )
         XCTAssertEqual(
