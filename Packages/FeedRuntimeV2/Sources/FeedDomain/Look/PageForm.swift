@@ -61,6 +61,7 @@ public struct PageForm: Hashable, Codable, Sendable {
             arrange: .stack, count: house.count, picture: picture, title: .init(size: .medium), background: "paper",
             energy: 0.35
         ).saidInFull
+        // The page keeps its height and rhythm: a story marked grave must not move the other stories.
         return form
     }
 
@@ -184,6 +185,11 @@ extension CustomForm {
         }
         if let background = form.background, !["paper", "black", "white"].contains(background.lowercased()) {
             form.background = "paper"
+        }
+        var title = form.title ?? .init(place: .below, size: .medium, align: .left)
+        if title.place == .over {
+            title.place = .below
+            form.title = title
         }
         return form
     }

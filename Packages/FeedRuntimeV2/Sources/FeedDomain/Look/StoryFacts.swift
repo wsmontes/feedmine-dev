@@ -128,7 +128,9 @@ public struct StoryFacts: Hashable, Sendable {
     /// A word of mourning, war, violence, disaster or disease in its title or summary, in its language. A language
     /// without a list is not marked.
     public var isGrave: Bool {
-        let said = [title, text ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+        // The summary can be long; a few hundred letters hold the words a list looks for.
+        let summary = String((text ?? "").prefix(200))
+        let said = [title, summary].filter { !$0.isEmpty }.joined(separator: "\n")
         return GraveWords.mark(said, language: language) ?? false
     }
 

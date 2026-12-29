@@ -35,7 +35,9 @@ final class HouseFormsTests: XCTestCase {
         case "cinema":
             return [story(1, media: "video", picture: facts(width: 1600, height: 900))]
         case "tall-poster":
-            return [story(1, media: "video", picture: facts(width: 900, height: 1600), isShortVideo: true)]
+            return [story(
+                1, media: "video", picture: facts(width: 900, height: 1600, text: textShare), isShortVideo: true
+            )]
         case "tall-column":
             return [story(1, picture: facts(width: 900, height: 1600, text: textShare))]
         case "close-up":

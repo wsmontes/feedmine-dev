@@ -361,6 +361,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let engine: SelectionEngine
     private let sequencer: EditorialSequencer
     private let sourceInfo: @Sendable (EditorialSourceKey) -> (name: String, topic: String?, language: String?)?
+    private let language: (@Sendable (SupplyCandidate) -> String?)?
     private let kind: @Sendable (SupplyCandidate) -> String
     private let reserve: FeedReserve?
     private let lanes: @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane?
@@ -389,6 +390,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         sequencer: EditorialSequencer = EditorialSequencer(),
         kind: (@Sendable (SupplyCandidate) -> String)? = nil,
         sourceInfo: @escaping @Sendable (EditorialSourceKey) -> (name: String, topic: String?, language: String?)? = { _ in nil },
+        language: (@Sendable (SupplyCandidate) -> String?)? = nil,
         reserve: FeedReserve? = nil,
         lanes: @escaping @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane? = { _ in { _ in nil } },
         recipe: @escaping @Sendable (FeedPlan) -> (CompiledRecipe, @Sendable (SupplyCandidate) -> Int?)? = { _ in nil },
@@ -405,6 +407,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         self.engine = engine
         self.sequencer = sequencer
         self.sourceInfo = sourceInfo
+        self.language = language
         self.kind = kind ?? SourceRotation.declaredKind
         self.reserve = reserve
         self.lanes = lanes
@@ -645,7 +648,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let sequence: EditorialSequence
         var lead: PageLayoutStep.Lead?
         let pages = PageLayoutStep(
-            database: database, repository: repository, media: media, kind: kind, source: sourceInfo, time: time
+            database: database, repository: repository, media: media, kind: kind, source: sourceInfo,
+            language: language, time: time
         )
         /// The pictures of an opening, got before its pages are made.
         var pictures: [PublishedCardMediaPlan]?

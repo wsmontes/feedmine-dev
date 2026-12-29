@@ -66,6 +66,7 @@ public enum HouseForms {
     /// Two-picture and three-picture forms with their own drawing; the rest of the material tests are per story.
     private static let cleanForms: Set<String> = [
         "full-page", "full-photo", "close-up", "magnifier", "bite", "horizon", "photo-essay", "front-page",
+        "tall-poster",
     ]
 
     /// Whether the story has the material this form needs, on its own.
@@ -80,7 +81,7 @@ public enum HouseForms {
         case "cinema":
             return isVideo(story) && !short(story) && own(story)
         case "tall-poster":
-            return short(story) && own(story)
+            return clean(story) && short(story) && own(story)
         case "tall-column":
             return own(story) && !short(story) && (aspect(story) ?? 1) < 0.9 && textShare(story) < 0.06
         case "close-up":
@@ -226,8 +227,8 @@ public enum HouseForms {
     /// A grave story is never dressed up: paper, black or white, a whole picture, no crop, tilt, join or live colour.
     public static func isSober(_ key: String) -> Bool {
         switch key {
-        case "full-photo", "framed-photo", "cinema", "tall-poster", "tall-column", "bite", "stamp", "diptych",
-            "photo-essay", "first-lines", "notes", "episode-cover", "fallback":
+        case "full-photo", "framed-photo", "tall-column", "diptych", "photo-essay", "first-lines", "notes",
+            "episode-cover", "fallback":
             return true
         default:
             return false

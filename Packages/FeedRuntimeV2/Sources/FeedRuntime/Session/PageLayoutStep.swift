@@ -18,6 +18,7 @@ struct PageLayoutStep {
     let media: (any FeedCompositionMediaPreparing)?
     let kind: @Sendable (SupplyCandidate) -> String
     let source: @Sendable (EditorialSourceKey) -> (name: String, topic: String?, language: String?)?
+    var language: (@Sendable (SupplyCandidate) -> String?)?
     var time = PageTime()
 
     /// All that a page waits for pictures, whatever is in the way of them.
@@ -122,6 +123,8 @@ struct PageLayoutStep {
             let item = choice.candidate, info = source(item.sourceKey)
             lanes[Int64(index)] = choice.lane
             let summary = item.headline.map { String(item.filterText.dropFirst($0.count)) } ?? item.filterText
+            let said = info?.language?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sourceLanguage = said.flatMap { $0.isEmpty || $0.lowercased() == "und" ? nil : $0 }
             return StoryFacts(
                 id: Int64(index), source: info?.name ?? item.sourceKey.catalogIdentity, topic: info?.topic,
                 media: kind(item), title: item.headline ?? "",
@@ -130,7 +133,7 @@ struct PageLayoutStep {
                 minutes: item.durationSeconds.map { ($0 - 1) / 60 + 1 },
                 date: item.sortDateIsFallback ? nil : item.sortDate, picture: pictures.facts[item.originRevisionID],
                 pictureIsUnread: Self.isUnread(choice, in: pictures), pictureIsRepeated: repeats.contains(item.originRecordID),
-                language: info?.language, look: choice.lane.flatMap { laneLooks[$0] } ?? top
+                language: sourceLanguage ?? language?(item), look: choice.lane.flatMap { laneLooks[$0] } ?? top
             )
         }
         let seed = waiting.seed.prefix(8).reduce(UInt64(start)) { ($0 &* 257) &+ UInt64($1) }

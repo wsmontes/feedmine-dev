@@ -597,6 +597,9 @@ final class V2FullRuntime {
                     (name: $0.title, topic: $0.topic, language: $0.language)
                 }
             },
+            language: { candidate in
+                RecipeCatalogue.language(headline: candidate.headline ?? "", text: candidate.filterText)
+            },
             // YouTube's channel lists stop answering for hours or days at a time.
             reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/"),
             lanes: { [sourceFacts] plan in

@@ -28,7 +28,7 @@ public enum PageComposer {
     ///     offered again with nothing said of how long it waited, so a story that few forms take may be left behind for
     ///     up to 5 calls with 24, 27 with 12 and 63 with 5.
     ///   - lanes: nil when the stories come from one place.
-    ///   - variesForLearning: one page in ten takes the second best form, so that there is something to compare.
+    ///   - variesForLearning: about roughly one page in ten takes the second best form, so that there is something to compare.
     public static func compose(
         _ stories: [StoryFacts], after: [PageRecord], screensRead: Double, limit: Int, seed: UInt64,
         lanes: LaneRoom? = nil, variesForLearning: Bool = false

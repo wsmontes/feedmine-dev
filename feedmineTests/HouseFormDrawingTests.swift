@@ -18,9 +18,9 @@ final class HouseFormDrawingTests: XCTestCase {
             )
             for width in [375.0, 430.0] as [CGFloat] {
                 for title in [shortTitle, longTitle] {
-                    let rows = try (0..<form.count).map { index in
-                        try row(index, title: title, form: form, source: "Source \(index)")
-                    }
+                let rows = try (0..<form.count).map { index in
+                    try row(index, title: title, form: form, source: "Source \(index)", image: photoWithFace().0)
+                }
                     for scheme in [ColorScheme.light, .dark] {
                         let view = HouseFormView(form: form, rows: rows, width: width) { _, drawing in drawing }
                             .environment(\.colorScheme, scheme)
@@ -112,6 +112,19 @@ final class HouseFormDrawingTests: XCTestCase {
         let drawn = try render(HousePicture(row: row, fixedRatio: 0.5).frame(width: 200))
         XCTAssertEqual(drawn.size.width / drawn.size.height, 0.5, accuracy: 0.03)
         XCTAssertTrue(hasRed(drawn), "the kept cut must show the face, not the middle")
+    }
+
+    func testABitePanelStaysOnThePage() throws {
+        let form = PageForm(
+            key: "bite", count: 1, energy: 1, height: 0.75, isPictureLed: true, custom: nil
+        )
+        let row = try row(0, title: longTitle, form: form, source: "Source", image: photoWithFace().0)
+        let drawn = try render(HouseFormView(form: form, rows: [row], width: 375) { _, drawing in drawing })
+        let imageHeight = (375.0 - 36.0) / (1200.0 / 900.0)
+        XCTAssertGreaterThan(
+            drawn.size.height, imageHeight + 20,
+            "the title panel sits below the photo with 46 pt overlap instead of spilling over it"
+        )
     }
 
     // MARK: - Stories and drawing

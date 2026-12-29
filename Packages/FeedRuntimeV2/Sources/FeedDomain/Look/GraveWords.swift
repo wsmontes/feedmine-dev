@@ -7,14 +7,19 @@ public enum GraveWords {
     private static let joined: Set<String> = ["zh-Hans", "zh-Hant", "ja", "th"]
 
     public static func mark(_ text: String, language: String?) -> Bool? {
-        guard let language = normalized(language), let words = lists[language] else { return nil }
+        guard let language = normalized(language), let words = foldedLists[language] else { return nil }
         guard !text.isEmpty, !words.isEmpty else { return false }
-        let folded = fold(text)
+        let folded = fold(text, language: language)
         if joined.contains(language) {
-            return words.contains { word in !word.isEmpty && folded.contains(fold(word)) }
+            return words.contains { word in !word.isEmpty && folded.contains(word) }
         }
-        return words.contains { word in !word.isEmpty && containsWhole(folded, fold(word)) }
+        return words.contains { word in !word.isEmpty && containsWhole(folded, word) }
     }
+
+    /// The lists folded once, with the same accent rule each language uses for the text.
+    private static let foldedLists: [String: [String]] = Dictionary(uniqueKeysWithValues: lists.map {
+        language, words in (language, words.filter { !$0.isEmpty }.map { fold($0, language: language) })
+    })
 
     /// The base code with a list, or nil when that language is not marked.
     static func normalized(_ language: String?) -> String? {
@@ -24,12 +29,24 @@ public enum GraveWords {
         if code.hasPrefix("zh-hant") || code.hasPrefix("zh-tw") || code.hasPrefix("zh-hk") { return "zh-Hant" }
         if code.hasPrefix("zh") { return "zh-Hans" }
         let base = code.split(separator: "-").first.map(String.init) ?? code
-        return lists[base] == nil ? nil : base
+        let canonical: String
+        switch base {
+        case "in": canonical = "id"
+        case "no", "nn": canonical = "nb"
+        case "iw": canonical = "he"
+        case "ji": canonical = "yi"
+        case "mo": canonical = "ro"
+        case "tl": canonical = "fil"
+        default: canonical = base
+        }
+        return lists[canonical] == nil ? nil : canonical
     }
 
-    private static func fold(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-            .lowercased()
+    private static func fold(_ text: String, language: String) -> String {
+        // Turkish and Vietnamese accents change the word: oldu is not öldü; từ từ is not tự tử.
+        let keepAccents = language == "tr" || language == "vi"
+        let options: String.CompareOptions = keepAccents ? [.caseInsensitive] : [.caseInsensitive, .diacriticInsensitive]
+        return text.folding(options: options, locale: Locale(identifier: "en_US_POSIX")).lowercased()
     }
 
     private static func containsWhole(_ text: String, _ word: String) -> Bool {
@@ -94,7 +111,7 @@ public enum GraveWords {
             "pandemie", "entführt", "entführung", "vergewaltigt", "vergewaltigung", "missbrauch", "massaker",
             "amoklauf", "terroranschlag", "stirbt", "greift an", "griff an", "attackiert", "vergiftet",
             "vergiftung", "verbrechen", "tragödie", "vermisst", "verschwunden", "verschwinden", "bombardiert",
-            "bombte"
+            "bombte", "toter", "anschlag"
         ],
         "el": [
             "πέθανε", "πέθαναν", "θάνατος", "θάνατοι", "νεκρός", "νεκρή", "νεκροί", "σκοτώθηκε", "σκοτώθηκαν",
@@ -114,7 +131,8 @@ public enum GraveWords {
             "wildfire", "flood", "hurricane", "tsunami", "abuse", "assault", "raped", "kidnapped", "abduction",
             "casualties", "invasion", "hostage", "plane crash", "train crash", "outbreak", "epidemic", "pandemic",
             "cancer", "kills", "attack", "attacks", "attacked", "poisoned", "poisoning", "crime", "crimes",
-            "tragedy", "missing", "disappearance", "bombed", "bombs"
+            "tragedy", "missing", "disappearance", "bombed", "bombs", "shot", "slain", "floods", "victims",
+            "suicide", "drowned"
         ],
         "es": [
             "muerto", "muerta", "muertos", "murió", "murieron", "muerte", "muertes", "falleció", "fallecido",
@@ -124,7 +142,7 @@ public enum GraveWords {
             "violación", "abuso", "masacre", "derrumbe", "accidente mortal", "accidente grave", "muere", "mueren",
             "mata", "matan", "ataques", "ataca", "atacan", "atacó", "atacado", "envenenado", "envenenamiento",
             "crimen", "crímenes", "tragedia", "desaparecido", "desaparición", "bombardea", "bombardeó",
-            "bombardeado", "bombardean"
+            "bombardeado", "bombardean", "muertas", "asesinada"
         ],
         "fi": [
             "kuoli", "kuolivat", "kuollut", "kuolema", "surmattu", "surmasi", "surmasivat", "tappoi", "tappoivat",
@@ -144,7 +162,8 @@ public enum GraveWords {
             "victimes", "catastrophe", "séisme", "tremblement de terre", "inondation", "ouragan", "tsunami",
             "cancer", "épidémie", "pandémie", "enlèvement", "enlevé", "viol", "abus", "maltraitance", "massacre",
             "déraillement", "prise d'otage", "tuerie", "meurt", "meurent", "attaques", "attaqué", "empoisonné",
-            "empoisonnement", "crime", "crimes", "tragédie", "disparu", "disparition", "bombardé", "bombarde"
+            "empoisonnement", "crime", "crimes", "tragédie", "disparu", "disparition", "bombardé", "bombarde",
+            "tuées", "guerres"
         ],
         "he": [
             "נהרג", "נהרגה", "נהרגו", "הרוג", "הרוגים", "מת", "מתה", "מתו", "מוות", "נפטר", "נפטרו", "רצח", "נרצח",
@@ -201,7 +220,7 @@ public enum GraveWords {
             "alluvione", "uragano", "tsunami", "cancro", "epidemia", "pandemia", "sequestro", "rapito", "stupro",
             "abuso", "maltrattamenti", "disastro", "naufragio", "muore", "muoiono", "attacca", "attaccano",
             "attaccato", "avvelenato", "avvelenamento", "crimine", "crimini", "tragedia", "scomparso", "scomparsa",
-            "bombarda", "bombardato"
+            "bombarda", "bombardato", "uccise", "guerre"
         ],
         "ja": [
             "死亡事故", "死亡者", "死亡した", "死者", "死者数", "亡くなった", "遺体", "殺害", "殺害された", "殺人事件", "殺人犯", "殺された", "銃撃", "射殺",
@@ -266,7 +285,9 @@ public enum GraveWords {
             "epidemia", "pandemia", "sequestro", "rapto", "violação", "estupro", "abuso sexual", "maus-tratos",
             "massacre", "naufrágio", "despenhamento", "descarrilamento", "morre", "morrem", "mata", "matam",
             "ataca", "atacam", "atacou", "atacado", "bombardeia", "bombardeou", "bombardeado", "envenenado",
-            "envenenamento", "crime", "crimes", "desaparecido", "desaparecida", "desaparecimento"
+            "envenenamento", "crime", "crimes", "desaparecido", "desaparecida", "desaparecimento",
+            "vítimas", "feridos", "mortes", "morta", "assassinada", "guerras", "suicídio", "enchente", "incêndio",
+            "baleado"
         ],
         "ro": [
             "murit", "moarte", "morți", "mort", "deces", "decedat", "ucis", "uciși", "omor", "omorât", "asasinat",

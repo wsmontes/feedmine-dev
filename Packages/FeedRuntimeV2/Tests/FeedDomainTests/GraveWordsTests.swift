@@ -29,6 +29,29 @@ final class GraveWordsTests: XCTestCase {
         XCTAssertEqual(GraveWords.mark("มีผู้เสียชีวิต", language: "th"), true)
     }
 
+    func testInflectedFormsAndOldLanguageCodesAreMarked() {
+        let pt = ["vítimas", "feridos", "mortes", "morta", "assassinada", "guerras", "suicídio", "enchente",
+                  "incêndio", "baleado"]
+        for word in pt { XCTAssertEqual(GraveWords.mark("Uma notícia: \(word)", language: "pt"), true, word) }
+        for phrase in ["A man was shot", "The victims were slain", "The floods came", "A suicide", "He drowned"] {
+            XCTAssertEqual(GraveWords.mark(phrase, language: "en"), true, phrase)
+        }
+        for (phrase, code) in [("Las muertas", "es"), ("Ella fue asesinada", "es"), ("Ein Toter", "de"),
+                               ("Ein Anschlag", "de"), ("Elles sont tuées", "fr"), ("Les guerres", "fr"),
+                               ("Le vittime uccise", "it"), ("Le guerre", "it")] {
+            XCTAssertEqual(GraveWords.mark(phrase, language: code), true, "\(code): \(phrase)")
+        }
+        XCTAssertEqual(GraveWords.mark("kematian", language: "in"), true)
+        XCTAssertEqual(GraveWords.mark("Død i dag", language: "no"), true)
+    }
+
+    func testAccentsMatterForTurkishAndVietnamese() {
+        XCTAssertEqual(GraveWords.mark("Çok öldü", language: "tr"), true)
+        XCTAssertEqual(GraveWords.mark("Bu oldu", language: "tr"), false)
+        XCTAssertEqual(GraveWords.mark("tự tử", language: "vi"), true)
+        XCTAssertEqual(GraveWords.mark("từ từ", language: "vi"), false)
+    }
+
     func testGraveComesFromTitleAndSummary() {
         let quiet = StoryFacts(
             id: 1, source: "s", media: "text", title: "Uma história", language: "pt", look: .magazine
