@@ -626,7 +626,7 @@
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
-      "description": "How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as in the app.\nPages have 1 to 6 stories, each page in a FORM from `form` or `custom`. A form without its material (three food photos, four episodes) is never forced: the stories get another one, and the app says when a rule found nothing.\n\nFROM A WISH TO A LOOK\n- calm: {\"base\":\"magazine\",\"image\":0.65,\"density\":0.35,\"boldness\":0.15,\"rhythm\":{\"opening\":0.6,\"rest\":0.25,\"settleAfter\":2,\"peakEvery\":12},\"never\":[\"comic\",\"questions\",\"slanted\",\"headline\"]}\n- dense: {\"base\":\"magazine\",\"image\":0.35,\"density\":1,\"boldness\":0.4}\n- led by pictures: {\"base\":\"magazine\",\"image\":1,\"density\":0.2,\"boldness\":0.8}\n- plain cards: {\"base\":\"cards\"}\n- podcasts as a list with bars by length, in their usual order: {\"rules\":[{\"when\":{\"media\":[\"audio\"]},\"use\":[\"duration-bars\"]}]}\n- a magazine but no comic: {\"base\":\"magazine\",\"never\":[\"comic\"]}\n- plain cards, but faces in circles, three across: {\"base\":\"cards\",\"rules\":[{\"when\":{\"shows\":[\"face\"],\"picture\":[\"own\"]},\"use\":[\"faces\"]}],\"custom\":{\"faces\":{\"arrange\":\"grid\",\"columns\":3,\"count\":3,\"picture\":{\"shape\":\"circle\",\"focus\":\"face\"},\"title\":{\"size\":\"small\"},\"background\":\"#f2c14e\",\"needs\":{\"shows\":[\"face\"]}}}}\nChange only what was asked. Not at all = `never`; more or less often = `forms`; this kind of story like that = `rules`; a page the app does not have = `custom`.",
+      "description": "How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as in the app.\nPages have 1 to 6 stories, each page in a FORM from `form` or `custom`. A form without its material (three food photos, four episodes) is never forced: the stories get another one, and the app says when a rule found nothing.\nGrave news (death, war, disaster, disease) is never dressed up: always a sober form, on paper with the whole picture.\n\nFROM A WISH TO A LOOK\n- calm: {\"base\":\"magazine\",\"image\":0.65,\"density\":0.35,\"boldness\":0.15,\"rhythm\":{\"opening\":0.6,\"rest\":0.25,\"settleAfter\":2,\"peakEvery\":12},\"never\":[\"comic\",\"questions\",\"slanted\",\"headline\"]}\n- dense: {\"base\":\"magazine\",\"image\":0.35,\"density\":1,\"boldness\":0.4}\n- led by pictures: {\"base\":\"magazine\",\"image\":1,\"density\":0.2,\"boldness\":0.8}\n- plain cards: {\"base\":\"cards\"}\n- podcasts as a list with bars by length, in their usual order: {\"rules\":[{\"when\":{\"media\":[\"audio\"]},\"use\":[\"duration-bars\"]}]}\n- a magazine but no comic: {\"base\":\"magazine\",\"never\":[\"comic\"]}\n- plain cards, but faces in circles, three across: {\"base\":\"cards\",\"rules\":[{\"when\":{\"shows\":[\"face\"],\"picture\":[\"own\"]},\"use\":[\"faces\"]}],\"custom\":{\"faces\":{\"arrange\":\"grid\",\"columns\":3,\"count\":3,\"picture\":{\"shape\":\"circle\",\"focus\":\"face\"},\"title\":{\"size\":\"small\"},\"background\":\"#f2c14e\",\"needs\":{\"shows\":[\"face\"]}}}}\nChange only what was asked. Not at all = `never`; more or less often = `forms`; this kind of story like that = `rules`; a page the app does not have = `custom`.",
       "properties": {
         "base": {
           "enum": [
@@ -731,7 +731,7 @@
               ]
             }
           },
-          "description": "Forms that must not appear, even if a rule asks. Not card or fallback: stories get them when nothing else fits."
+          "description": "Forms that must not appear, even if a rule asks; not card or fallback, the last way out."
         },
         "rules": {
           "type": "array",
@@ -766,7 +766,7 @@
           "additionalProperties": false,
           "minProperties": 1,
           "maxProperties": 20,
-          "description": "New forms, under names that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. With cards they need a rule.",
+          "description": "New forms, named unlike `form`: 2–40 lowercase letters, digits, hyphens. With cards they need a rule.",
           "patternProperties": {
             "^[a-z0-9-]{2,40}$": {
               "type": "object",
@@ -937,7 +937,7 @@
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
-          "description": "As `forms`, for all forms with a trait. lead: what carries the page, picture or type. size: how much of the screen it takes. company: one story alone or several. tone: strength of color and type.",
+          "description": "As `forms`, by trait: lead (picture/type), size (screen share), company (alone/grouped), tone (color and type strength).",
           "patternProperties": {
             "^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$": {
               "type": "number",

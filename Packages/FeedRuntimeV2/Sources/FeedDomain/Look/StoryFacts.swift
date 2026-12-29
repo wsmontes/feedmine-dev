@@ -71,6 +71,8 @@ public struct StoryFacts: Hashable, Sendable {
     /// The name the reader sees.
     public var source: String
     public var topic: String?
+    /// The language the source speaks, as the recipe names it. Nil when nobody said.
+    public var language: String?
     /// As a recipe says it: "audio", "video", "text", "forum".
     public var media: String
     public var title: String
@@ -89,11 +91,12 @@ public struct StoryFacts: Hashable, Sendable {
     public init(
         id: Int64, source: String, topic: String? = nil, media: String, title: String, text: String? = nil,
         minutes: Int? = nil, date: Date? = nil, picture: PictureFacts? = nil, pictureIsUnread: Bool = false,
-        pictureIsRepeated: Bool = false, look: FeedLook
+        pictureIsRepeated: Bool = false, language: String? = nil, look: FeedLook
     ) {
         self.id = id
         self.source = source
         self.topic = topic
+        self.language = language
         self.media = media
         self.title = title
         self.text = text
@@ -117,6 +120,13 @@ public struct StoryFacts: Hashable, Sendable {
 
     public var pictureShape: PictureShape? {
         picture?.aspect.map { $0 < 0.9 ? .tall : $0 > 1.2 ? .wide : .square }
+    }
+
+    /// A word of mourning, war, violence, disaster or disease in its title or summary, in its language. A language
+    /// without a list is not marked.
+    public var isGrave: Bool {
+        let said = [title, text ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+        return GraveWords.mark(said, language: language) ?? false
     }
 
     /// Whether the picture shows `subject`, one of the values of `shows`. Nil while nobody looked for it.

@@ -17,7 +17,7 @@ struct PageLayoutStep {
     let repository: PublicationRepository
     let media: (any FeedCompositionMediaPreparing)?
     let kind: @Sendable (SupplyCandidate) -> String
-    let source: @Sendable (EditorialSourceKey) -> (name: String, topic: String?)?
+    let source: @Sendable (EditorialSourceKey) -> (name: String, topic: String?, language: String?)?
     var time = PageTime()
 
     /// All that a page waits for pictures, whatever is in the way of them.
@@ -130,7 +130,7 @@ struct PageLayoutStep {
                 minutes: item.durationSeconds.map { ($0 - 1) / 60 + 1 },
                 date: item.sortDateIsFallback ? nil : item.sortDate, picture: pictures.facts[item.originRevisionID],
                 pictureIsUnread: Self.isUnread(choice, in: pictures), pictureIsRepeated: repeats.contains(item.originRecordID),
-                look: choice.lane.flatMap { laneLooks[$0] } ?? top
+                language: info?.language, look: choice.lane.flatMap { laneLooks[$0] } ?? top
             )
         }
         let seed = waiting.seed.prefix(8).reduce(UInt64(start)) { ($0 &* 257) &+ UInt64($1) }

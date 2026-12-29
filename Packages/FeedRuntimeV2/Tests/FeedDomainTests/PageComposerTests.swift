@@ -14,11 +14,11 @@ final class PageComposerTests: XCTestCase {
     private func story(
         _ id: Int64, source: String? = nil, topic: String? = nil, media: String = "text", title: String = "A title",
         minutes: Int? = nil, date: Date? = Date(timeIntervalSince1970: 0), picture: PictureFacts? = nil,
-        isRepeated: Bool = false, look: FeedLook = .magazine
+        isRepeated: Bool = false, language: String? = nil, look: FeedLook = .magazine
     ) -> StoryFacts {
         StoryFacts(
             id: id, source: source ?? "source \(id)", topic: topic, media: media, title: title, minutes: minutes,
-            date: date, picture: picture, pictureIsRepeated: isRepeated, look: look
+            date: date, picture: picture, pictureIsRepeated: isRepeated, language: language, look: look
         )
     }
 
@@ -798,6 +798,74 @@ final class PageComposerTests: XCTestCase {
             XCTAssertEqual(Set(taken).count, 24)
             let count = Dictionary(grouping: taken) { lanes[$0]! }.mapValues(\.count)
             XCTAssertTrue((9...11).contains(count["a"]!) && count["b"] == 7 && (5...8).contains(count["c"]!), "\(count)")
+        }
+    }
+
+    // MARK: - Grave news
+
+    func testGraveStoriesOnlyGetSoberForms() {
+        let stories: [StoryFacts] = Array(LookStories.arrive(LookStories.mixed, seed: 4).prefix(24))
+            .enumerated().map { (index, story) -> StoryFacts in
+                guard index % 5 == 0 else { return story }
+                var own = story
+                own.title = "Guerra: " + own.title
+                own.language = "pt"
+                return own
+            }
+        let grave = Set(stories.filter(\.isGrave).map(\.id))
+        XCTAssertFalse(grave.isEmpty)
+        var checked = 0
+        for seed in 0..<500 as Range<UInt64> {
+            let pages = compose(stories, limit: 24, seed: seed)
+            for page in pages where page.stories.contains(where: grave.contains) {
+                XCTAssertTrue(page.form.isSober, "seed \(seed) page \(page.form.key) holds grave news")
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 500)
+    }
+
+    func testAReadersOwnFormIsSoberedNotRefused() {
+        let festive = CustomForm(
+            arrange: .stack, count: 1, picture: .styled(.init(shape: .square, frame: .round, tilt: 12)),
+            title: .init(place: .over), background: "#ff3300", energy: 0.6
+        )
+        var look = FeedLook(base: .cards, custom: ["mine": festive])
+        look.rules = [.init(when: .init(), use: ["mine"])]
+        let ordinary = story(1, picture: photo(), look: look)
+        let grave = StoryFacts(
+            id: 2, source: "source 2", media: "text", title: "Guerra e paz", picture: photo(), language: "pt",
+            look: look
+        )
+        let pages = compose([ordinary, grave])
+        XCTAssertEqual(pages.flatMap(\.stories).sorted(), [1, 2], "the grave story is not refused")
+        let own = pages.filter { $0.form.key == "mine" }
+        XCTAssertEqual(own.count, 2)
+        let calm = own.first { $0.stories.contains(2) }!.form
+        let plain = own.first { $0.stories.contains(1) }!.form
+        XCTAssertTrue(calm.isSober)
+        XCTAssertFalse(plain.isSober)
+        XCTAssertEqual(calm.custom?.background, "paper")
+        XCTAssertEqual(calm.custom?.pictureStyle?.shape, .own)
+        XCTAssertEqual(calm.custom?.pictureStyle?.tilt ?? 0, 0)
+        XCTAssertEqual(plain.custom?.background, "#ff3300")
+    }
+
+    func testAGraveStoryDoesNotJoinAFestivePage() {
+        let festive = CustomForm(
+            arrange: .stack, count: 3, picture: .styled(.init(shape: .square, tilt: 15)), background: "#ff3300"
+        )
+        var look = FeedLook(base: .cards, custom: ["trio": festive])
+        look.rules = [.init(when: .init(), use: ["trio"])]
+        let stories = [
+            story(1, picture: photo(), look: look),
+            story(2, title: "Guerra", picture: photo(), language: "pt", look: look),
+            story(3, picture: photo(), look: look),
+        ]
+        let pages = compose(stories)
+        XCTAssertEqual(pages.flatMap(\.stories).sorted(), [1, 2, 3])
+        for page in pages where page.stories.contains(2) {
+            XCTAssertTrue(page.form.isSober, "a festive page cannot hold grave news")
         }
     }
 

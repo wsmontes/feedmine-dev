@@ -40,6 +40,19 @@ public struct PageForm: Hashable, Codable, Sendable {
     /// One story that takes the whole screen.
     var isTall: Bool { count == 1 && energy > 0.8 }
 
+    /// Paper, black or white, a whole picture, no tilt, no crop and no live colour.
+    public var isSober: Bool {
+        guard let custom else { return true }
+        return custom.sober() == custom
+    }
+
+    /// The same form without the effects a grave story never gets.
+    public func sober() -> PageForm {
+        var form = self
+        form.custom = custom?.sober()
+        return form
+    }
+
     /// The color behind the page, when it is always the same one.
     var fixedBackground: String? {
         custom?.background.flatMap { ["paper", "picture"].contains($0) ? nil : $0.lowercased() }
@@ -130,6 +143,22 @@ struct FormChoice: Sendable {
 
 extension CustomForm {
     public var pictureStyle: PictureStyle? { if case .styled(let style) = picture { style } else { nil } }
+
+    /// The same form on paper, with the whole picture and nothing tilted, cut or coloured.
+    public func sober() -> CustomForm {
+        var form = self
+        if let style = pictureStyle {
+            var clean = style
+            if let shape = style.shape, shape != .own { clean.shape = .own }
+            if let tilt = style.tilt, tilt != 0 { clean.tilt = 0 }
+            if clean.frame == .round { clean.frame = nil }
+            form.picture = .styled(clean)
+        }
+        if let background = form.background, !["paper", "black", "white"].contains(background.lowercased()) {
+            form.background = "paper"
+        }
+        return form
+    }
 
     /// With every piece the recipe left out as the app draws it today, so that a kept page never changes.
     var saidInFull: CustomForm {

@@ -1439,7 +1439,7 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         // The pages before go by the names the next stories go by, whatever name was printed on the card.
         let records = PageLayoutStep(
             database: database, repository: repository, media: nil, kind: { _ in "text" },
-            source: { ("name of " + $0.catalogIdentity, "topic of " + $0.catalogIdentity) }
+            source: { ("name of " + $0.catalogIdentity, "topic of " + $0.catalogIdentity, nil) }
         ).records(of: past)
         let last = try XCTUnwrap(records.last)
         XCTAssertEqual(last.sources.count, last.form.count)

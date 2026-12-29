@@ -210,6 +210,7 @@ ownForm={'type':'object','additionalProperties':False,'properties':{
 look={'type':'object','additionalProperties':False,'minProperties':1,
  'description':"""How stories are drawn, never which ones enter: that is for `lanes`. What is left out stays as in the app.
 Pages have 1 to 6 stories, each page in a FORM from `form` or `custom`. A form without its material (three food photos, four episodes) is never forced: the stories get another one, and the app says when a rule found nothing.
+Grave news (death, war, disaster, disease) is never dressed up: always a sober form, on paper with the whole picture.
 
 FROM A WISH TO A LOOK
 """+'\n'.join(f'- {wish}: {json.dumps(value,separators=(",",":"))}' for wish,value in GUIDE)+"""
@@ -223,10 +224,10 @@ Change only what was asked. Not at all = `never`; more or less often = `forms`; 
   'rhythm':part({'opening':unit('Strength at the start.'),'rest':unit('Strength afterwards.'),'settleAfter':whole(0,40,'Screens until the opening ends.'),'peakEvery':whole(0,40,'Then a strong page every so many screens. 0: none.')},'Only at the top.'),
   'sets':part({'reach':whole(1,120,'Stories ahead to look through for a page. 60 is normal; less keeps the order of arrival.')},'Only at the top.'),
   'forms':{'type':'object','additionalProperties':False,'minProperties':1,'description':'Form to weight, -3 to 3: more or less often, never excluded. In a lane, 0 cancels the feed\'s weight. Example: {"plates": 1.5}.','patternProperties':{FORM_NAME:weight}},
-  'never':formNames('Forms that must not appear, even if a rule asks. Not card or fallback: stories get them when nothing else fits.',not_={'enum':['card','fallback']}),
+  'never':formNames('Forms that must not appear, even if a rule asks; not card or fallback, the last way out.',not_={'enum':['card','fallback']}),
   'rules':{'type':'array','minItems':1,'maxItems':30,'description':'A story like `when` is drawn in a form of `use`. The first rule that fits counts: narrow ones first.','items':{'type':'object','additionalProperties':False,'required':['when','use'],'properties':{'when':{'$ref':'#/$defs/story'},'use':formNames('From `form` or `custom`, also the `custom` of the top; not all in `never`.')}}},
-  'custom':{'type':'object','additionalProperties':False,'minProperties':1,'maxProperties':20,'description':'New forms, under names that `form` does not have: 2 to 40 lowercase letters, digits, hyphens. With cards they need a rule.','patternProperties':{FORM_NAME:ownForm}},
-  'prefer':{'type':'object','additionalProperties':False,'minProperties':1,'description':'As `forms`, for all forms with a trait. lead: what carries the page, picture or type. size: how much of the screen it takes. company: one story alone or several. tone: strength of color and type.','patternProperties':{'^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$':weight}}}}
+  'custom':{'type':'object','additionalProperties':False,'minProperties':1,'maxProperties':20,'description':'New forms, named unlike `form`: 2–40 lowercase letters, digits, hyphens. With cards they need a rule.','patternProperties':{FORM_NAME:ownForm}},
+  'prefer':{'type':'object','additionalProperties':False,'minProperties':1,'description':'As `forms`, by trait: lead (picture/type), size (screen share), company (alone/grouped), tone (color and type strength).','patternProperties':{'^(lead:(picture|type)|size:(large|small)|company:(alone|grouped)|tone:(bold|quiet))$':weight}}}}
 WHOLE_FEED={k:False for k in('variety','rhythm','sets')}
 lane['properties']['look']={'$ref':'#/$defs/look','description':'It replaces only the fields it writes; `forms`, `custom` and `prefer` join the feed\'s, name by name; `never` or `rules` replaces the feed\'s whole list. `variety`, `rhythm` and `sets` are refused here.','properties':WHOLE_FEED}
 one=lambda pairs:[{'const':a,'description':b} for a,b in pairs]

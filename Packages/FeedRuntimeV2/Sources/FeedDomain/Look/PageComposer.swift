@@ -160,7 +160,8 @@ private struct PageLayout {
             guard let next = next(in: window, variesForLearning: variesForLearning)
                 ?? window.first.flatMap(material.wayOut) else { break }
             let look = material.looks[next.look], choice = look.choices[next.choice]
-            let form = choice.page(for: material.stories[next.stories[0]], isMagazine: look.isMagazine)
+            let chosen = choice.page(for: material.stories[next.stories[0]], isMagazine: look.isMagazine)
+            let form = next.stories.contains { material.stories[$0].isGrave } ? chosen.sober() : chosen
             if next.asked > 0 {
                 met[next.look, default: []].formUnion(material.rules(asking: next))
             }

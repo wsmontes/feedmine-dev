@@ -360,7 +360,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let eligibility: FeedEligibilitySource?
     private let engine: SelectionEngine
     private let sequencer: EditorialSequencer
-    private let sourceInfo: @Sendable (EditorialSourceKey) -> (name: String, topic: String?)?
+    private let sourceInfo: @Sendable (EditorialSourceKey) -> (name: String, topic: String?, language: String?)?
     private let kind: @Sendable (SupplyCandidate) -> String
     private let reserve: FeedReserve?
     private let lanes: @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane?
@@ -388,7 +388,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         engine: SelectionEngine = SelectionEngine(),
         sequencer: EditorialSequencer = EditorialSequencer(),
         kind: (@Sendable (SupplyCandidate) -> String)? = nil,
-        sourceInfo: @escaping @Sendable (EditorialSourceKey) -> (name: String, topic: String?)? = { _ in nil },
+        sourceInfo: @escaping @Sendable (EditorialSourceKey) -> (name: String, topic: String?, language: String?)? = { _ in nil },
         reserve: FeedReserve? = nil,
         lanes: @escaping @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane? = { _ in { _ in nil } },
         recipe: @escaping @Sendable (FeedPlan) -> (CompiledRecipe, @Sendable (SupplyCandidate) -> Int?)? = { _ in nil },
