@@ -210,6 +210,18 @@ public struct FeedPresentationSnapshot: Hashable, Sendable {
     }
 }
 
+/// The page a card was published in, and the picture it was published with. The picture is stated while its bytes are away
+/// too: its size is what gives the page its height.
+public struct CardPage: Hashable, Sendable {
+    public let layout: PublishedLayout
+    public let picture: PublishedMediaRef?
+
+    public init(layout: PublishedLayout, picture: PublishedMediaRef?) {
+        self.layout = layout
+        self.picture = picture
+    }
+}
+
 public struct CardPresentation: Hashable, Sendable, Identifiable {
     public enum Media: Hashable, Sendable {
         /// Bytes are already local and pinned; the digest is the identity, not the URL.
@@ -335,6 +347,8 @@ public struct CardPresentation: Hashable, Sendable, Identifiable {
     /// view never synthesizes one (Blueprint §11). A card whose action is not an external URL (a local
     /// detail, published bytes) carries none either, and the renderer must not invent one from the data.
     public let link: URL?
+    /// `nil` for a card on its own, which is every card of a feed without pages.
+    public let page: CardPage?
 
     public init(
         id: PublicationCardID,
@@ -348,7 +362,8 @@ public struct CardPresentation: Hashable, Sendable, Identifiable {
         affordances: Affordances = .undecided,
         publishedAt: Date? = nil,
         sourceTitle: String? = nil,
-        link: URL? = nil
+        link: URL? = nil,
+        page: CardPage? = nil
     ) {
         self.id = id
         self.absoluteOrdinal = absoluteOrdinal
@@ -362,6 +377,7 @@ public struct CardPresentation: Hashable, Sendable, Identifiable {
         self.publishedAt = publishedAt
         self.sourceTitle = sourceTitle
         self.link = link
+        self.page = page
     }
 }
 

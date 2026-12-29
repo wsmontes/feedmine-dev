@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C0FEED2B0000000000000201 /* FocusedImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000201 /* FocusedImage.swift */; };
+		C0FEED2B0000000000000202 /* PageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000202 /* PageView.swift */; };
+		C0FEED2B0000000000000203 /* PiecesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000203 /* PiecesView.swift */; };
+		C0FEED2B0000000000000204 /* PageViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED2A0000000000000204 /* PageViewTests.swift */; };
 		C0FEED4B0000000000000001 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = C0FEED4A0000000000000001 /* GRDB */; };
 		C0FEED4B0000000000000002 /* FeedKit in Frameworks */ = {isa = PBXBuildFile; productRef = C0FEED4A0000000000000002 /* FeedKit */; };
 		C0FEED3B0000000000000001 /* UserStateBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED3A0000000000000001 /* UserStateBridge.swift */; };
@@ -284,6 +288,10 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		C0FEED2A0000000000000201 /* FocusedImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusedImage.swift; sourceTree = "<group>"; };
+		C0FEED2A0000000000000202 /* PageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageView.swift; sourceTree = "<group>"; };
+		C0FEED2A0000000000000203 /* PiecesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiecesView.swift; sourceTree = "<group>"; };
+		C0FEED2A0000000000000204 /* PageViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageViewTests.swift; sourceTree = "<group>"; };
 		C0FEED3A0000000000000001 /* UserStateBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserStateBridge.swift; sourceTree = "<group>"; };
 		C0FEED3A0000000000000002 /* RuntimeV2UserStateBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeV2UserStateBridgeTests.swift; sourceTree = "<group>"; };
 		C0FEED2A0000000000000001 /* LegacySourceMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacySourceMapper.swift; sourceTree = "<group>"; };
@@ -573,6 +581,16 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C0FEED2A0000000000000200 /* Look */ = {
+			isa = PBXGroup;
+			children = (
+				C0FEED2A0000000000000201 /* FocusedImage.swift */,
+				C0FEED2A0000000000000202 /* PageView.swift */,
+				C0FEED2A0000000000000203 /* PiecesView.swift */,
+			);
+			path = Look;
+			sourceTree = "<group>";
+		};
 		C0FEED2A0000000000000010 /* RuntimeV2 */ = {
 			isa = PBXGroup;
 			children = (
@@ -722,6 +740,7 @@
 				C0FEED2A00000000000001F2 /* ReaderFilterRuntimeTests.swift */,
 				A11C0D7A5700000000000001 /* PaletteContrastTests.swift */,
 				C0FEED2A00000000000001F4 /* FeedHealthTests.swift */,
+				C0FEED2A0000000000000204 /* PageViewTests.swift */,
 				C0FEED2A00000000000000A4 /* MainFeedRuntimeV2Tests.swift */,
 				C0FEED2A00000000000000C3 /* SurfacePlanMigrationTests.swift */,
 				C0FEED2A00000000000000C4 /* CardActionBoundaryTests.swift */,
@@ -969,6 +988,7 @@
 		FA8AD510866687C9EE3BBEBD /* feedmine */ = {
 			isa = PBXGroup;
 			children = (
+				C0FEED2A0000000000000200 /* Look */,
 				C0FEED2A0000000000000010 /* RuntimeV2 */,
 				C0FEED2A00000000000000A7 /* Support */,
 				05278E701F7B9808BEE3B943 /* Assets.xcassets */,
@@ -1214,6 +1234,7 @@
 				C0FEED2B00000000000001F2 /* ReaderFilterRuntimeTests.swift in Sources */,
 				A11C0D7A5700000000000002 /* PaletteContrastTests.swift in Sources */,
 				C0FEED2B00000000000001F4 /* FeedHealthTests.swift in Sources */,
+				C0FEED2B0000000000000204 /* PageViewTests.swift in Sources */,
 				355D2D60D8CF4B12645579EB /* AdaptiveSchedulerTests.swift in Sources */,
 				A1C1D1E1F1A1B1C1D1E1F1A1 /* CatalogIdentityContractTests.swift in Sources */,
 				B34F5D8CE8803D88C8C6BAE0 /* CatalogBrowserViewModelTests.swift in Sources */,
@@ -1365,6 +1386,9 @@
 				C0FEED2B00000000000000C1 /* SurfaceContextAdapters.swift in Sources */,
 				C0FEED2B00000000000001F1 /* ReaderFilterRule.swift in Sources */,
 				C0FEED2B00000000000001F3 /* FeedHealth.swift in Sources */,
+				C0FEED2B0000000000000201 /* FocusedImage.swift in Sources */,
+				C0FEED2B0000000000000202 /* PageView.swift in Sources */,
+				C0FEED2B0000000000000203 /* PiecesView.swift in Sources */,
 				C0FEED6B00000000000001F3 /* FeedArrivals.swift in Sources */,
 				C0FEED2B00000000000000C2 /* CardActionBridge.swift in Sources */,
 				C0FEED2B00000000000000C5 /* BackgroundRefresh.swift in Sources */,

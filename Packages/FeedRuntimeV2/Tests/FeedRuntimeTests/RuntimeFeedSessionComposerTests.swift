@@ -1123,6 +1123,30 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         XCTAssertEqual(prepared.map(\.cards.count), batches.map(\.count))
     }
 
+    /// Under cards a rule changes the stories it names. The others are published as they always were, in the same order.
+    func testARuleUnderCardsLeavesTheOtherCardsAsTheyWere() async throws {
+        let named = ["catalog:many14", "catalog:many16"]
+        var look = FeedLook(base: .cards)
+        look.custom = ["pair": CustomForm(count: 2, picture: .noPicture)]
+        look.rules = [.init(when: .init(names: named), use: ["pair"])]
+        let (composer, plan, _, _) = try manySources(24, acquisition: OpenCatalogue(), openingCards: 5, look: look)
+        var keys: [OriginRecordID: String] = [:]
+        for source in 0..<24 {
+            for story in 0..<2 { keys[try OriginRecordID(recordID("m\(source)-\(story)"))] = "\(source)-\(story)" }
+        }
+        var cards: [PublishedCardRecord] = []
+        for reason in [FeedSessionCompositionReason.cold, .replenishment, .replenishment] {
+            cards += try await composer.compose(context: plan.context, reason: reason, at: clockDate).cards
+        }
+        XCTAssertEqual(cards.map { $0.layout != nil }, cards.map { ["14-1", "16-1"].contains(keys[$0.payload.origin.originRecordID]) })
+        XCTAssertEqual(cards.compactMap(\.layout?.slot), [0, 1])
+        XCTAssertEqual(Set(cards.compactMap(\.layout?.form.key)), ["pair"])
+        XCTAssertEqual(
+            records(cards.filter { $0.layout == nil }).compactMap { keys[$0] },
+            Self.cardsOfBefore.flatMap { $0 }.filter { !["14-1", "16-1"].contains($0) }
+        )
+    }
+
     private static let cardsOfBefore = [
         ["0-1", "1-1", "10-1", "11-1", "12-1"],
         ["13-1", "14-1", "15-1", "16-1", "17-1", "18-1", "19-1", "2-1", "20-1", "21-1"],
@@ -1717,8 +1741,9 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
             shown += records(cards)
             ends.append(published.count)
             for (card, lane) in zip(cards, own) {
+                // The lane of cards has the cards of always, which are in no page.
+                guard lane != 2 else { XCTAssertNil(card.layout); continue }
                 let key = try XCTUnwrap(card.layout?.form.key)
-                if lane == 2 { XCTAssertEqual(key, "card") }
                 if lane != 0 { XCTAssertNotEqual(key, "three") }
             }
             try admitItems(3, prefix: "late\(page)", source: try XCTUnwrap(sources(ofLane: page % 4).first))

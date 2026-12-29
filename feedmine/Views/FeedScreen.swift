@@ -77,6 +77,7 @@ struct FeedScreen: View {
     @AppStorage("searchIncludesSources") private var searchIncludesSources = true
     @AppStorage("searchIncludesContents") private var searchIncludesContents = true
     @State private var scrollTargetID: String? = nil
+    @State private var onScreen = StoriesOnScreen()
     /// True once the user has actually scrolled the feed. Gates the one-shot
     /// cold-start position restore so it can never yank a user who already
     /// started reading. (Feed is sacred: it doesn't move on its own.)
@@ -1030,17 +1031,23 @@ struct FeedScreen: View {
                     FeedList(
                         topPadding: feedTopPadding,
                         legacyPageFallback: legacyPageFallback,
-                        onOpen: { item in
-                            guard !searchFocused else {
-                                searchFocused = false
-                                return
+                        actions: PageActions(
+                            onOpen: { item in
+                                guard !searchFocused else {
+                                    searchFocused = false
+                                    return
+                                }
+                                articleItem = item
+                            },
+                            onCopy: { presentToast("Link copied", icon: "doc.on.doc") },
+                            onPlaybackFailed: { presentToast("Audio unavailable", icon: "exclamationmark.triangle") },
+                            onViewSource: { selectedSource = loader.sourceReference(for: $0) },
+                            onAddSourceToCollection: { sourceToCollect = loader.sourceReference(for: $0) },
+                            onStoryShown: { story, isShown in
+                                onScreen.note(story, isShown: isShown)
+                                handleViewportChanged(onScreen.ids(pageOfStory: runtime.presentation.pageOfStory))
                             }
-                            articleItem = item
-                        },
-                        onCopy: { presentToast("Link copied", icon: "doc.on.doc") },
-                        onPlaybackFailed: { presentToast("Audio unavailable", icon: "exclamationmark.triangle") },
-                        onViewSource: { selectedSource = loader.sourceReference(for: $0) },
-                        onAddSourceToCollection: { sourceToCollect = loader.sourceReference(for: $0) }
+                        )
                     )
                     .equatable()
                 }
@@ -1058,7 +1065,8 @@ struct FeedScreen: View {
                 // here". This reports identities only, does no work, and the runtime decides what the
                 // position costs.
                 .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.5) { visibleIDs in
-                    handleViewportChanged(visibleIDs)
+                    onScreen.rows = visibleIDs
+                    handleViewportChanged(onScreen.ids(pageOfStory: runtime.presentation.pageOfStory))
                 }
                 .onScrollGeometryChange(for: CGFloat.self, of: { geo in
                     geo.contentOffset.y
@@ -1071,7 +1079,7 @@ struct FeedScreen: View {
                 // Short delay so LazyVStack has time to lay out the target
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     withAnimation(.easeInOut(duration: 0.3)) {
-                        proxy.scrollTo(targetID, anchor: .top)
+                        proxy.scrollTo(runtime.presentation.pageOfStory[targetID] ?? targetID, anchor: .top)
                     }
                 }
                 scrollTargetID = nil
@@ -2800,15 +2808,12 @@ extension View {
 private struct FeedList: View, Equatable {
     let topPadding: CGFloat
     let legacyPageFallback: Bool
-    let onOpen: (FeedItem) -> Void
-    let onCopy: () -> Void
-    let onPlaybackFailed: () -> Void
-    let onViewSource: (FeedItem) -> Void
-    let onAddSourceToCollection: (FeedItem) -> Void
+    let actions: PageActions
 
     @Environment(FeedLoader.self) private var loader
     @Environment(MainFeedRuntime.self) private var runtime
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var width = PageWidth()
     @State private var engine = CircadianEngine.shared
 
     /// The actions only write the screen's state, so an older copy of one does the same.
@@ -2837,13 +2842,10 @@ private struct FeedList: View, Equatable {
                 Section {
                     // Rows are the runtime's presentation, already ordered: the card carries identity, media and
                     // chrome. Nothing here inspects the item to decide any of them.
-                    ForEach(section.rows) { row in
-                        FeedListRow(
-                            row: row, onOpen: onOpen, onCopy: onCopy, onPlaybackFailed: onPlaybackFailed,
-                            onViewSource: onViewSource, onAddSourceToCollection: onAddSourceToCollection
-                        )
-                        .equatable()
-                        .id(row.id)
+                    ForEach(section.pages) { page in
+                        PageView(page: page, actions: actions)
+                            .equatable()
+                            .id(page.id)
                     }
                 } header: {
                     if section.showsHeader {
@@ -2874,6 +2876,8 @@ private struct FeedList: View, Equatable {
         )
         .padding(.top, topPadding)
         .scrollTargetLayout()
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width.points = $0 }
+        .environment(width)
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -2891,7 +2895,7 @@ private struct FeedList: View, Equatable {
 }
 
 /// One card of the feed. The same row draws the same card: only the ones that changed are drawn again.
-private struct FeedListRow: View, Equatable {
+struct FeedListRow: View, Equatable {
     let row: MainFeedRow
     let onOpen: (FeedItem) -> Void
     let onCopy: () -> Void

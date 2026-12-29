@@ -164,7 +164,10 @@ private struct PageLayout {
             if next.asked > 0 {
                 met[next.look, default: []].formUnion(material.rules(asking: next))
             }
-            laid.append((LaidPage(form: form, stories: next.stories.map { material.stories[$0].id }), next.look))
+            laid.append((LaidPage(
+                form: form, stories: next.stories.map { material.stories[$0].id },
+                isPlainCard: !look.isMagazine && next.asked == 0
+            ), next.look))
             past.append(Past(
                 form: form, sources: next.stories.map(material.source), topics: next.stories.compactMap(material.topic)
             ))

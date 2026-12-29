@@ -92,6 +92,7 @@ public struct FeedCardMaterial: Hashable, Sendable {
     public let sourceTitle: String?
     /// The address the revision's primary action names, when that action is an external URL.
     public let link: URL?
+    public let page: CardPage?
     public let estimatedHeight: Double
     public let decodedByteEstimate: Int
 
@@ -125,6 +126,7 @@ public struct FeedCardMaterial: Hashable, Sendable {
         } else {
             self.link = nil
         }
+        self.page = record.layout.map { CardPage(layout: $0, picture: media.shown) }
         self.estimatedHeight = Self.estimatedHeight(for: payload.renderContract.kind)
         self.decodedByteEstimate = mediaBytes + textBytes
     }
@@ -1075,7 +1077,15 @@ public enum FeedSessionReducer {
             isRead: state.read.contains(reference.cardID),
             publishedAt: material.publishedAt,
             sourceTitle: material.sourceTitle,
-            link: material.link
+            link: material.link,
+            page: material.page.flatMap { isWhole($0.layout, in: state) ? $0 : nil }
         )
+    }
+
+    /// Whether the feed still has every story of the page. One restored after part of it was seen never will, and that is
+    /// known from the start, whatever the window holds now.
+    private static func isWhole(_ page: PublishedLayout, in state: FeedSessionState) -> Bool {
+        page.pageStart >= state.firstOrdinal
+            && !(page.pageStart..<page.pageStart + page.form.count).contains(where: state.window.leavesOut)
     }
 }

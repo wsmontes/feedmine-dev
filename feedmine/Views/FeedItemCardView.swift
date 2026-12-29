@@ -519,8 +519,48 @@ struct FeedItemCardView: View, Equatable {
             .clipShape(Capsule())
     }
 
-    @ViewBuilder
     private var cardContextMenu: some View {
+        CardMenu(
+            item: item, page: page, onOpenPage: onOpenPage, onViewSource: onViewSource,
+            onAddSourceToCollection: onAddSourceToCollection, onCopy: onCopy
+        )
+    }
+
+    // MARK: - Helpers
+
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .full
+        return f
+    }()
+    private static let shortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .short
+        f.timeStyle = .none
+        return f
+    }()
+
+    private func formattedDate(_ date: Date) -> String {
+        let relative = Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
+        if Date().timeIntervalSince(date) < 7 * 24 * 3600 { return relative }
+        return Self.shortDateFormatter.string(from: date)
+    }
+
+    private func categoryColor(_ category: String) -> Color {
+        ComponentToken.categoryColor(for: category)
+    }
+}
+
+/// What a long press on a story offers, on a card and on a page alike.
+struct CardMenu: View {
+    let item: FeedItem
+    let page: FeedItem.Page?
+    let onOpenPage: (() -> Void)?
+    let onViewSource: (() -> Void)?
+    let onAddSourceToCollection: (() -> Void)?
+    let onCopy: (() -> Void)?
+
+    var body: some View {
         BookmarkBoxContextMenu(itemID: item.id)
         if let page, let onOpenPage {
             Button(action: onOpenPage) { Label(page.actionName, systemImage: "doc.text") }
@@ -559,30 +599,6 @@ struct FeedItemCardView: View, Equatable {
                 Label(String(localized: "Report This Source"), systemImage: "exclamationmark.bubble")
             }
         }
-    }
-
-    // MARK: - Helpers
-
-    private static let relativeFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .full
-        return f
-    }()
-    private static let shortDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .short
-        f.timeStyle = .none
-        return f
-    }()
-
-    private func formattedDate(_ date: Date) -> String {
-        let relative = Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
-        if Date().timeIntervalSince(date) < 7 * 24 * 3600 { return relative }
-        return Self.shortDateFormatter.string(from: date)
-    }
-
-    private func categoryColor(_ category: String) -> Color {
-        ComponentToken.categoryColor(for: category)
     }
 }
 

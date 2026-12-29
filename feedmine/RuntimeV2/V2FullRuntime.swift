@@ -898,7 +898,26 @@ final class V2FullRuntime {
         async let sources = Task.detached(priority: .userInitiated) {
             (try? LegacyMappingStore().sourceURLs(for: cards, in: database)) ?? [:]
         }.value
-        return await SnapshotMedia(images: prewarmMedia(for: snapshot), audio: audio, sources: sources)
+        async let pages = Self.pageMaterial(for: snapshot, in: database)
+        return await SnapshotMedia(
+            images: prewarmMedia(for: snapshot), audio: audio, sources: sources, facts: pages.facts, seconds: pages.seconds
+        )
+    }
+
+    /// What only a page draws. A feed of cards asks the database nothing.
+    private static func pageMaterial(
+        for snapshot: FeedPresentationSnapshot, in database: RuntimeDatabase
+    ) async -> (facts: [PublicationCardID: PictureFacts], seconds: [PublicationCardID: Int]) {
+        let cards = snapshot.cards.filter { $0.page != nil }
+        guard !cards.isEmpty else { return ([:], [:]) }
+        return await Task.detached(priority: .userInitiated) {
+            let digests = cards.compactMap { $0.page?.picture?.contentDigest }
+            let known = (try? PictureFactsStore(database: database).facts(for: digests)) ?? [:]
+            var facts: [PublicationCardID: PictureFacts] = [:]
+            for card in cards { facts[card.id] = card.page?.picture.flatMap { known[$0.contentDigest] } }
+            let seconds = (try? MediaCandidateRepository(database: database).durations(for: cards.map(\.id))) ?? [:]
+            return (facts, seconds)
+        }.value
     }
 
     /// Resolves the snapshot's published visuals before SwiftUI sees the page.

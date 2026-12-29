@@ -190,6 +190,20 @@ final class PublicationRepositoryTests: RuntimeV2TestCase {
         XCTAssertEqual(try MediaCandidateRepository(database: database).audioAddresses(for: article.receipt.cardIDs), [:])
     }
 
+    func testDurationsNameTheCardsWhoseEpisodeSaysHowLongItIs() throws {
+        let page = try publishEdition(cardCount: 3, mediaRoles: [.image, .audio])
+        try database.write { db in
+            try db.execute(sql: """
+                UPDATE media_candidate SET duration_seconds = 60 * origin_revision_id
+                WHERE role = 'audio' AND origin_revision_id <> (SELECT MAX(origin_revision_id) FROM media_candidate)
+                """)
+        }
+        let repository = MediaCandidateRepository(database: database)
+        let durations = try repository.durations(for: page.receipt.cardIDs)
+        XCTAssertEqual(page.receipt.cardIDs.map { durations[$0] }, [60, 120, nil])
+        XCTAssertEqual(try repository.durations(for: []), [:])
+    }
+
     /// The feed a card came from is the one the catalogue mapped its source to; an unmapped one has none.
     func testSourceURLsNameTheFeedEachCardCameFrom() throws {
         let page = try publishEdition(cardCount: 2)

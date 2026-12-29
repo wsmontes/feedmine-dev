@@ -16,6 +16,8 @@ struct FeedItemView: View {
     var card: CardPresentation
     /// The media slot the band currently drawn reserves for it.
     var mediaSlot: CardMediaSlot = .none
+    /// The story as the page it is in draws it, in place of a card.
+    var drawing: AnyView? = nil
     var onOpen: (() -> Void)? = nil
     var onCopy: (() -> Void)? = nil
     var onPlaybackFailed: (() -> Void)? = nil
@@ -59,7 +61,18 @@ struct FeedItemView: View {
         // surface's capability instead of being refused for the offer it was rendered with (ADR-001 D16).
         let offer = presentedAction
         Group {
-            if loader.layout == .card {
+            if let drawing {
+                drawing
+                    .contentShape(Rectangle())
+                    // Lifted with a little of the page around it, so that its corners cut no letter.
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8).inset(by: -4))
+                    .contextMenu {
+                        CardMenu(
+                            item: item, page: episodePage, onOpenPage: opensEpisodePage, onViewSource: onViewSource,
+                            onAddSourceToCollection: onAddSourceToCollection, onCopy: onCopy
+                        )
+                    }
+            } else if loader.layout == .card {
                 FeedItemCardView(
                     item: item,
                     isRead: card.isRead,
@@ -103,9 +116,17 @@ struct FeedItemView: View {
             impact.impactOccurred()
             Task { await performCardAction(offer) }
         }
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: drawing == nil ? .contain : .ignore)
         .accessibilityIdentifier("feed-item-\(CuratedPreferenceEngine.baseLanguage(item.language) ?? "und")-\(item.id)")
-        .accessibilityLabel("\(item.title) from \(item.sourceTitle)")
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(drawing == nil ? [] : .isButton)
+    }
+
+    /// On a page the story is one element, so it says by itself how long it plays.
+    private var spoken: Text {
+        let story = Text("\(item.title) from \(item.sourceTitle)")
+        guard drawing != nil, let playing = card.affordances.playing else { return story }
+        return story + Text(verbatim: ", " + playing)
     }
 
     /// Row-layout context menu, functionally equivalent to the card's own menu.

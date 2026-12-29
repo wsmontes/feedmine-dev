@@ -76,7 +76,7 @@ extension UIColor {
         return (red, green, blue)
     }
 
-    private var luminance: Double {
+    var luminance: Double {
         func linear(_ part: CGFloat) -> Double {
             part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4)
         }

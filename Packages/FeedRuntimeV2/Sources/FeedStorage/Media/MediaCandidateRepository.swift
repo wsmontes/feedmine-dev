@@ -72,6 +72,23 @@ public struct MediaCandidateRepository: Sendable {
         }
     }
 
+    /// How long the recording of each of these cards lasts, in seconds, for the ones that say it.
+    public func durations(for cards: [PublicationCardID]) throws -> [PublicationCardID: Int] {
+        guard !cards.isEmpty else { return [:] }
+        return try database.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT c.publication_card_id, MAX(m.duration_seconds) AS seconds
+                FROM published_card c
+                JOIN media_candidate m ON m.origin_revision_id = c.origin_revision_id AND m.duration_seconds IS NOT NULL
+                WHERE c.publication_card_id IN (\(databaseQuestionMarks(count: cards.count)))
+                GROUP BY c.publication_card_id
+                """, arguments: StatementArguments(cards.map(\.rawValue)))
+            return try Dictionary(uniqueKeysWithValues: rows.map {
+                (try PublicationCardID($0["publication_card_id"]), $0["seconds"])
+            })
+        }
+    }
+
     /// Candidates for one exact immutable revision, in connector-declared order.
     public func candidates(originRevisionID: OriginRevisionID) throws -> [MediaCandidateSnapshot] {
         try database.read { db in

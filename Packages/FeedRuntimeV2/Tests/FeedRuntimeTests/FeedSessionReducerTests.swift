@@ -38,6 +38,48 @@ final class FeedSessionReducerTests: XCTestCase {
         XCTAssertTrue(cards.allSatisfy { $0.layout == .textOnly && $0.media == .none })
     }
 
+    private func pagedCards(in edition: EditionSnapshot, ordinals: Range<Int>, of count: Int) throws -> [PublishedCardRecord] {
+        let form = PageForm(key: "mural", count: count, energy: 0.6, height: 0.75, isPictureLed: true, custom: CustomForm(count: count))
+        return try SessionFixture.cards(
+            edition: edition, count: ordinals.count, firstOrdinal: ordinals.lowerBound, media: SessionFixture.heroMedia()
+        ).map { record in
+            let ordinal = record.payload.absoluteOrdinal, slot = ordinal % count
+            return PublishedCardRecord(
+                layout: PublishedLayout(pageStart: ordinal - slot, slot: slot, form: form, screensAbove: 0),
+                payload: record.payload, segmentID: record.segmentID, payloadDigest: record.payloadDigest
+            )
+        }
+    }
+
+    /// Each card of a page says so, with the picture it was published with, which gives its place before its bytes.
+    func testACardStatesThePageItWasPublishedIn() throws {
+        let opened = FeedSessionReducer.reduce(state: try state(), event: .opened)
+        let edition = try SessionFixture.edition(id: 1, context: opened.0.context)
+        let (_, effects) = FeedSessionReducer.reduce(state: opened.0, event: .restored(
+            operation: try XCTUnwrap(restoreOperation(opened.1)), context: opened.0.context, edition: edition,
+            cards: try pagedCards(in: edition, ordinals: 0..<8, of: 4), checkpoint: nil
+        ))
+        let cards = try XCTUnwrap(snapshots(effects).last).cards
+        XCTAssertEqual(cards.map { $0.page?.layout.pageStart }, [0, 0, 0, 0, 4, 4, 4, 4])
+        XCTAssertEqual(cards.map { $0.page?.layout.slot }, [0, 1, 2, 3, 0, 1, 2, 3])
+        XCTAssertEqual(cards.first?.page?.picture, SessionFixture.heroMedia().primary)
+    }
+
+    /// What was seen does not come back: a page that lost a story to it is not one any more, and never will be.
+    func testAPageRestoredWithoutOneOfItsStoriesIsCards() throws {
+        let opened = FeedSessionReducer.reduce(state: try state(), event: .opened)
+        let edition = try SessionFixture.edition(id: 1, context: opened.0.context)
+        // Two of the first page were seen here, and one of the third under another selection.
+        let cards = try pagedCards(in: edition, ordinals: 2..<12, of: 4).filter { $0.payload.absoluteOrdinal != 9 }
+        let (_, effects) = FeedSessionReducer.reduce(state: opened.0, event: .restored(
+            operation: try XCTUnwrap(restoreOperation(opened.1)), context: opened.0.context, edition: edition,
+            cards: cards, checkpoint: nil, leavingOut: [9]
+        ))
+        let shown = try XCTUnwrap(snapshots(effects).last).cards
+        XCTAssertEqual(shown.filter { $0.page != nil }.map(\.absoluteOrdinal), [4, 5, 6, 7])
+        XCTAssertTrue(shown.contains { $0.absoluteOrdinal == 10 })
+    }
+
     private func state(
         stamp: UInt64 = 1,
         context: ContextKey? = nil,

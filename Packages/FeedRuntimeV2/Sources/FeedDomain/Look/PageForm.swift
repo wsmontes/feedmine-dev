@@ -52,11 +52,14 @@ public struct LaidPage: Hashable, Sendable {
     public var stories: [Int64]
     /// The rules of the page's look, by position, that nothing offered could meet.
     public var unmetRules: [Int]
+    /// A story under `cards` that no rule changed: it is the card of always, and no page.
+    public var isPlainCard: Bool
 
-    public init(form: PageForm, stories: [Int64], unmetRules: [Int] = []) {
+    public init(form: PageForm, stories: [Int64], unmetRules: [Int] = [], isPlainCard: Bool = false) {
         self.form = form
         self.stories = stories
         self.unmetRules = unmetRules
+        self.isPlainCard = isPlainCard
     }
 }
 
@@ -126,7 +129,7 @@ struct FormChoice: Sendable {
 }
 
 extension CustomForm {
-    var pictureStyle: PictureStyle? { if case .styled(let style) = picture { style } else { nil } }
+    public var pictureStyle: PictureStyle? { if case .styled(let style) = picture { style } else { nil } }
 
     /// With every piece the recipe left out as the app draws it today, so that a kept page never changes.
     var saidInFull: CustomForm {

@@ -842,7 +842,8 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
                     await self?.presentation.prepareRows(for: snapshot, media: media)
                     guard !Task.isCancelled, let self else { return }
                     self.presentation.applySnapshot(
-                        snapshot, localMedia: media.images, audio: media.audio, sources: media.sources
+                        snapshot, localMedia: media.images, audio: media.audio, sources: media.sources,
+                        facts: media.facts, seconds: media.seconds
                     )
                     self.pageArrived(snapshot, full: full)
                 }

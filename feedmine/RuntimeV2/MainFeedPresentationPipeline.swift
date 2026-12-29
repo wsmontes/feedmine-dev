@@ -18,12 +18,20 @@ final class MainFeedRow: Identifiable, Sendable {
     let item: FeedItem
     /// The post's durable identity, for a card whose own id lasts as long as its page.
     let savedID: String?
+    /// What was measured of its picture, for a card of a page.
+    let facts: PictureFacts?
+    /// Where it stands in a page this app can draw.
+    let place: PagePlace?
 
-    init(card: CardPresentation, mediaSlot: CardMediaSlot, item: FeedItem, savedID: String? = nil) {
+    init(
+        card: CardPresentation, mediaSlot: CardMediaSlot, item: FeedItem, savedID: String? = nil, facts: PictureFacts? = nil
+    ) {
         self.card = card
         self.mediaSlot = mediaSlot
         self.item = item
         self.savedID = savedID
+        self.facts = facts
+        place = card.page.flatMap { PagePlace($0.layout) }
     }
 
     var id: String { item.id }
@@ -31,7 +39,66 @@ final class MainFeedRow: Identifiable, Sendable {
     /// The same row, the same height, without the decoded image: what a card outside the window costs.
     var withoutPixels: MainFeedRow {
         guard mediaSlot.localImage != nil else { return self }
-        return MainFeedRow(card: card, mediaSlot: .empty, item: item, savedID: savedID)
+        return MainFeedRow(card: card, mediaSlot: .empty, item: item, savedID: savedID, facts: facts)
+    }
+}
+
+/// Only what tells the pages apart: the list is gone through at every card passed.
+struct PagePlace: Equatable, Sendable {
+    let start: Int
+    let slot: Int
+    let count: Int
+
+    /// Nil for a page whose form this version has no drawing for: its stories are cards.
+    init?(_ layout: PublishedLayout) {
+        guard layout.form.custom != nil else { return nil }
+        start = layout.pageStart
+        slot = layout.slot
+        count = layout.form.count
+    }
+}
+
+/// One row of the list: a page with all its stories, or a card on its own.
+struct MainFeedPageRow: Identifiable, Equatable {
+    /// The first story's.
+    let id: String
+    /// Nil for a card.
+    let form: PageForm?
+    let rows: [MainFeedRow]
+
+    /// The same rows draw the same page.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.form == rhs.form && lhs.rows.elementsEqual(rhs.rows, by: ===)
+    }
+
+    /// Stories in a row that were published as one page are drawn as one. When one of them is gone, the others are cards.
+    static func pages(of rows: [MainFeedRow]) -> [MainFeedPageRow] {
+        var pages: [MainFeedPageRow] = []
+        pages.reserveCapacity(rows.count)
+        var index = 0
+        while index < rows.count {
+            let row = rows[index]
+            if let place = row.place, place.slot == 0, index + place.count <= rows.count {
+                let stories = rows[index..<index + place.count]
+                if stories.enumerated().allSatisfy({ $1.place?.start == place.start && $1.place?.slot == $0 }) {
+                    pages.append(MainFeedPageRow(id: row.id, form: row.card.page?.layout.form, rows: Array(stories)))
+                    index += place.count
+                    continue
+                }
+            }
+            pages.append(MainFeedPageRow(id: row.id, form: nil, rows: [row]))
+            index += 1
+        }
+        return pages
+    }
+
+    /// The rows without the pages that are not all here yet. The window ends anywhere: half a page shown as cards would turn
+    /// into a page before the reader's eyes.
+    static func arrived(_ rows: [MainFeedRow]) -> [MainFeedRow] {
+        var held: [Int: Int] = [:]
+        for case let place? in rows.lazy.map(\.place) { held[place.start, default: 0] += 1 }
+        guard !held.isEmpty else { return rows }
+        return rows.filter { row in row.place.map { held[$0.start] == $0.count } ?? true }
     }
 }
 
@@ -40,6 +107,16 @@ struct MainFeedSection: Identifiable {
     let title: String
     let showsHeader: Bool
     let rows: [MainFeedRow]
+    /// The same rows as the list draws them.
+    let pages: [MainFeedPageRow]
+
+    init(id: String, title: String, showsHeader: Bool, rows: [MainFeedRow]) {
+        self.id = id
+        self.title = title
+        self.showsHeader = showsHeader
+        self.rows = rows
+        pages = MainFeedPageRow.pages(of: rows)
+    }
 }
 
 /// What the screen needs beside one snapshot, resolved before it is drawn: the decoded photos, the address
@@ -48,6 +125,9 @@ struct SnapshotMedia {
     var images: [PublicationCardID: RenderImage] = [:]
     var audio: [PublicationCardID: String] = [:]
     var sources: [PublicationCardID: String] = [:]
+    /// Of the cards that are in pages only, as the seconds are.
+    var facts: [PublicationCardID: PictureFacts] = [:]
+    var seconds: [PublicationCardID: Int] = [:]
 }
 
 /// What one row is made from. The same input makes the same row, so it is made once.
@@ -57,10 +137,13 @@ struct SessionRowInput: Sendable, Equatable {
     let audio: String?
     let source: String?
     let catalogued: FeedSource?
+    let facts: PictureFacts?
+    let seconds: Int?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.image?.image === rhs.image?.image && lhs.card == rhs.card && lhs.audio == rhs.audio
             && lhs.source == rhs.source && lhs.catalogued == rhs.catalogued
+            && lhs.facts == rhs.facts && lhs.seconds == rhs.seconds
     }
 }
 
@@ -163,7 +246,19 @@ final class MainFeedPresentation {
     @ObservationIgnored var isSaved: (String) -> Bool = { _ in false }
     /// The page has cards, and all of them are from sources the reader took out.
     private(set) var hidesEveryCard = false
-    private(set) var sections: [MainFeedSection] = []
+    private(set) var sections: [MainFeedSection] = [] {
+        didSet {
+            var pages: [String: String] = [:]
+            for page in sections.lazy.flatMap(\.pages) where page.form != nil {
+                for row in page.rows { pages[row.id] = page.id }
+            }
+            if pages != pageOfStory { pageOfStory = pages }
+        }
+    }
+    /// The page each story is drawn in, for those that are in one.
+    @ObservationIgnored private(set) var pageOfStory: [String: String] = [:]
+    /// What was known of each picture when its page was first drawn: a page on screen keeps its cuts and its colors.
+    @ObservationIgnored private var statedFacts: [PublicationCardID: PictureFacts?] = [:]
     /// Every card of the edition the reader went through, in order. The session's window bounds what is
     /// decoded; the list itself never loses a row above the reader, because a height that vanishes there
     /// moves the content under the finger.
@@ -287,6 +382,7 @@ final class MainFeedPresentation {
         sessionMedia = SnapshotMedia()
         sessionRows = []
         madeRows = [:]
+        statedFacts = [:]
         drawnOrdinals = []
         restoreSessionPage()
     }
@@ -462,7 +558,9 @@ final class MainFeedPresentation {
         _ snapshot: FeedPresentationSnapshot,
         localMedia: [PublicationCardID: RenderImage] = [:],
         audio: [PublicationCardID: String] = [:],
-        sources: [PublicationCardID: String] = [:]
+        sources: [PublicationCardID: String] = [:],
+        facts: [PublicationCardID: PictureFacts] = [:],
+        seconds: [PublicationCardID: Int] = [:]
     ) -> FeedPresentationSnapshot? {
         store?.expect(contextKey: snapshot.contextKey)
         guard let store, store.apply(snapshot) else { return nil }
@@ -478,7 +576,7 @@ final class MainFeedPresentation {
             && self.snapshot?.cards == snapshot.cards
             && self.snapshot?.editionID == snapshot.editionID
         self.snapshot = snapshot
-        sessionMedia = SnapshotMedia(images: localMedia, audio: audio, sources: sources)
+        sessionMedia = SnapshotMedia(images: localMedia, audio: audio, sources: sources, facts: facts, seconds: seconds)
         // Every card on screen reads it.
         if currentEdition != snapshot.editionID { currentEdition = snapshot.editionID }
         guard selectionContextKey == snapshot.contextKey else { return snapshot }
@@ -509,8 +607,9 @@ final class MainFeedPresentation {
         if !isNewEdition, pageSource == .sessionSnapshot, ordinalCount > 0, drawsEveryRow, !window.contains(where: isOff) {
             // The reader went on by a card or two: only the window has anything new to say.
             for row in window { index(row) }
-            sections = Self.sections(of: sessionRows)
-            if ordinalCount != sessionRows.count { ordinalCount = sessionRows.count }
+            let rows = MainFeedPageRow.arrived(sessionRows)
+            sections = Self.sections(of: rows)
+            if ordinalCount != rows.count { ordinalCount = rows.count }
         } else {
             applySessionRows()
         }
@@ -539,7 +638,8 @@ final class MainFeedPresentation {
 
     private nonisolated static func sessionRow(from input: SessionRowInput) -> MainFeedRow {
         sessionRow(
-            for: input.card, image: input.image, audio: input.audio, source: input.source, catalogued: input.catalogued
+            for: input.card, image: input.image, audio: input.audio, source: input.source, catalogued: input.catalogued,
+            facts: input.facts, seconds: input.seconds
         )
     }
 
@@ -547,9 +647,18 @@ final class MainFeedPresentation {
         snapshot.cards.map { card in
             SessionRowInput(
                 card: card, image: media.images[card.id], audio: media.audio[card.id],
-                source: media.sources[card.id], catalogued: media.sources[card.id].flatMap(catalogued)
+                source: media.sources[card.id], catalogued: media.sources[card.id].flatMap(catalogued),
+                facts: facts(of: card, in: media), seconds: media.seconds[card.id]
             )
         }
+    }
+
+    private func facts(of card: CardPresentation, in media: SnapshotMedia) -> PictureFacts? {
+        guard card.page != nil else { return nil }
+        if let stated = statedFacts[card.id] { return stated }
+        let facts = media.facts[card.id]
+        statedFacts[card.id] = .some(facts)
+        return facts
     }
 
     private func isOff(_ row: MainFeedRow) -> Bool { !row.item.sourceURL.isEmpty && turnedOff(row.item.sourceURL) }
@@ -559,10 +668,12 @@ final class MainFeedPresentation {
     }
 
     private func applySessionRows() {
-        let rows = sessionRows.filter { !isOff($0) }
-        drawsEveryRow = rows.count == sessionRows.count
+        // Told before the sources are left out: a page waits for a story on its way, and not for one taken out.
+        let arrived = MainFeedPageRow.arrived(sessionRows)
+        let rows = arrived.filter { !isOff($0) }
+        drawsEveryRow = !sessionRows.contains(where: isOff)
         apply(rows: rows, sections: Self.sections(of: rows), from: .sessionSnapshot)
-        let hidesAll = rows.isEmpty && !sessionRows.isEmpty
+        let hidesAll = rows.isEmpty && !arrived.isEmpty
         if hidesEveryCard != hidesAll { hidesEveryCard = hidesAll }
     }
 
@@ -578,7 +689,7 @@ final class MainFeedPresentation {
         guard let id = row.savedID, isSaved(id) != row.card.isBookmarked else { return nil }
         return MainFeedRow(
             card: Self.restated(row.card, isBookmarked: isSaved(id)),
-            mediaSlot: row.mediaSlot, item: row.item, savedID: id
+            mediaSlot: row.mediaSlot, item: row.item, savedID: id, facts: row.facts
         )
     }
 
@@ -600,7 +711,8 @@ final class MainFeedPresentation {
             affordances: affordances ?? card.affordances,
             publishedAt: card.publishedAt,
             sourceTitle: card.sourceTitle,
-            link: card.link
+            link: card.link,
+            page: card.page
         )
     }
 
@@ -717,10 +829,12 @@ final class MainFeedPresentation {
         image: RenderImage?,
         audio: String?,
         source: String? = nil,
-        catalogued: FeedSource? = nil
+        catalogued: FeedSource? = nil,
+        facts: PictureFacts? = nil,
+        seconds: Int? = nil
     ) -> MainFeedRow {
         // The kind of a card is decided where every other surface's is: from what the item declares.
-        let item = displayItem(for: card, audio: audio, source: source, catalogued: catalogued)
+        let item = displayItem(for: card, audio: audio, source: source, catalogued: catalogued, seconds: seconds)
         let savedID = FeedItem.generateID(
             sourceURL: source ?? "", guid: nil, link: card.link?.absoluteString,
             title: card.title.isEmpty ? nil : card.title, publishedAt: card.publishedAt
@@ -732,7 +846,8 @@ final class MainFeedPresentation {
             card: card,
             mediaSlot: mediaSlot(for: card, localMedia: image.map { [card.id: $0] } ?? [:]),
             item: item,
-            savedID: savedID
+            savedID: savedID,
+            facts: facts
         )
     }
 
@@ -745,7 +860,8 @@ final class MainFeedPresentation {
         for card: CardPresentation,
         audio: String? = nil,
         source: String? = nil,
-        catalogued: FeedSource? = nil
+        catalogued: FeedSource? = nil,
+        seconds: Int? = nil
     ) -> FeedItem {
         FeedItem(
             id: "card:\(card.id)",
@@ -759,6 +875,7 @@ final class MainFeedPresentation {
             publishedAt: card.publishedAt ?? Date(timeIntervalSince1970: 0),
             // An address nothing can play is no episode: the card would promise headphones and fail.
             audioURL: FeedItem.resolvedMediaURL(from: audio, baseURL: card.link?.absoluteString)?.absoluteString,
+            duration: seconds.map(TimeInterval.init),
             region: catalogued?.region ?? "global",
             language: catalogued?.language,
             isRead: card.isRead,
