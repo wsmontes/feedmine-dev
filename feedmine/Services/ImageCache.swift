@@ -135,12 +135,21 @@ enum ImageLog {
 /// Finds article artwork only when a visible card has already proven that its
 /// feed image is too small. Requests are bounded and deduplicated, so normal
 /// images never cause an article-page fetch.
+/// What one article-page lookup found: candidate pictures, a page that answered with none, or a lookup that failed.
+enum ArticleImageLookup: Sendable {
+    case candidates([URL])
+    case noPicture
+    case failed
+}
+
 actor ArticleImageResolver {
     static let shared = ArticleImageResolver()
 
     private let session: URLSession
     private var resolved: [String: [URL]] = [:]
     private var misses: [String: Date] = [:]       // TTL-based, not permanent
+    /// Whether a miss was a page that answered with no picture (true), or a failed lookup (false).
+    private var missConfirmed: [String: Bool] = [:]
     private var inFlightKeys: Set<String> = []
     private var activeRequests = 0
     private var htmlByteCounts: [String: Int] = [:]
@@ -175,19 +184,31 @@ actor ArticleImageResolver {
     /// ``ImageResolutionQueue`` before each retry attempt.
     func resetMiss(for articleURL: URL) {
         misses.removeValue(forKey: articleURL.absoluteString)
+        missConfirmed.removeValue(forKey: articleURL.absoluteString)
     }
 
     func imageURLs(for articleURL: URL, replacing currentURL: URL? = nil) async -> [URL] {
+        if case .candidates(let urls) = await imageLookup(for: articleURL, replacing: currentURL) {
+            return urls
+        }
+        return []
+    }
+
+    func imageLookup(for articleURL: URL, replacing currentURL: URL? = nil) async -> ArticleImageLookup {
         let key = articleURL.absoluteString
-        if let cached = resolved[key] { return cached.filter { $0 != currentURL } }
-        guard !(misses[key].map { Date().timeIntervalSince($0) < Self.missTTL } ?? false),
-              Self.canResolve(articleURL) else { return [] }
+        if let cached = resolved[key] { return .candidates(cached.filter { $0 != currentURL }) }
+        func cachedMiss() -> ArticleImageLookup? {
+            guard let missedAt = misses[key], Date().timeIntervalSince(missedAt) < Self.missTTL else { return nil }
+            return missConfirmed[key] == true ? .noPicture : .failed
+        }
+        if let missed = cachedMiss() { return missed }
+        guard Self.canResolve(articleURL) else { return .failed }
 
         while inFlightKeys.contains(key) || activeRequests >= Self.maxConcurrentRequests {
-            if Task.isCancelled { return [] }
+            if Task.isCancelled { return .failed }
             try? await Task.sleep(for: .milliseconds(25))
-            if let cached = resolved[key] { return cached.filter { $0 != currentURL } }
-            if (misses[key].map { Date().timeIntervalSince($0) < Self.missTTL } ?? false) { return [] }
+            if let cached = resolved[key] { return .candidates(cached.filter { $0 != currentURL }) }
+            if let missed = cachedMiss() { return missed }
         }
 
         activeRequests += 1
@@ -203,7 +224,8 @@ actor ArticleImageResolver {
             let page = try await session.body(for: request, upTo: Self.maxHTMLBytes, if: Self.isPage)
             guard Self.isPage(page.response) else {
                 misses[key] = Date()
-                return []
+                missConfirmed[key] = false
+                return .failed
             }
             let (data, response) = (page.data, page.response)
             htmlByteCounts[key] = data.count
@@ -213,13 +235,15 @@ actor ArticleImageResolver {
                 .filter { $0 != currentURL }
             guard !candidates.isEmpty else {
                 misses[key] = Date()
-                return []
+                missConfirmed[key] = true
+                return .noPicture
             }
             resolved[key] = candidates
-            return candidates
+            return .candidates(candidates)
         } catch {
             misses[key] = Date()
-            return []
+            missConfirmed[key] = false
+            return .failed
         }
     }
 

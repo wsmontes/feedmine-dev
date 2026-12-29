@@ -251,6 +251,55 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(storedImage, repaired.imageURL)
     }
 
+    /// An entry revised under the same guid gets a different address or title: the article picture found for
+    /// the old one no longer belongs to it and must not be reused.
+    func testARevisedEntryDropsItsOldArticlePicture() async throws {
+        let store = try FeedStore(inMemory: true)
+        let published = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = FeedItem(
+            id: "revised-title", sourceTitle: "Feed", sourceURL: "https://example.com/feed",
+            category: "News", title: "Old title", excerpt: "Excerpt", url: "https://example.com/one",
+            imageURL: nil, publishedAt: published, region: "global"
+        )
+        let second = FeedItem(
+            id: "revised-url", sourceTitle: "Feed", sourceURL: "https://example.com/feed",
+            category: "News", title: "Same title", excerpt: "Excerpt", url: "https://example.com/old",
+            imageURL: nil, publishedAt: published, region: "global"
+        )
+        _ = await store.persistFetchedItems([first, second])
+        try await store.db.write { db in
+            for item in [first, second] {
+                let row = ImageResolutionRecord(
+                    itemID: item.id, candidateFingerprint: "article",
+                    state: ImageResolutionOutcome.resolved.rawValue, cacheKey: "cache-\(item.id)",
+                    resolvedURL: "https://cdn.example.com/\(item.id).png",
+                    pixelWidth: 100, pixelHeight: 80, byteCount: 1000,
+                    attemptCount: 1, lastAttemptAt: 1, nextRetryAt: nil,
+                    failureClass: ImageResolutionSource.articleOpenGraph.rawValue,
+                    failureCode: nil, updatedAt: 1
+                )
+                try row.save(db)
+            }
+        }
+        let revisedTitle = FeedItem(
+            id: first.id, sourceTitle: first.sourceTitle, sourceURL: first.sourceURL,
+            category: first.category, title: "New title", excerpt: first.excerpt, url: first.url,
+            imageURL: nil, publishedAt: published, region: first.region,
+            updatedAt: published.addingTimeInterval(3600)
+        )
+        let revisedURL = FeedItem(
+            id: second.id, sourceTitle: second.sourceTitle, sourceURL: second.sourceURL,
+            category: second.category, title: second.title, excerpt: second.excerpt,
+            url: "https://example.com/new", imageURL: nil, publishedAt: published, region: second.region,
+            updatedAt: published.addingTimeInterval(3600)
+        )
+        _ = await store.persistFetchedItems([revisedTitle, revisedURL])
+        let remaining = try await store.db.read { db in
+            try ImageResolutionRecord.fetchCount(db)
+        }
+        XCTAssertEqual(remaining, 0, "changed address or title drops the article-sourced picture row")
+    }
+
     /// An Atom entry refresh rewrites the stored row through `FeedItemRecord.update`,
     /// which writes every column. The reader's own state — read, opened, clicked,
     /// consumed — must survive that rewrite: before the fix the record's initializer

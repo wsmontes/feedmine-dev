@@ -644,6 +644,227 @@ final class CardPreparationCoordinatorTests: XCTestCase {
         if case .image = ready.first?.media {} else { XCTFail("the page is asked again and gives the picture") }
         XCTAssertEqual(CardPreparationArticleProtocol.requested.count, 1, "the page is asked when the bytes are gone")
     }
+
+    /// The opening's stored rows are read together, in one query, so a feed of twenty cards does not make twenty reads.
+    func testOpeningStoredResolutionRowsAreReadInOneQuery() async throws {
+        let recorder = SQLTraceRecorder()
+        var configuration = Configuration()
+        configuration.prepareDatabase { db in
+            db.trace { event in
+                if case .statement(let statement) = event { recorder.record(statement.sql) }
+            }
+        }
+        let db = try DatabaseQueue(configuration: configuration)
+        try FeedStore.migrate(db)
+        let suffix = UUID().uuidString
+        let data = articlePNG()
+        var items: [FeedItem] = []
+        var keys: [String] = []
+        for index in 0..<3 {
+            let id = "opening-\(index)-\(suffix)"
+            let page = "https://article.test/opening-\(index)-\(suffix)"
+            let cover = URL(string: "https://cdn.example.test/opening-\(index)-\(suffix).png")!
+            let key = ImageCacheKey.forURL(cover)
+            keys.append(key)
+            try await DiskImageCache().store(data, key: key)
+            try insertFeedItem(id: id, url: page, into: db)
+            try await seedStoredArticleResolution(itemID: id, imageURL: cover, into: db)
+            items.append(articleItem(id: id, url: page))
+        }
+        defer { Task { for key in keys { await DiskImageCache().remove(key: key) } } }
+        CardPreparationArticleProtocol.reset { request in
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "text/html; charset=utf-8"]
+            )!
+            return (response, Data("<html></html>".utf8))
+        }
+        StubURLProtocol.reset()
+        StubURLProtocol.answer { _ in (200, ["Content-Type": "image/png"], data) }
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+        recorder.reset()
+        let (coordinator, context) = await prepare(items, db: db, epoch: 1)
+        let ready = await waitReady(coordinator, count: 3, context: context)
+        XCTAssertEqual(ready.count, 3)
+        XCTAssertTrue(ready.allSatisfy { if case .image = $0.media { return true } else { return false } })
+        XCTAssertTrue(CardPreparationArticleProtocol.requested.isEmpty, "stored pictures ask no page")
+        XCTAssertEqual(recorder.count, 1, "the opening's stored rows are read in one query")
+    }
+
+    /// With the shipped numbers the first page's article search gives up after one second, not six, and the card
+    /// goes out with its stand-in.
+    func testFirstPageArticleSearchGetsOneSecondWithShippedNumbers() async throws {
+        let db = try DatabaseQueue()
+        try FeedStore.migrate(db)
+        let suffix = UUID().uuidString
+        let id = "one-second-\(suffix)"
+        let page = "https://article.test/one-second-\(suffix)"
+        try insertFeedItem(id: id, url: page, into: db)
+        CardPreparationArticleProtocol.reset { _ in nil }
+        StubURLProtocol.reset()
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+        let started = ContinuousClock().now
+        let (coordinator, context) = await prepare(
+            [articleItem(id: id, url: page)], db: db, epoch: 1, policy: RunwayPolicy(), articleTimeout: 6
+        )
+        let ready = await waitReady(coordinator, count: 1, context: context, timeout: 3)
+        let elapsed = ContinuousClock().now - started
+        XCTAssertEqual(ready.count, 1)
+        XCTAssertEqual(ready.first?.layout, .textOnly)
+        XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(900), "shipped search budget is one second")
+        XCTAssertLessThan(elapsed, .milliseconds(2200), "the card does not wait the six-second viewport budget")
+        await coordinator.replaceEditorialSequence([], context: makeContext(epoch: 2))
+    }
+
+    /// A page that answered with no picture is remembered for seven days: a fresh coordinator asks no page again.
+    func testAPageWithNoPictureIsStoredForSevenDays() async throws {
+        let db = try DatabaseQueue()
+        try FeedStore.migrate(db)
+        let suffix = UUID().uuidString
+        let id = "no-picture-\(suffix)"
+        let page = "https://article.test/no-picture-\(suffix)"
+        try insertFeedItem(id: id, url: page, into: db)
+        CardPreparationArticleProtocol.reset { request in
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "text/html; charset=utf-8"]
+            )!
+            return (response, Data("<html><head></head><body>No image here</body></html>".utf8))
+        }
+        StubURLProtocol.reset()
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+        let item = articleItem(id: id, url: page)
+        let (first, firstContext) = await prepare([item], db: db, epoch: 1)
+        let firstReady = await waitReady(first, count: 1, context: firstContext)
+        XCTAssertEqual(firstReady.count, 1)
+        XCTAssertEqual(firstReady.first?.layout, .textOnly)
+        XCTAssertEqual(CardPreparationArticleProtocol.requested.count, 1)
+
+        let row = try await db.read { db in
+            try ImageResolutionRecord.fetchOne(db, key: id)
+        }
+        XCTAssertEqual(row?.state, ImageResolutionOutcome.noImageConfirmed.rawValue)
+        XCTAssertEqual((row?.nextRetryAt ?? 0) - (row?.updatedAt ?? 0), 7 * 86_400)
+        await first.replaceEditorialSequence([], context: makeContext(epoch: 2))
+
+        let (second, secondContext) = await prepare([item], db: db, epoch: 3)
+        let secondReady = await waitReady(second, count: 1, context: secondContext)
+        XCTAssertEqual(secondReady.count, 1)
+        XCTAssertEqual(secondReady.first?.layout, .textOnly)
+        XCTAssertEqual(CardPreparationArticleProtocol.requested.count, 1, "the page is not asked again within seven days")
+    }
+
+    /// A late page answer reaches the deferred retry of the same card, without a second page request.
+    func testALateArticleAnswerReachesTheDeferredRetry() async throws {
+        let db = try DatabaseQueue()
+        try FeedStore.migrate(db)
+        let suffix = UUID().uuidString
+        let id = "late-\(suffix)"
+        let page = "https://article.test/late-\(suffix)"
+        let cover = URL(string: "https://cdn.example.test/late-\(suffix).png")!
+        let key = ImageCacheKey.forURL(cover)
+        let data = articlePNG()
+        await DiskImageCache().remove(key: key)
+        defer { Task { await DiskImageCache().remove(key: key) } }
+        try insertFeedItem(id: id, url: page, into: db)
+        CardPreparationArticleProtocol.reset { request in
+            Thread.sleep(forTimeInterval: 1.4)
+            return articlePageResponse(for: request, image: cover)
+        }
+        StubURLProtocol.reset()
+        StubURLProtocol.answer { _ in (200, ["Content-Type": "image/png"], data) }
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+        let store = MediaAssetStore(db: db, session: imageSession())
+        let resolver = ArticleImageResolver(session: articleSession(timeout: 6))
+        let coordinator = CardPreparationCoordinator(
+            mediaStore: store, policy: RunwayPolicy(), articleResolver: resolver
+        )
+        let upgrades = MediaUpgradeRecorderBox()
+        await coordinator.setMediaUpgradeHandler { _ in upgrades.record() }
+        let context = makeContext(epoch: 1)
+        let item = articleItem(id: id, url: page)
+        await coordinator.replaceEditorialSequence([item], context: context)
+        await coordinator.fillRunway(targetRenderReady: 1, context: context)
+        let ready = await waitReady(coordinator, count: 1, context: context, timeout: 3)
+        guard let card = ready.first else { return XCTFail("the card must go out with its stand-in") }
+        XCTAssertEqual(card.layout, .textOnly)
+        _ = await coordinator.commitPublished(expectedIDs: [card.id], context: context)
+        let deadline = ContinuousClock().now.advanced(by: .seconds(4))
+        while upgrades.count == 0, ContinuousClock().now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertGreaterThan(upgrades.count, 0, "the late answer must reach the deferred retry")
+        XCTAssertEqual(CardPreparationArticleProtocol.requested.count, 1, "the late answer reuses the one search")
+        XCTAssertEqual(StubURLProtocol.requests().count, 1)
+        await coordinator.replaceEditorialSequence([], context: makeContext(epoch: 2))
+    }
+
+    /// When the deferred retry is gone and nobody waits for the page any more, its request is cancelled.
+    func testAnArticleSearchIsCancelledWhenNobodyWaits() async throws {
+        let db = try DatabaseQueue()
+        try FeedStore.migrate(db)
+        let suffix = UUID().uuidString
+        let id = "cancelled-\(suffix)"
+        let page = "https://article.test/cancelled-\(suffix)"
+        try insertFeedItem(id: id, url: page, into: db)
+        CardPreparationArticleProtocol.reset { _ in nil }
+        StubURLProtocol.reset()
+        defer {
+            CardPreparationArticleProtocol.reset()
+            StubURLProtocol.reset()
+        }
+        var policy = RunwayPolicy()
+        policy.initialPublishedCount = 1
+        policy.initialArticleSearchDeadline = .milliseconds(120)
+        policy.initialViewportDeadline = .milliseconds(120)
+        let (coordinator, context) = await prepare(
+            [articleItem(id: id, url: page)], db: db, epoch: 1, policy: policy, articleTimeout: 6
+        )
+        let ready = await waitReady(coordinator, count: 1, context: context, timeout: 2)
+        XCTAssertEqual(ready.count, 1)
+        await coordinator.replaceEditorialSequence([], context: makeContext(epoch: 2))
+        let deadline = ContinuousClock().now.advanced(by: .seconds(2))
+        while !CardPreparationArticleProtocol.cancelled.contains(page), ContinuousClock().now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(CardPreparationArticleProtocol.cancelled.contains(page), "nobody waits: the page request stops")
+    }
+}
+
+private final class SQLTraceRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var statements = 0
+
+    func record(_ sql: String) {
+        guard sql.contains("FROM image_resolution") else { return }
+        lock.lock()
+        statements += 1
+        lock.unlock()
+    }
+
+    func reset() {
+        lock.lock()
+        statements = 0
+        lock.unlock()
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return statements
+    }
 }
 
 // MARK: - MediaAssetStore single-flight under cancellation
@@ -686,7 +907,14 @@ private func articlePageResponse(for request: URLRequest, image: URL) -> (HTTPUR
 private final class CardPreparationArticleProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var handler: (@Sendable (URLRequest) -> (HTTPURLResponse, Data)?)?
     nonisolated(unsafe) private static var urls: [String] = []
+    nonisolated(unsafe) private static var cancelledURLs: [String] = []
     private static let lock = NSLock()
+
+    static var cancelled: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelledURLs
+    }
 
     static var requested: [String] {
         lock.lock()
@@ -698,6 +926,7 @@ private final class CardPreparationArticleProtocol: URLProtocol, @unchecked Send
         lock.lock()
         Self.handler = handler
         urls = []
+        cancelledURLs = []
         lock.unlock()
     }
 
@@ -715,7 +944,11 @@ private final class CardPreparationArticleProtocol: URLProtocol, @unchecked Send
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        Self.lock.lock()
+        if let url = request.url?.absoluteString { Self.cancelledURLs.append(url) }
+        Self.lock.unlock()
+    }
 }
 
 final class MediaAssetStoreSharedWaitTests: XCTestCase {

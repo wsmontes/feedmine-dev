@@ -49,6 +49,26 @@ actor CardPreparationCoordinator {
     /// switch uncancelled (review finding).
     private var deferredRetryTokens: [String: UUID] = [:]
 
+    private struct ArticleSearch {
+        let task: Task<ArticleImageLookup, Error>
+        var waiters = 0
+        var retained = false
+    }
+
+    private enum StoredArticleResult {
+        case resolved(ResolvedImageAsset)
+        case noPicture
+        case timedOut
+        case missing
+    }
+
+    /// One query per batch of items prepared together: the stored rows the opening cards will need.
+    private var articleRecordLoads: [String: Task<[String: ImageResolutionRecord], Never>] = [:]
+    /// Article page searches still alive, by article URL.
+    private var articleSearches: [String: ArticleSearch] = [:]
+    /// Searches kept for the deferred retry of one item after its first deadline.
+    private var retainedArticleSearches: [String: String] = [:]
+
     /// Called when artwork that missed its deadline finally resolves and the card has been refreshed in
     /// the render-ready store. The store uses it to heal the *published* card in place; without a
     /// consumer the image waits for the next composition, which on a stalled feed is never.
@@ -139,6 +159,10 @@ actor CardPreparationCoordinator {
         for (_, task) in deferredRetryTasks { task.cancel() }
         deferredRetryTasks.removeAll()
         deferredRetryTokens.removeAll()
+        for (_, search) in articleSearches { search.task.cancel() }
+        articleSearches.removeAll()
+        retainedArticleSearches.removeAll()
+        articleRecordLoads.removeAll()
         nextPrepareIndex = 0
         nextPublishIndex = 0
         activeContext = context
@@ -180,6 +204,15 @@ actor CardPreparationCoordinator {
 
         // Start preparation for items up to targetRenderReady * 2 (buffer)
         let prepareUpTo = min(orderedItems.count, nextPublishIndex + targetRenderReady * 2)
+        if nextPrepareIndex < prepareUpTo {
+            let ids = (nextPrepareIndex..<prepareUpTo).map { orderedItems[$0].id }
+                .filter { articleRecordLoads[$0] == nil }
+            if !ids.isEmpty {
+                let store = mediaStore
+                let load = Task { await store.storedArticleRecords(for: ids) }
+                for id in ids { articleRecordLoads[id] = load }
+            }
+        }
         while nextPrepareIndex < prepareUpTo {
             let idx = nextPrepareIndex
             let item = orderedItems[idx]
@@ -426,6 +459,14 @@ actor CardPreparationCoordinator {
         let dispatchToken = UUID()
         inFlightIDs[item.id] = dispatchToken
         let deadline = deadlineForIndex(index)
+        let articleSearchDeadline: ContinuousClock.Instant
+        if index < policy.initialPublishedCount {
+            articleSearchDeadline = min(
+                deadline, ContinuousClock().now.advanced(by: policy.initialArticleSearchDeadline)
+            )
+        } else {
+            articleSearchDeadline = deadline
+        }
         let kind = placeholderKind(for: item)
 
         Task { [weak self] in
@@ -440,7 +481,8 @@ actor CardPreparationCoordinator {
             // Resolve to disk-level asset
             await self.setState(item.id, to: .resolvingDirectImage)
             let asset = await self.resolveImageAsset(
-                for: item, context: context, deadline: deadline
+                for: item, context: context, deadline: deadline,
+                articleSearchDeadline: articleSearchDeadline, retainsArticleSearch: item.hasPotentialImage
             )
 
             let resolved: ResolvedCardAsset
@@ -562,7 +604,9 @@ actor CardPreparationCoordinator {
     private func resolveImageAsset(
         for item: FeedItem,
         context: FeedPresentationContext,
-        deadline: ContinuousClock.Instant
+        deadline: ContinuousClock.Instant,
+        articleSearchDeadline: ContinuousClock.Instant,
+        retainsArticleSearch: Bool
     ) async -> ResolvedImageAsset? {
         if let imageURL = item.bestImageURL.flatMap(URL.init(string:)) {
             let request = ImageResolutionRequest(
@@ -571,10 +615,6 @@ actor CardPreparationCoordinator {
                 cacheKey: ImageCacheKey.forURL(imageURL),
                 source: .directImageURL
             )
-
-            // Race: resolution vs deadline. withSlot throws CancellationError
-            // when the caller was cancelled while queued — degrade to nil
-            // (placeholder) exactly like a deadline miss.
             return try? await raceWithDeadline(deadline: deadline) {
                 try await self.limiter.withSlot(category: "direct_image") {
                     await self.mediaStore.resolve(request: request)
@@ -582,35 +622,43 @@ actor CardPreparationCoordinator {
             }
         }
 
-        // An item whose artwork lives only on its article page had no path here at all: this returned nil at
-        // once, the deferred retry re-ran the very same function and returned in 1 ms, and the card kept its
-        // placeholder for the whole session — measured on one fast scroll: 168 `deferred-retry … image=0
-        // ms=1`, not one image, on a feed where every card carried `canResolveArticleImage`. The resolver the
-        // legacy path already uses is called here too, under the same deadline and the same slot budget; the
-        // candidate lookup happens before a slot is taken, so an article page never occupies a download slot.
-        // An article's picture is looked up once: the resolution kept with the item is reused, with no request,
-        // while its bytes remain in memory or on disk.
-        if !Task.isCancelled, let stored = await mediaStore.storedArticlePicture(for: item.id),
-           ContinuousClock().now < deadline {
-            return stored
+        if !Task.isCancelled, ContinuousClock().now < deadline {
+            switch await storedArticleResult(for: item, deadline: deadline) {
+            case .resolved(let asset):
+                return asset
+            case .noPicture, .timedOut:
+                return nil
+            case .missing:
+                break
+            }
         }
         guard item.canResolveArticleImage, let articleURL = URL(string: item.url) else {
-            // Why a card ends with a stand-in and never gets art: the direct URL is absent or unparsable and
-            // there is no article page to ask. Measured on a fast scroll: 224 such retries in one session,
-            // every one `image=0 ms=1` — the retry is instantaneous because there is nothing to try.
             let raw = item.bestImageURL
             let rawState = raw == nil ? "absent" : (URL(string: raw!) == nil ? "unparsable" : "present")
             Log.feed.info("[Media] unresolved item=\(item.id) rawImage=\(rawState) canResolveArticle=\(item.canResolveArticleImage ? 1 : 0) — no artwork source for this item")
             return nil
         }
-        // The page is read under the picture's own deadline; a late answer finishes on its own and is kept for the
-        // deferred retry.
-        let lookup = Task<[URL], Error> { await self.articleResolver.imageURLs(for: articleURL) }
-        let candidates = await (try? raceWithDeadline(deadline: deadline) {
-            try await awaitSharedTaskRespectingCancellation(lookup)
-        }) ?? []
+        guard !Task.isCancelled, ContinuousClock().now < articleSearchDeadline,
+              ContinuousClock().now < deadline else { return nil }
+        guard let lookup = await articleLookupOutcome(
+            for: articleURL, itemID: item.id, deadline: min(deadline, articleSearchDeadline),
+            retainOnTimeout: retainsArticleSearch
+        ) else { return nil }
+        let candidates: [URL]
+        switch lookup {
+        case .candidates(let urls):
+            candidates = urls
+        case .noPicture:
+            await mediaStore.persistNoArticlePicture(itemID: item.id, articleURL: articleURL)
+            Log.feed.info("[Media] unresolved item=\(item.id) articleHost=\(articleURL.host ?? "-") — the article page has no picture")
+            return nil
+        case .failed:
+            Log.feed.info("[Media] unresolved item=\(item.id) articleHost=\(articleURL.host ?? "-") — the article page failed")
+            return nil
+        }
         if candidates.isEmpty {
-            Log.feed.info("[Media] unresolved item=\(item.id) rawImage=\((item.bestImageURL ?? "nil") == "nil" ? "absent" : "present") articleHost=\(articleURL.host ?? "-") — the article page yielded no candidates")
+            await mediaStore.persistNoArticlePicture(itemID: item.id, articleURL: articleURL)
+            return nil
         }
         for candidate in candidates.prefix(3) {
             guard !Task.isCancelled, ContinuousClock().now < deadline else { return nil }
@@ -628,6 +676,80 @@ actor CardPreparationCoordinator {
             if let resolved { return resolved }
         }
         return nil
+    }
+
+    /// The stored article row and its bytes, both under the card's deadline. A timed-out lookup is not a miss:
+    /// the card takes its stand-in and the page is not requested.
+    private func storedArticleResult(
+        for item: FeedItem, deadline: ContinuousClock.Instant
+    ) async -> StoredArticleResult {
+        let load: Task<[String: ImageResolutionRecord], Never>
+        if let shared = articleRecordLoads[item.id] {
+            load = shared
+        } else {
+            let store = mediaStore
+            let one = Task { await store.storedArticleRecords(for: [item.id]) }
+            articleRecordLoads[item.id] = one
+            load = one
+        }
+        let records: [String: ImageResolutionRecord]? = try? await raceWithDeadline(deadline: deadline) {
+            await load.value
+        }
+        guard let loaded = records else { return .timedOut }
+        guard let record = loaded[item.id] else { return .missing }
+        let outcome: StoredArticleLookup? = try? await raceWithDeadline(deadline: deadline) {
+            await self.mediaStore.storedArticleLookup(for: record)
+        }
+        guard let value = outcome else { return .timedOut }
+        switch value {
+        case .resolved(let asset): return .resolved(asset)
+        case .noPicture: return .noPicture
+        case .unavailable: return .missing
+        }
+    }
+
+    /// Waits for one article page search, sharing it between preparation and the deferred retry. A timeout keeps
+    /// the search alive only when that retry will use it; otherwise nobody waits and it is cancelled.
+    private func articleLookupOutcome(
+        for articleURL: URL, itemID: String, deadline: ContinuousClock.Instant, retainOnTimeout: Bool
+    ) async -> ArticleImageLookup? {
+        let key = articleURL.absoluteString
+        if articleSearches[key] == nil {
+            let resolver = articleResolver
+            let task = Task<ArticleImageLookup, Error> { await resolver.imageLookup(for: articleURL) }
+            articleSearches[key] = ArticleSearch(task: task)
+        }
+        guard let searchTask = articleSearches[key]?.task else { return nil }
+        articleSearches[key]?.waiters += 1
+        defer { releaseArticleWaiter(key) }
+        let result: ArticleImageLookup? = try? await raceWithDeadline(deadline: deadline) {
+            try await awaitSharedTaskRespectingCancellation(searchTask)
+        }
+        if let result { return result }
+        if retainOnTimeout {
+            if articleSearches[key] != nil { articleSearches[key]?.retained = true }
+            retainedArticleSearches[itemID] = key
+        }
+        return nil
+    }
+
+    private func releaseArticleWaiter(_ key: String) {
+        guard var entry = articleSearches[key] else { return }
+        entry.waiters = max(0, entry.waiters - 1)
+        articleSearches[key] = entry
+        cancelArticleSearchIfUnused(key)
+    }
+
+    private func cancelArticleSearchIfUnused(_ key: String) {
+        guard let entry = articleSearches[key], entry.waiters == 0, !entry.retained else { return }
+        entry.task.cancel()
+        articleSearches.removeValue(forKey: key)
+    }
+
+    private func releaseRetainedArticleSearch(for itemID: String) {
+        guard let key = retainedArticleSearches.removeValue(forKey: itemID) else { return }
+        if articleSearches[key] != nil { articleSearches[key]?.retained = false }
+        cancelArticleSearchIfUnused(key)
     }
 
     /// Start a deferred image retry with an extended deadline. The card is
@@ -657,7 +779,7 @@ actor CardPreparationCoordinator {
             let retryStartedAt = ContinuousClock().now
             let asset = await self.resolveImageAsset(
                 for: item, context: context,
-                deadline: retryDeadline
+                deadline: retryDeadline, articleSearchDeadline: retryDeadline, retainsArticleSearch: false
             )
             let retryElapsed = ContinuousClock().now - retryStartedAt
             let retryMs = Int(retryElapsed.components.seconds * 1_000 + retryElapsed.components.attoseconds / 1_000_000_000_000_000)
@@ -719,6 +841,7 @@ actor CardPreparationCoordinator {
         if let token {
             guard deferredRetryTokens[id] == token else { return }
         }
+        releaseRetainedArticleSearch(for: id)
         deferredRetryTokens.removeValue(forKey: id)
         deferredRetryTasks.removeValue(forKey: id)
     }

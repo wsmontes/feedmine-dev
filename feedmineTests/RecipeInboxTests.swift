@@ -63,6 +63,60 @@ final class RecipeInboxTests: XCTestCase {
         XCTAssertEqual(mix.lanes.map(\.share).reduce(0, +), 100, accuracy: 0.01)
     }
 
+    /// A received recipe with its own look keeps it through preview, save and export.
+    func testAReceivedRecipeWithALookGoesThroughPreviewSaveAndExport() async throws {
+        let loader = FeedLoader(store: .empty())
+        let source = FeedSource(title: "One", url: "https://one.example/feed", category: "News", region: "global")
+        loader.sourceRegistry.sources = [source]
+        var incoming = FeedRecipe(name: "Looked", lanes: [.init(name: "Reading", share: 1)], look: .magazine)
+        incoming.lanes[0].from = .init(sources: [source.url])
+        let preview = await loader.previewRecipe(incoming)
+        XCTAssertEqual(preview.lanes.first?.sources, 1)
+        let saved = try await loader.saveRecipe(incoming, adding: [])
+        let exported = try await loader.exportedRecipe(curatedFeedID: saved.id)
+        XCTAssertEqual(exported.look?.base, .magazine)
+        XCTAssertTrue(exported.text.contains("\"look\""))
+    }
+
+    /// One bad address takes back the addresses the same save attempt added.
+    func testOneFailedAddressTakesBackTheAddedOnes() async throws {
+        let loader = FeedLoader(store: .empty())
+        let good = "https://good.example/feed"
+        let bad = "https://bad.example/feed"
+        loader.importPipeline = ImportPipeline(probe: { url in
+            url.contains("good.example") ? .success(title: "Good") : .unreachable
+        })
+        var incoming = FeedRecipe(name: "Two", lanes: [.init(name: "Both", share: 1)])
+        incoming.lanes[0].from = .init(sources: [good, bad])
+        let preview = await loader.previewRecipe(incoming)
+        XCTAssertEqual(Set(preview.unknownSources), [good, bad])
+        do {
+            _ = try await loader.saveRecipe(incoming, adding: [good, bad])
+            XCTFail("the save must fail while one address failed")
+        } catch is RecipeSourceFailure {
+            // expected
+        }
+        XCTAssertTrue(loader.addedSources.isEmpty)
+        XCTAssertFalse(loader.sourceRegistry.sources.contains { $0.url.contains("good.example") })
+    }
+
+    func testAnOutsideFileAsksBeforeReplacingUnsavedText() {
+        let loader = FeedLoader(store: .empty())
+        let existing = RecipeEntry(.paste)
+        loader.incomingRecipe = existing
+        loader.recipeEditorDirty = true
+        let incoming = RecipeEntry(.file(URL(fileURLWithPath: "/tmp/recipe.feedmine")))
+        loader.requestIncomingRecipe(incoming)
+        XCTAssertEqual(loader.incomingRecipe?.id, existing.id)
+        XCTAssertEqual(loader.pendingIncomingRecipe?.id, incoming.id)
+        loader.declinePendingIncomingRecipe()
+        XCTAssertNil(loader.pendingIncomingRecipe)
+        XCTAssertEqual(loader.incomingRecipe?.id, existing.id)
+        loader.requestIncomingRecipe(incoming)
+        loader.acceptPendingIncomingRecipe()
+        XCTAssertEqual(loader.incomingRecipe?.id, incoming.id)
+    }
+
     func testEveryProblemHasAnExplanation() {
         for kind in RecipeProblems.Kind.allCases {
             XCTAssertFalse(RecipeProblems(all: [], kind: kind).localizedTitle.isEmpty)

@@ -364,7 +364,7 @@ struct FeedmineApp: App {
             }
         } else if url.isFileURL {
             if ["feedmine", "json"].contains(url.pathExtension.lowercased()) {
-                loader.incomingRecipe = RecipeEntry(.file(url))
+                loader.requestIncomingRecipe(RecipeEntry(.file(url)))
             } else if url.pathExtension.lowercased() == "opml" || url.pathExtension.lowercased() == "xml" {
                 Task {
                     NotificationCenter.default.post(

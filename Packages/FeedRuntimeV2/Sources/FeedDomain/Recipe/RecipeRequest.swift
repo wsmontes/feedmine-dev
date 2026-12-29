@@ -17,7 +17,9 @@ public enum RecipeRequest {
                 + "rule: read its descriptions before writing.",
             "REQUEST:\n\(wish)",
         ]
-        parts += recipes.map { "CURRENT RECIPE:\n\($0.text)" }
+        // A recipe written for a person is pretty-printed; the AI only needs the JSON. Compacting here leaves
+        // room for the active recipe under the 64,000-byte limit without losing a field.
+        parts += recipes.map { "CURRENT RECIPE:\n\(compact($0.text))" }
         parts.append("SCHEMA:\n\(compact(schema))")
         return parts.joined(separator: "\n\n")
     }

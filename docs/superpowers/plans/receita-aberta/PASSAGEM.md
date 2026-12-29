@@ -47,9 +47,8 @@ Ainda faltam o build completo, a execução dos testes Swift e as medições em 
 
 ## Manter a mistura
 
-O dono do produto decidiu manter Comida em inglês perto dos 50,8% do feed antigo. A fila esgotava as fontes preferidas
-antes de consultar as demais. Agora intercala grupos, dando à busca 64% da força aplicada na composição da página.
-As fontes dedicadas e pessoais mantêm prioridade. Não se alteram as partes das faixas nem se inclui a origem no arquivo.
+O dono do produto decidiu manter Comida em inglês perto dos 50,8% do feed antigo. O mecanismo antigo que dava à busca 64% da
+força aplicada na composição da página foi removido; a fila atual intercala grupos sem esse fator. As fontes dedicadas e pessoais mantêm prioridade. Não se alteram as partes das faixas nem se inclui a origem no arquivo.
 
 Com o catálogo local e matérias simuladas, dez amostras de 100 cards deram 52% de Comida, 81–82% de Tecnologia e 93–98% de Cultura e Natureza.
 Confirmar no teste Swift e com conteúdo real. A reserva do Bench tinha 221 matérias, nenhuma de Comida.

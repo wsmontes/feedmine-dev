@@ -38,12 +38,15 @@ notes={
 'education-knowledge':'Learning, history, law and ideas (philosophy lives here).','society-identity':'Personal voices, communities, identity.','religion-spirituality':'Mostly Christian sermons and Bible podcasts, plus esoterica. Include only when asked for.',
 'games-hobbies':'Almost all of it is video games.','nature-animals':'Wildlife, nature, pets.','music-audio':'Music in every style.',
 'general-interests':'NOT a theme: the drawer for sources nobody could classify, about a quarter of the catalogue. Never use it to mean "a bit of everything" (an empty `from` does that). To find something inside it, combine it with `tags`.'}
-L=lambda key,k:'By language: '+', '.join(f'{l} {n(v)}' for l,v in byLang[key].most_common(k))+'. By format: '+', '.join(f'{l} {n(v)}' for l,v in byKind[key].most_common(3))+'.'
+def L(key,k,short=False):
+    if short:
+        return 'Lang: '+', '.join(f'{l} {n(v)}' for l,v in byLang[key].most_common(2))+' Type: '+', '.join(f'{l} {n(v)}' for l,v in byKind[key].most_common(2))
+    return 'Lang: '+', '.join(f'{l} {n(v)}' for l,v in byLang[key].most_common(k))+'. Type: '+', '.join(f'{l} {n(v)}' for l,v in byKind[key].most_common(3))+'.'
 topicDefs=[]
 for t,c in sorted(topics.items(),key=lambda x:-sum(x[1].values())):
     s=slug(t);topicDefs.append({'const':s,'title':t,'description':f'{n(sum(c.values()))} sources. {L(t,9)} {notes[s]}'})
     if len(c)>1:
-        for u,k in c.most_common():topicDefs.append({'const':f'{s}/{slug(u)}','title':f'{t} > {u}','description':f'{n(k)} sources. {L((t,u),6)}'})
+        for u,k in c.most_common():topicDefs.append({'const':f'{s}/{slug(u)}','title':f'{t} > {u}','description':f'{n(k)} sources. {L((t,u),2,short=True)}'})
 NAMES={'en':'English','es':'Spanish','pt':'Portuguese','fr':'French','de':'German','ar':'Arabic','ja':'Japanese','ru':'Russian','zh':'Chinese','it':'Italian','nl':'Dutch','sv':'Swedish','pl':'Polish','tr':'Turkish','da':'Danish','th':'Thai','el':'Greek','hu':'Hungarian','cs':'Czech','ro':'Romanian','uk':'Ukrainian','fi':'Finnish','vi':'Vietnamese','sk':'Slovak','he':'Hebrew','hi':'Hindi','ko':'Korean','bg':'Bulgarian','fa':'Persian'}
 langs['id']+=langs.pop('in',0); langs['no']+=langs.pop('nb',0); NAMES|={'id':'Indonesian','no':'Norwegian'}
 langText=', '.join(f'{k} {NAMES[k]} ({n(v)})' for k,v in langs.most_common() if k in NAMES)

@@ -184,6 +184,17 @@ final class RecipeInboxTests: XCTestCase {
         }
     }
 
+    /// A real, detailed recipe with its look chosen, copied for an AI, stays under the 64,000-byte limit.
+    func testARealisticAIRequestWithTheActiveRecipeFitsTheLimit() throws {
+        let fixture = try XCTUnwrap(fixtures("valid").first { $0.name == "look-por-faixa" })
+        let active = try read(fixture.text)
+        let request = RecipeRequest.text(
+            wish: "Make the mornings calmer without losing the look", startingFrom: [active], schema: Self.schema
+        )
+        XCTAssertLessThanOrEqual(request.utf8.count, 64_000)
+        XCTAssertTrue(request.contains("\"look\""))
+    }
+
     func testTheProblemCanBePastedBack() throws {
         let found = try problems("Here:\n```json\n\(recipe(from: #"{"topic":["science"]}"#))\n```\nEnjoy")
         XCTAssertEqual(found.kind, .invalidFields)
@@ -296,10 +307,10 @@ final class RecipeInboxTests: XCTestCase {
         Mais baleias, "por favor"
 
         CURRENT RECIPE:
-        \(mine.text)
+        \(RecipeRequest.compact(mine.text))
 
         CURRENT RECIPE:
-        \(ana.text)
+        \(RecipeRequest.compact(ana.text))
 
         SCHEMA:
         {"$schema":

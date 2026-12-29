@@ -5,6 +5,13 @@ import GRDB
 import ImageIO
 import FeedMedia
 
+/// What the stored `image_resolution` row says about an article's picture without asking the page.
+enum StoredArticleLookup: Sendable {
+    case resolved(ResolvedImageAsset)
+    case noPicture
+    case unavailable
+}
+
 /// Central actor for image asset resolution. Coordinates memory/disk cache,
 /// single-flight downloads, bounded network transfer, safe metadata inspection,
 /// downsampling, and image-resolution persistence.
@@ -113,40 +120,77 @@ actor MediaAssetStore {
         return result
     }
 
-    /// The picture an article page gave this item before, read from memory or disk with no network. Nil when the
-    /// stored resolution is not an article's or its bytes are gone, so the caller asks the page again.
-    func storedArticlePicture(for itemID: String) async -> ResolvedImageAsset? {
-        let record: ImageResolutionRecord?
+    /// The `image_resolution` rows for a batch of items, in one query: resolved article pictures and pages known
+    /// to have none. Other failure classes are not article pictures.
+    func storedArticleRecords(for itemIDs: [String]) async -> [String: ImageResolutionRecord] {
+        guard !itemIDs.isEmpty else { return [:] }
+        let placeholders = Array(repeating: "?", count: itemIDs.count).joined(separator: ",")
+        let arguments: [String] = itemIDs + [
+            ImageResolutionSource.articleOpenGraph.rawValue,
+            ImageResolutionOutcome.resolved.rawValue,
+            ImageResolutionOutcome.noImageConfirmed.rawValue,
+        ]
         do {
-            record = try await db.read { db in
-                try ImageResolutionRecord
-                    .filter(ImageResolutionRecord.Columns.itemID == itemID)
-                    .filter(ImageResolutionRecord.Columns.state == ImageResolutionOutcome.resolved.rawValue)
-                    .filter(ImageResolutionRecord.Columns.failureClass == ImageResolutionSource.articleOpenGraph.rawValue)
-                    .fetchOne(db)
+            let records = try await db.read { db in
+                try ImageResolutionRecord.fetchAll(
+                    db,
+                    sql: """
+                        SELECT * FROM image_resolution
+                        WHERE item_id IN (\(placeholders)) AND failure_class = ? AND state IN (?, ?)
+                        """,
+                    arguments: StatementArguments(arguments)
+                )
             }
+            return Dictionary(uniqueKeysWithValues: records.map { ($0.itemID, $0) })
         } catch {
-            return nil
+            return [:]
         }
-        guard let record, let cacheKey = record.cacheKey else { return nil }
+    }
+
+    /// What one stored article row gives now: its bytes from memory or disk, a confirmed absence still within seven
+    /// days, or unavailable (bytes evicted, expired, or another outcome) so the page may be asked again.
+    func storedArticleLookup(for record: ImageResolutionRecord) async -> StoredArticleLookup {
+        if record.state == ImageResolutionOutcome.noImageConfirmed.rawValue {
+            let freshUntil = record.nextRetryAt ?? (record.updatedAt + 7 * 86_400)
+            return Int64(Date().timeIntervalSince1970) < freshUntil ? .noPicture : .unavailable
+        }
+        guard record.state == ImageResolutionOutcome.resolved.rawValue, let cacheKey = record.cacheKey else {
+            return .unavailable
+        }
         if let image = memoryCache.image(for: cacheKey) {
             let size = Self.pixelSize(of: image)
-            return ResolvedImageAsset(
+            return .resolved(ResolvedImageAsset(
                 cacheKey: cacheKey, pixelWidth: size.width, pixelHeight: size.height,
                 byteCount: record.byteCount ?? 0, source: .articleOpenGraph
-            )
+            ))
         }
         guard let data = await diskCache.data(for: cacheKey),
               Self.hasSafeImageDimensions(data),
               let image = ImageCache.downsample(data: data, to: ImageCache.downsampleMaxDimension) else {
-            return nil
+            return .unavailable
         }
         memoryCache.setImage(image, for: cacheKey, cost: Self.memoryCost(of: image))
         let size = Self.pixelSize(of: image)
-        return ResolvedImageAsset(
+        return .resolved(ResolvedImageAsset(
             cacheKey: cacheKey, pixelWidth: size.width, pixelHeight: size.height,
             byteCount: data.count, source: .articleOpenGraph
+        ))
+    }
+
+    /// Remembers for seven days that an article page had no picture, so its item does not ask the page again.
+    func persistNoArticlePicture(itemID: String, articleURL: URL) async {
+        let now = Int64(Date().timeIntervalSince1970)
+        let record = ImageResolutionRecord(
+            itemID: itemID,
+            candidateFingerprint: ImageCandidateFingerprint.compute(
+                feedImageURL: nil, articleURL: articleURL.absoluteString, youTubeThumbnailURL: nil
+            ),
+            state: ImageResolutionOutcome.noImageConfirmed.rawValue,
+            cacheKey: nil, resolvedURL: nil, pixelWidth: nil, pixelHeight: nil, byteCount: nil,
+            attemptCount: 1, lastAttemptAt: now, nextRetryAt: now + 7 * 86_400,
+            failureClass: ImageResolutionSource.articleOpenGraph.rawValue, failureCode: nil, updatedAt: now
         )
+        await persist(record, itemID: itemID)
     }
 
     /// Elapsed milliseconds, for the media-path timing logs.

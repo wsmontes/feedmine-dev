@@ -5645,6 +5645,15 @@ final class FeedStore {
                         // would un-read the item and drop its click/consume stamps.
                         // Carry the stored reader state across the refresh.
                         if let stored = try FeedItemRecord.fetchOne(db, key: item.id) {
+                            if stored.url != item.url || stored.title != item.title {
+                                try ImageResolutionRecord
+                                    .filter(ImageResolutionRecord.Columns.itemID == item.id)
+                                    .filter(
+                                        ImageResolutionRecord.Columns.failureClass
+                                            == ImageResolutionSource.articleOpenGraph.rawValue
+                                    )
+                                    .deleteAll(db)
+                            }
                             record.isRead = stored.isRead
                             record.openedAt = stored.openedAt
                             record.clickedAt = stored.clickedAt

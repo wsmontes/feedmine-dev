@@ -148,7 +148,7 @@ final class LookSettingsTests: XCTestCase {
         XCTAssertEqual(read.look, .magazine, "the exported recipe keeps its look")
         let request = RecipeRequest.text(wish: "More pictures", startingFrom: [recipe], schema: "{}")
         XCTAssertTrue(request.contains("\"look\""), "the AI request carries the look it has")
-        XCTAssertTrue(request.contains("\"base\": \"magazine\""), request)
+        XCTAssertTrue(request.contains("\"base\":\"magazine\""), request)
     }
 
     func testARuleThatCanNeverRunIsSaidInWords() {

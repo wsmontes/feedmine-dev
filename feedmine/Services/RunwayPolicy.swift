@@ -28,6 +28,10 @@ struct RunwayPolicy: Sendable {
     /// Total budget for items in the initial viewport (positions 0..<20).
     var initialViewportDeadline: Duration = .seconds(6)
 
+    /// Budget for searching an article page for the cards of the first page; after it the card goes out with its
+    /// stand-in and the late answer is kept for the deferred retry.
+    var initialArticleSearchDeadline: Duration = .seconds(1)
+
     /// Total budget for items near the runway edge.
     var nearRunwayDeadline: Duration = .seconds(15)
 

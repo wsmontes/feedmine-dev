@@ -56,13 +56,14 @@ struct RecipeSheet: ViewModifier {
         .fileImporter(isPresented: $model.pickingRecipe, allowedContentTypes: [
             UTType(exportedAs: "com.feedmine.recipe", conformingTo: .json), .json
         ]) { result in
-            if case .success(let url) = result { loader.incomingRecipe = RecipeEntry(.file(url)) }
+            if case .success(let url) = result { loader.requestIncomingRecipe(RecipeEntry(.file(url))) }
         }
     }
 }
 
 struct RecipeTextView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(FeedLoader.self) private var loader
     let start: RecipeEntry.Start
     @State private var text = ""
     @State private var revision = 0
@@ -112,6 +113,22 @@ struct RecipeTextView: View {
         }
         .navigationTitle("Recipe")
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            loader.recipeEditorDirty = false
+            loader.pendingIncomingRecipe = nil
+        }
+        .alert(
+            "Replace unsaved recipe?",
+            isPresented: Binding(
+                get: { loader.pendingIncomingRecipe != nil },
+                set: { if !$0 { loader.declinePendingIncomingRecipe() } }
+            )
+        ) {
+            Button("Replace", role: .destructive) { loader.acceptPendingIncomingRecipe() }
+            Button("Cancel", role: .cancel) { loader.declinePendingIncomingRecipe() }
+        } message: {
+            Text("Opening this file replaces the text you have not saved.")
+        }
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         .navigationDestination(item: $preview) { recipe in
             RecipePreviewView(recipe: recipe) {
@@ -183,6 +200,7 @@ struct RecipeTextView: View {
         showAutomatically = automatically
         text = input
         revision += 1
+        loader.recipeEditorDirty = !input.isEmpty
     }
 
     private nonisolated static func fileText(_ url: URL) async throws -> String {

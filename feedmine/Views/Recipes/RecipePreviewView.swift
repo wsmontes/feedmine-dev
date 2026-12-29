@@ -31,6 +31,11 @@ struct RecipePreviewView: View {
                 Form {
                     Section {
                         Text(verbatim: recipe.name).font(.title2.bold())
+                        if recipe.look != nil {
+                            Label("This feed brings its own look.", systemImage: "paintpalette")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         ForEach(result.lanes) { lane in
                             laneRow(lane)
                         }

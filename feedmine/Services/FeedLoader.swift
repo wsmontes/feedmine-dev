@@ -52,10 +52,33 @@ final class FeedLoader {
     private let store: FeedStore
     var pickingRecipe = false
     var incomingRecipe: RecipeEntry?
+    /// A file or recipe asking to open while the editor holds text that has not been saved.
+    var pendingIncomingRecipe: RecipeEntry?
+    var recipeEditorDirty = false
     @ObservationIgnored var recipeSupply: RuntimeDatabase?
     private var pendingRegionToggleStates: [String: DeferredToggleState] = [:]
 
     // MARK: - UI State (from store)
+
+    /// Opens a recipe from outside the app. While the recipe editor has unsaved text, it waits for a yes.
+    func requestIncomingRecipe(_ entry: RecipeEntry) {
+        if incomingRecipe != nil, recipeEditorDirty {
+            pendingIncomingRecipe = entry
+        } else {
+            incomingRecipe = entry
+        }
+    }
+
+    func acceptPendingIncomingRecipe() {
+        guard let pending = pendingIncomingRecipe else { return }
+        pendingIncomingRecipe = nil
+        recipeEditorDirty = false
+        incomingRecipe = pending
+    }
+
+    func declinePendingIncomingRecipe() {
+        pendingIncomingRecipe = nil
+    }
 
     var items: [FeedItem] { store.visibleItems }
     /// Pre-resolved card presentations. The main feed should render from these

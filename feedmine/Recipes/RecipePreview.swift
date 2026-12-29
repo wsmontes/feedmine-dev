@@ -106,7 +106,13 @@ extension FeedLoader {
                     case .imported, .duplicate: nil
                     }
                 }
-                if !failed.isEmpty { throw RecipeSourceFailure(addresses: failed) }
+                if !failed.isEmpty {
+                    // The preview only saves as one feed: take back the addresses this same attempt added.
+                    for item in result.items {
+                        if case .imported = item.status { await removeAddedSource(item.url) }
+                    }
+                    throw RecipeSourceFailure(addresses: failed)
+                }
             }
         }
         return try await createCuratedFeed(checked, adjustsFromOpens: false)
