@@ -557,8 +557,12 @@ public struct PublishedLayout: Hashable, Sendable {
     public let form: PageForm
     /// How many screens of its edition come before the page.
     public let screensAbove: Double
+    /// Only on its way to be published: the next pages will know of the card, and it is read back with no layout, for
+    /// it is drawn as cards always were.
+    public let isPlainCard: Bool
 
-    public init(pageStart: Int, slot: Int, form: PageForm, screensAbove: Double) {
+    public init(pageStart: Int, slot: Int, form: PageForm, screensAbove: Double, isPlainCard: Bool = false) {
+        self.isPlainCard = isPlainCard
         self.screensAbove = screensAbove
         self.pageStart = pageStart
         self.slot = slot

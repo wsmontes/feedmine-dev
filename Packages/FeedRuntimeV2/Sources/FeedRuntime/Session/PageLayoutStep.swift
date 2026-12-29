@@ -146,8 +146,9 @@ struct PageLayoutStep {
                 laid.append(PlannedCard(
                     ordinal: laid.count, choice: card.choice, isRepeatOccurrence: card.isRepeatOccurrence,
                     previousOccurrenceEdition: card.previousOccurrenceEdition,
-                    layout: page.isPlainCard
-                        ? nil : PublishedLayout(pageStart: first, slot: slot, form: page.form, screensAbove: screens)
+                    layout: PublishedLayout(
+                        pageStart: first, slot: slot, form: page.form, screensAbove: screens, isPlainCard: page.isPlainCard
+                    )
                 ))
             }
             screens += page.form.height

@@ -332,6 +332,104 @@ final class PageViewTests: XCTestCase {
         }
     }
 
+    /// Nothing is written on a picture nobody looked at, or that has writing of its own.
+    func testATitleGoesOverAPictureOnlyWhenItIsKnownToHaveNoWriting() throws {
+        let custom = CustomForm(picture: .styled(.init(shape: .own)), title: .init(place: .over)).saidInFull
+        let form = PageForm(key: "own", count: 1, energy: 0.5, height: 0.5, isPictureLed: true, custom: custom)
+        func height(_ facts: PictureFacts?) throws -> CGFloat {
+            try render(pieces(form, [try row(0, title: "Title", form: form, facts: facts)])).size.height
+        }
+        // 354 wide, in the proportion of the picture, with the margins of the page: nothing under it.
+        let picture = 354 / 1.5 + 44
+        XCTAssertEqual(try height(PictureFacts(width: 900, height: 600)), picture, accuracy: 1)
+        XCTAssertGreaterThan(try height(nil), picture + 30)
+        XCTAssertGreaterThan(try height(PictureFacts(width: 900, height: 600, textShare: 0.1)), picture + 30)
+    }
+
+    /// The story is one element for VoiceOver, so what is drawn of it is said, in the language of the app.
+    func testAStorySaysWhatIsDrawnOfIt() throws {
+        let form = try house("dates"), date = Date(timeIntervalSince1970: 1_700_000_000)
+        let plain = try row(0, title: "Title", form: form, source: "Paper", published: date)
+        let day = try XCTUnwrap(form.custom?.day(of: plain))
+        XCTAssertTrue(day.contains("2023"))
+        XCTAssertEqual(
+            FeedItemView.spoken(plain.item, plain.card, day: day), String(localized: "\("Title") from \("Paper")") + ", " + day
+        )
+        XCTAssertNil(try house("mural").custom?.day(of: plain))
+        let saved = try row(0, title: "Title", form: form, source: "Paper", seconds: 600, isSaved: true)
+        XCTAssertEqual(
+            FeedItemView.spoken(saved.item, saved.card, day: nil),
+            [String(localized: "\("Title") from \("Paper")"), String(localized: "bookmarked"), "10 min"].joined(separator: ", ")
+        )
+        let portuguese = try XCTUnwrap(Bundle.main.path(forResource: "pt-BR", ofType: "lproj").flatMap(Bundle.init(path:)))
+        for key in ["bookmarked", "%@ from %@"] {
+            XCTAssertNotEqual(portuguese.localizedString(forKey: key, value: key, table: nil), key)
+        }
+    }
+
+    /// Splitting and measuring a title happens once for a width and a text size, however often its page is drawn.
+    func testTheMeasureOfATitleIsKept() {
+        PageTitle.kept = [:]
+        func size(_ title: String, _ width: CGFloat = 200, _ textSize: DynamicTypeSize = .large) -> CGFloat {
+            PageTitle.size(of: title, .huge, slot: 0, leads: false, in: width, textSize: textSize)
+        }
+        let first = size("Constitucionalidade")
+        XCTAssertEqual(PageTitle.kept.count, 1)
+        XCTAssertEqual(size("Constitucionalidade"), first)
+        XCTAssertEqual(PageTitle.kept.count, 1)
+        XCTAssertLessThan(size("Constitucionalidade", 150), first)
+        XCTAssertGreaterThan(size("Lua", 200, .accessibility3), size("Lua"))
+        XCTAssertTrue(PageTitle.fits("Constitucionalidade", in: 200, textSize: .large))
+        XCTAssertFalse(PageTitle.fits("Constitucionalidade", in: 40, textSize: .large))
+        XCTAssertEqual(PageTitle.kept.count, 6)
+        // What is kept is what is answered.
+        for key in PageTitle.kept.keys where key.start != nil { PageTitle.kept[key] = 99 }
+        XCTAssertEqual(size("Constitucionalidade"), 99)
+        for index in 0..<(PageTitle.mostKept + 50) { _ = PageTitle.fits("\(index)", in: 200, textSize: .large) }
+        XCTAssertLessThanOrEqual(PageTitle.kept.count, PageTitle.mostKept)
+        PageTitle.kept = [:]
+    }
+
+    /// Read from the top to the end, as the reader does.
+    func testEveryStoryOfAPageIsRecordedOnce() async throws {
+        let seen = Seen()
+        let presentation = try presentation(showing: 0..<24, size: (900, 600), seen: seen) { (($0 / 4) * 4, try house("mural")) }
+        try await scrollThrough(presentation)
+        XCTAssertEqual(seen.cards.sorted(), rows(presentation).map(\.card.id.rawValue))
+    }
+
+    /// Half of one that is taller than two screens is never on screen at once.
+    func testAStoryTallerThanTheScreenIsRecordedOnce() async throws {
+        let seen = Seen()
+        let presentation = try presentation(showing: 0..<3, size: (354, 3_000), seen: seen) { ($0, try house("quiet-photo")) }
+        try await scrollThrough(presentation)
+        XCTAssertEqual(seen.cards.sorted(), rows(presentation).map(\.card.id.rawValue))
+    }
+
+    private final class Seen { var cards: [Int64] = [] }
+
+    private func scrollThrough(_ presentation: MainFeedPresentation) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let pages = presentation.sections.flatMap(\.pages)
+        let list = ScrollView {
+            LazyVStack(spacing: 12) { ForEach(pages) { PageView(page: $0, actions: self.actions) } }
+        }
+        window.rootViewController = UIHostingController(rootView: inScreen(list, try FeedStore(inMemory: true), presentation))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(300))
+        func scroll(in view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap { scroll(in: $0) }.first
+        }
+        let found = try XCTUnwrap(scroll(in: window))
+        while found.contentOffset.y + found.bounds.height < found.contentSize.height {
+            found.contentOffset.y += 120
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertGreaterThan(found.contentOffset.y, found.bounds.height, "it scrolled")
+    }
+
     /// The feed of cards is drawn by the very row it had, pixel by pixel.
     func testACardOnItsOwnIsDrawnAsItAlwaysWas() throws {
         let presentation = try presentation(showing: 0..<1) { _ in nil }
@@ -348,14 +446,68 @@ final class PageViewTests: XCTestCase {
         XCTAssertEqual(before.pngData(), now.pngData())
     }
 
+    /// Every kind of card a feed of cards has, for its height.
+    private func plainCards() throws -> [(name: String, row: MainFeedRow)] {
+        let long = "The very long story of a town that decided to move its own river, stone by stone, over eleven winters"
+        func made(_ title: String, _ media: String = "text", picture: Bool = false, pixels: Bool = false, saved: Bool = false) throws -> MainFeedRow {
+            var card = try card(0, title: title, media: media, page: nil, isSaved: saved)
+            if picture {
+                card = CardPresentation(
+                    id: card.id, absoluteOrdinal: 0, title: title, subtitle: nil, media: .local(assetDigest: "d"), layout: .hero,
+                    isBookmarked: saved, isRead: false, publishedAt: card.publishedAt, sourceTitle: card.sourceTitle, link: card.link
+                )
+            }
+            return MainFeedPresentation.sessionRow(
+                for: card, image: pixels ? RenderImage(cacheKey: "d", image: image(90, 60, .systemTeal) { _ in }) : nil,
+                audio: media == "audio" ? "https://example.test/a.mp3" : nil
+            )
+        }
+        return [
+            ("short", try made("Moon")), ("long", try made(long)), ("saved", try made("Moon", saved: true)),
+            ("video", try made("Moon", "video")), ("podcast", try made("Moon", "audio")),
+            ("picture", try made("Moon", picture: true, pixels: true)), ("picture away", try made(long, picture: true)),
+            ("podcast with picture", try made(long, "audio", picture: true, pixels: true)),
+        ]
+    }
+
+    private func plainHeights(_ view: (MainFeedRow) -> some View) throws -> [String: CGFloat] {
+        var heights: [String: CGFloat] = [:]
+        for layout in [FeedLoader.FeedLayout.card, .list] {
+            for (name, row) in try plainCards() {
+                let loader = FeedLoader(store: try FeedStore(inMemory: true))
+                loader.layout = layout
+                let drawn = view(row).frame(width: 390).environment(loader)
+                    .environment(MainFeedRuntime.testing(router: MainFeedIntentRouter(), presentation: try presentation(showing: 0..<1) { _ in nil }) { _, _ in })
+                    .environment(PageSpace())
+                heights["\(layout) \(name)"] = UIHostingController(rootView: drawn).sizeThatFits(in: CGSize(width: 390, height: 20_000)).height
+            }
+        }
+        return heights
+    }
+
+    /// Measured on the views of commit 0f48303a, the last one without pages.
+    func testCardsHaveTheHeightsTheyHadBeforePages() throws {
+        let before: [String: CGFloat] = [
+            "card long": 139, "card picture": 320, "card picture away": 340.33, "card podcast": 120.33,
+            "card podcast with picture": 342, "card saved": 118.67, "card short": 118.67, "card video": 118.67,
+            "list long": 97.67, "list picture": 80.33, "list picture away": 97.67, "list podcast": 77.67,
+            "list podcast with picture": 97.67, "list saved": 77.67, "list short": 77.67, "list video": 77.67,
+        ]
+        let now = try plainHeights { row in
+            PageView(page: MainFeedPageRow.pages(of: [row])[0], actions: actions).equatable()
+        }
+        XCTAssertEqual(Set(now.keys), Set(before.keys))
+        for (name, height) in before { XCTAssertEqual(now[name] ?? 0, height, accuracy: 0.01, name) }
+    }
+
     /// Through the view that carries the taps and the menu, which adds nothing to what is drawn.
     func testAPageOnTheScreenIsThePageDrawn() throws {
         let presentation = try presentation(showing: 0..<4) { _ in (0, try house("mural")) }
         let page = try XCTUnwrap(presentation.sections.first?.pages.first)
         let store = try FeedStore(inMemory: true)
-        let width = PageWidth()
-        width.points = 390
-        let drawn = try render(inScreen(PageView(page: page, actions: actions), store, presentation, width))
+        let space = PageSpace()
+        space.width = 390
+        let drawn = try render(inScreen(PageView(page: page, actions: actions), store, presentation, space))
         XCTAssertEqual(drawn.size, try render(pieces(try XCTUnwrap(page.form), page.rows)).size)
     }
 
@@ -385,12 +537,12 @@ final class PageViewTests: XCTestCase {
     }
 
     private func inScreen(
-        _ view: some View, _ store: FeedStore, _ presentation: MainFeedPresentation, _ width: PageWidth = PageWidth()
+        _ view: some View, _ store: FeedStore, _ presentation: MainFeedPresentation, _ space: PageSpace = PageSpace()
     ) -> some View {
         view.frame(width: 390)
             .environment(FeedLoader(store: store))
             .environment(MainFeedRuntime.testing(router: MainFeedIntentRouter(), presentation: presentation) { _, _ in })
-            .environment(width)
+            .environment(space)
     }
 
     private func house(_ key: String) throws -> PageForm {
@@ -402,12 +554,13 @@ final class PageViewTests: XCTestCase {
     }
 
     private func card(
-        _ ordinal: Int, title: String, source: String = "Source", media: String = "text", page: CardPage?, published: Date? = Date()
+        _ ordinal: Int, title: String, source: String = "Source", media: String = "text", page: CardPage?, published: Date? = Date(),
+        isSaved: Bool = false
     ) throws -> CardPresentation {
         CardPresentation(
             id: try PublicationCardID(1_000 + Int64(ordinal)), absoluteOrdinal: ordinal, title: title, subtitle: nil,
             media: page?.picture.map { .local(assetDigest: $0.contentDigest) } ?? .none, layout: .hero,
-            isBookmarked: false, isRead: false, publishedAt: published, sourceTitle: source,
+            isBookmarked: isSaved, isRead: false, publishedAt: published, sourceTitle: source,
             link: URL(string: media == "video" ? "https://www.youtube.com/watch?v=\(ordinal)" : "https://example.test/\(ordinal)"),
             page: page
         )
@@ -416,16 +569,15 @@ final class PageViewTests: XCTestCase {
     private func row(
         _ ordinal: Int, title: String, form: PageForm, source: String = "Source", media: String = "text",
         picture: (Int, Int)? = (900, 600), hasPixels: Bool = true, image given: UIImage? = nil, facts: PictureFacts? = nil,
-        seconds: Int? = nil, published: Date? = Date(timeIntervalSince1970: 1_700_000_000)
+        seconds: Int? = nil, published: Date? = Date(timeIntervalSince1970: 1_700_000_000), isSaved: Bool = false
     ) throws -> MainFeedRow {
-        let published = published
         let reference = picture.map {
             PublishedMediaRef(contentDigest: "d\(ordinal)", recipeVersion: 1, pixelWidth: $0.0, pixelHeight: $0.1, mimeType: "image/jpeg")
         }
         let page = CardPage(layout: PublishedLayout(pageStart: 0, slot: ordinal, form: form, screensAbove: 0), picture: reference)
         let pixels = given ?? (hasPixels ? picture.map { image(CGFloat($0.0) / 10, CGFloat($0.1) / 10, .systemTeal) { _ in } } : nil)
         return MainFeedPresentation.sessionRow(
-            for: try card(ordinal, title: title, source: source, media: media, page: page, published: published),
+            for: try card(ordinal, title: title, source: source, media: media, page: page, published: published, isSaved: isSaved),
             image: pixels.map { RenderImage(cacheKey: "d\(ordinal)", image: $0) },
             audio: seconds != nil || media == "audio" ? "https://example.test/\(ordinal).mp3" : nil, facts: facts, seconds: seconds
         )
@@ -436,25 +588,32 @@ final class PageViewTests: XCTestCase {
     private let key = "main-feed|preset=everything|box=-"
 
     private func presentation(
-        showing ordinals: Range<Int>, facts: PictureFacts? = nil, in page: (Int) throws -> (Int, PageForm)?
+        showing ordinals: Range<Int>, facts: PictureFacts? = nil, size: (Int, Int)? = nil, seen: Seen? = nil,
+        in page: (Int) throws -> (Int, PageForm)?
     ) throws -> MainFeedPresentation {
+        let store = FeedScreenStore { intent in
+            if case .cardVisibility(let observation) = intent { seen?.cards.append(observation.cardID.rawValue) }
+        }
         let presentation = MainFeedPresentation(
-            store: FeedScreenStore { _ in }, sessionStamp: SessionStamp(42), contexts: SurfaceContextAdapters(editionSeed: 1_000)
+            store: store, sessionStamp: SessionStamp(42), contexts: SurfaceContextAdapters(editionSeed: 1_000)
         )
         presentation.beginSession(contextKey: key)
-        try show(ordinals, in: presentation, sequence: 1, facts: facts, page)
+        try show(ordinals, in: presentation, sequence: 1, facts: facts, size: size, page)
         return presentation
     }
 
     private func show(
         _ ordinals: Range<Int>, in presentation: MainFeedPresentation, sequence: UInt64, facts: PictureFacts? = nil,
-        _ page: (Int) throws -> (Int, PageForm)?
+        size: (Int, Int)? = nil, _ page: (Int) throws -> (Int, PageForm)?
     ) throws {
         let cards = try ordinals.map { ordinal in
             try card(ordinal, title: "\(ordinal)", page: try page(ordinal).map { start, form in
                 CardPage(
                     layout: PublishedLayout(pageStart: start, slot: ordinal - start, form: form, screensAbove: 0),
-                    picture: PublishedMediaRef(contentDigest: "d\(ordinal)", recipeVersion: 1, mimeType: "image/jpeg")
+                    picture: PublishedMediaRef(
+                        contentDigest: "d\(ordinal)", recipeVersion: 1, pixelWidth: size?.0, pixelHeight: size?.1,
+                        mimeType: "image/jpeg"
+                    )
                 )
             })
         }

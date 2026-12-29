@@ -18,6 +18,8 @@ struct FeedItemView: View {
     var mediaSlot: CardMediaSlot = .none
     /// The story as the page it is in draws it, in place of a card.
     var drawing: AnyView? = nil
+    /// The day the page draws with it.
+    var drawnDay: String? = nil
     var onOpen: (() -> Void)? = nil
     var onCopy: (() -> Void)? = nil
     var onPlaybackFailed: (() -> Void)? = nil
@@ -118,15 +120,18 @@ struct FeedItemView: View {
         }
         .accessibilityElement(children: drawing == nil ? .contain : .ignore)
         .accessibilityIdentifier("feed-item-\(CuratedPreferenceEngine.baseLanguage(item.language) ?? "und")-\(item.id)")
-        .accessibilityLabel(spoken)
+        .accessibilityLabel(
+            drawing == nil ? Text("\(item.title) from \(item.sourceTitle)") : Text(verbatim: Self.spoken(item, card, day: drawnDay))
+        )
         .accessibilityAddTraits(drawing == nil ? [] : .isButton)
     }
 
-    /// On a page the story is one element, so it says by itself how long it plays.
-    private var spoken: Text {
-        let story = Text("\(item.title) from \(item.sourceTitle)")
-        guard drawing != nil, let playing = card.affordances.playing else { return story }
-        return story + Text(verbatim: ", " + playing)
+    /// On a page the story is one element, so it says by itself all that is drawn of it.
+    static func spoken(_ item: FeedItem, _ card: CardPresentation, day: String?) -> String {
+        [
+            String(localized: "\(item.title) from \(item.sourceTitle)"),
+            card.isBookmarked ? String(localized: "bookmarked") : nil, card.affordances.playing, day,
+        ].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Row-layout context menu, functionally equivalent to the card's own menu.

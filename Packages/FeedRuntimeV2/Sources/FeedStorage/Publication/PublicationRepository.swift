@@ -1234,8 +1234,9 @@ public struct PublicationRepository: Sendable {
                 payload.publicationSchemaVersion,
                 card.lane,
                 card.kind,
-                card.layout?.pageStart,
-                card.layout?.slot,
+                // A card of always has a form and no place in a page: `pageHistory` counts it, and nothing else sees it.
+                card.layout.flatMap { $0.isPlainCard ? nil : $0.pageStart },
+                card.layout.flatMap { $0.isPlainCard ? nil : $0.slot },
                 try card.layout.map { String(decoding: try JSONEncoder().encode($0.form), as: UTF8.self) },
                 card.layout?.screensAbove,
             ])
@@ -1625,9 +1626,21 @@ public struct PublicationRepository: Sendable {
     private struct PageForms {
         private var last: (text: String, form: PageForm?)?
 
+        /// What the pages after it need to know, of a card of always too.
+        mutating func laid(_ row: Row) -> PublishedLayout? {
+            if let layout = layout(row) { return layout }
+            let ordinal: Int = row["absolute_ordinal"]
+            guard (row["page_start"] as Int?) == nil else { return nil }
+            return layout(row, start: ordinal, slot: 0)
+        }
+
         mutating func layout(_ row: Row) -> PublishedLayout? {
-            guard let start: Int = row["page_start"], let slot: Int = row["page_slot"],
-                  let text: String = row["page_form"], start >= 0, slot >= 0 else { return nil }
+            guard let start: Int = row["page_start"], let slot: Int = row["page_slot"] else { return nil }
+            return layout(row, start: start, slot: slot)
+        }
+
+        private mutating func layout(_ row: Row, start: Int, slot: Int) -> PublishedLayout? {
+            guard let text: String = row["page_form"], start >= 0, slot >= 0 else { return nil }
             if last?.text != text { last = (text, try? JSONDecoder().decode(PageForm.self, from: Data(text.utf8))) }
             guard let form = last?.form, form.count > slot, form.count <= 120, form.height > 0,
                   start == (row["absolute_ordinal"] as Int) - slot else { return nil }
@@ -1652,15 +1665,18 @@ public struct PublicationRepository: Sendable {
                 SELECT c.page_start, c.page_slot, c.page_form, c.page_screens, c.absolute_ordinal,
                        s.editorial_key, s.canonicalization_version
                 FROM published_card c LEFT JOIN source s ON s.id = c.source_id
-                WHERE c.edition_id = ? AND c.page_start IN (
-                    SELECT page_start FROM published_card WHERE edition_id = ? AND page_slot = 0
-                    ORDER BY absolute_ordinal DESC LIMIT 20
+                WHERE c.edition_id = ? AND c.page_form IS NOT NULL AND c.absolute_ordinal >= (
+                    SELECT MIN(absolute_ordinal) FROM (
+                        SELECT absolute_ordinal FROM published_card
+                        WHERE edition_id = ? AND page_form IS NOT NULL AND COALESCE(page_slot, 0) = 0
+                        ORDER BY absolute_ordinal DESC LIMIT 20
+                    )
                 ) ORDER BY c.absolute_ordinal
                 """, arguments: [edition.rawValue, edition.rawValue])
             var history = PageHistory(), forms = PageForms()
             var start: Int?
             for row in rows {
-                guard let item = forms.layout(row) else { continue }
+                guard let item = forms.laid(row) else { continue }
                 if item.slot == 0 {
                     start = item.pageStart
                     history.pages.append(.init(form: item.form, sources: []))

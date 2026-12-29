@@ -16,15 +16,15 @@ struct PageActions {
 struct PageView: View, Equatable {
     let page: MainFeedPageRow
     let actions: PageActions
-    @Environment(PageWidth.self) private var screen
+    @Environment(PageSpace.self) private var space
 
     /// The actions only write the screen's state, so an older copy of one does the same.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.page == rhs.page }
 
     var body: some View {
         if let pieces = page.form?.custom {
-            PiecesView(form: pieces, rows: page.rows, width: screen.points) { row, drawing in
-                PageStory(row: row, drawing: drawing, actions: actions)
+            PiecesView(form: pieces, rows: page.rows, width: space.width) { row, drawing in
+                PageStory(row: row, drawing: drawing, day: pieces.day(of: row), actions: actions)
             }
         } else if let row = page.rows.first {
             FeedListRow(
@@ -36,19 +36,29 @@ struct PageView: View, Equatable {
     }
 }
 
-/// How wide the feed is. Only the pages read it, so a change of it redraws no card.
+/// How wide the feed is, and how much of it the screen shows. Only the pages read it, so a change of it redraws no card.
 @MainActor
 @Observable
-final class PageWidth {
-    var points = UIScreen.main.bounds.width
+final class PageSpace {
+    var width = UIScreen.main.bounds.width
+    var height = UIScreen.main.bounds.height
+
+    /// How much of a story must be on screen for it to count as shown: what a card must, or what fills half the screen
+    /// when that is less.
+    func threshold(forHeight story: CGFloat) -> Double {
+        min(MainFeedRuntime.cardVisibilityThreshold, story > 0 ? 0.5 * height / story : 1)
+    }
 }
 
 /// One story of a page, with everything its card does.
 private struct PageStory: View {
     let row: MainFeedRow
     let drawing: AnyView
+    let day: String?
     let actions: PageActions
     @Environment(MainFeedRuntime.self) private var runtime
+    @Environment(PageSpace.self) private var space
+    @State private var height: CGFloat = 0
 
     var body: some View {
         FeedItemView(
@@ -56,13 +66,15 @@ private struct PageStory: View {
             card: row.card,
             mediaSlot: row.mediaSlot,
             drawing: drawing,
+            drawnDay: day,
             onOpen: { actions.onOpen(row.item) },
             onCopy: actions.onCopy,
             onPlaybackFailed: actions.onPlaybackFailed,
             onViewSource: { actions.onViewSource(row.item) },
             onAddSourceToCollection: { actions.onAddSourceToCollection(row.item) }
         )
-        .onScrollVisibilityChange(threshold: MainFeedRuntime.cardVisibilityThreshold) { visible in
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+        .onScrollVisibilityChange(threshold: space.threshold(forHeight: height)) { visible in
             if visible { runtime.cardBecameVisible(itemID: row.item.id) }
             actions.onStoryShown(row.item.id, visible)
         }

@@ -2813,7 +2813,7 @@ private struct FeedList: View, Equatable {
     @Environment(FeedLoader.self) private var loader
     @Environment(MainFeedRuntime.self) private var runtime
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var width = PageWidth()
+    @State private var space = PageSpace()
     @State private var engine = CircadianEngine.shared
 
     /// The actions only write the screen's state, so an older copy of one does the same.
@@ -2876,8 +2876,11 @@ private struct FeedList: View, Equatable {
         )
         .padding(.top, topPadding)
         .scrollTargetLayout()
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width.points = $0 }
-        .environment(width)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { space.width = $0 }
+        .onGeometryChange(for: CGFloat?.self, of: { $0.bounds(of: .scrollView)?.height }) { height in
+            if let height { space.height = height }
+        }
+        .environment(space)
     }
 
     private func sectionHeader(_ title: String) -> some View {

@@ -1147,6 +1147,38 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         )
     }
 
+    /// The cards of always are part of what was read too: the next batch goes on as if there had been no end to the last.
+    func testShortBatchesUnderCardsGiveThePagesOfALongOne() async throws {
+        let named = [1, 10, 13, 14].map { "catalog:many\($0)" }
+        var look = FeedLook(base: .cards)
+        // The second only when the first was seen in the last three pages.
+        look.custom = [
+            "first": CustomForm(count: 2, picture: .noPicture, weight: 50),
+            "second": CustomForm(count: 2, picture: .noPicture, weight: 30),
+        ]
+        look.rules = [.init(when: .init(names: named), use: ["first", "second"])]
+        let (composer, plan, _, _) = try manySources(24, acquisition: OpenCatalogue(), openingCards: 5, look: look)
+        var cards: [PublishedCardRecord] = []
+        // The first batch ends between the two pages, after two cards.
+        for reason in [FeedSessionCompositionReason.cold, .replenishment, .replenishment] {
+            cards += try await composer.compose(context: plan.context, reason: reason, at: clockDate).cards
+        }
+        let stories = Self.cardsOfBefore.flatMap { $0 }.prefix(24).enumerated().map { index, name in
+            StoryFacts(
+                id: Int64(index), source: "catalog:many" + name.prefix { $0 != "-" }, media: "text", title: name, look: look
+            )
+        }
+        let long = PageLayoutStep.compose(stories, lanes: [:], after: [], screensRead: 0, limit: 24, seed: 1).pages
+        XCTAssertEqual(long.prefix(6).map(\.form.key), ["card", "first", "card", "card", "first", "card"])
+        let pages = cards.filter { $0.layout?.slot ?? 0 == 0 }.map { $0.layout?.form.key ?? "card" }
+        XCTAssertEqual(Array(pages.prefix(long.count)), long.map(\.form.key))
+
+        let history = try repository.pageHistory(in: XCTUnwrap(cards.first).payload.editionID)
+        XCTAssertEqual(history.pages.map(\.form.key), pages.suffix(20))
+        XCTAssertTrue(history.pages.allSatisfy { $0.sources.count == $0.form.count })
+        XCTAssertEqual(history.screensRead, 0.45 * Double(pages.count), accuracy: 0.001)
+    }
+
     private static let cardsOfBefore = [
         ["0-1", "1-1", "10-1", "11-1", "12-1"],
         ["13-1", "14-1", "15-1", "16-1", "17-1", "18-1", "19-1", "2-1", "20-1", "21-1"],

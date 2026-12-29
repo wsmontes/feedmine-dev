@@ -227,10 +227,8 @@ struct PiecesView<Story: View>: View {
 
     @ViewBuilder
     private func day(of row: MainFeedRow) -> some View {
-        if let date = row.card.publishedAt {
-            let style = Date.FormatStyle.dateTime.day().month()
-            let isThisYear = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year)
-            Text(date, format: isThisYear ? style : style.year())
+        if let day = form.day(of: row) {
+            Text(day)
                 .font(.system(size: CircadianEngine.scaled(14, for: textSize)))
                 .padding(.top, 4)
         }
@@ -239,10 +237,10 @@ struct PiecesView<Story: View>: View {
     /// Dark enough under the first line of the title for white to be read on any picture.
     static var shade: Double { 0.65 }
 
-    /// Nil where the title would not fit on it: it then goes under the picture.
+    /// Nil where the title would not fit on it, or would cover writing, or nobody looked: it then goes under the picture.
     private func widthOver(_ picture: StoryPicture, _ slot: Int, _ width: CGFloat) -> CGFloat? {
         let text = picture.width - 2 * min(20, width * 0.08)
-        guard picture.isRectangle, picture.width > width * 0.8, fits(rows[slot], in: text) else { return nil }
+        guard rows[slot].facts?.hasText == false, picture.isRectangle, picture.width > width * 0.8, fits(rows[slot], in: text) else { return nil }
         return text
     }
 
@@ -335,6 +333,27 @@ struct PagePaint {
 
 @MainActor
 enum PageTitle {
+    struct Measure: Hashable {
+        let title: String
+        let width: CGFloat
+        let textSize: DynamicTypeSize
+        /// Nil for whether it fits at all.
+        let start: CGFloat?
+    }
+
+    static let mostKept = 1_000
+    /// A page is drawn again and again as it scrolls, and splitting its titles is most of the work of it.
+    static var kept: [Measure: CGFloat] = [:]
+
+    private static func keeping(_ measure: Measure, _ work: () -> CGFloat) -> CGFloat {
+        if let known = kept[measure] { return known }
+        // Those of the pages on screen come back at the next drawing.
+        if kept.count >= mostKept { kept = [:] }
+        let result = work()
+        kept[measure] = result
+        return result
+    }
+
     static func font(size: CGFloat) -> Font { .system(size: size, weight: .bold, design: .serif) }
 
     /// The size of a title in its column. A long one starts smaller, and one with a word wider than the column shrinks until
@@ -355,21 +374,24 @@ enum PageTitle {
         let length = title.count
         let share: CGFloat = length > 90 ? 0.68 : length > 60 ? 0.8 : length > 36 ? 0.9 : 1
         let start = CircadianEngine.scaled(max(15, wanted * share), for: textSize)
-        let words = words(of: title), smallest = smallest(textSize)
-        var fitted = start
-        // Letters are not drawn in proportion at every size, so the answer is measured again.
-        for _ in 0..<4 where fitted > smallest {
-            let widest = widest(of: words, at: fitted)
-            if widest <= width - 1 { break }
-            fitted = max(smallest, min(fitted - 0.5, (fitted * (width - 1) / widest * 2).rounded(.down) / 2))
+        return keeping(Measure(title: title, width: width, textSize: textSize, start: start)) {
+            let words = words(of: title), smallest = smallest(textSize)
+            var fitted = start
+            // Letters are not drawn in proportion at every size, so the answer is measured again.
+            for _ in 0..<4 where fitted > smallest {
+                let widest = widest(of: words, at: fitted)
+                if widest <= width - 1 { break }
+                fitted = max(smallest, min(fitted - 0.5, (fitted * (width - 1) / widest * 2).rounded(.down) / 2))
+            }
+            return fitted
         }
-        return fitted
     }
 
     /// Whether no word has to be broken in a column this wide.
     static func fits(_ title: String, in width: CGFloat, textSize: DynamicTypeSize) -> Bool {
-        let smallest = smallest(textSize)
-        return widest(of: words(of: title), at: smallest) <= width - 1
+        keeping(Measure(title: title, width: width, textSize: textSize, start: nil)) {
+            widest(of: words(of: title), at: smallest(textSize)) <= width - 1 ? 1 : 0
+        } == 1
     }
 
     /// Only for the sake of a word: length alone never takes a title under 15.
@@ -421,6 +443,16 @@ private struct StoryLine: View {
         }
         .lineLimit(1)
         .font(.system(size: CircadianEngine.scaled(14, for: textSize)))
+    }
+}
+
+extension CustomForm {
+    /// The day a form that draws it writes under the title.
+    @MainActor
+    func day(of row: MainFeedRow) -> String? {
+        guard measure == .date, let date = row.card.publishedAt else { return nil }
+        let style = Date.FormatStyle.dateTime.day().month()
+        return date.formatted(Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year) ? style : style.year())
     }
 }
 
