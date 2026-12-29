@@ -10,8 +10,13 @@ struct HouseFormView<Story: View>: View {
     @ViewBuilder let story: (MainFeedRow, AnyView) -> Story
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private static var margin: CGFloat { 18 }
-    private var content: CGFloat { max(1, min(width, 620) - 2 * Self.margin) }
+    /// Edge-to-edge on the page, as the prototype draws these.
+    private var isFullBleed: Bool {
+        ["full-page", "full-photo", "cinema", "close-up", "diptych", "horizon"].contains(form.key)
+    }
+    private var margin: CGFloat { isFullBleed ? 0 : 18 }
+    private var content: CGFloat { max(1, min(width, 620) - 2 * margin) }
+    private var vertical: (top: CGFloat, bottom: CGFloat) { isFullBleed ? (0, 0) : (20, 24) }
 
     var body: some View {
         if HouseForms.typeLed.contains(where: { $0.key == form.key }) {
@@ -20,7 +25,7 @@ struct HouseFormView<Story: View>: View {
             let paint = PictureFormPaint(key: form.key, first: rows.first)
             formBody(paint)
                 .frame(width: content, alignment: .leading)
-                .padding(EdgeInsets(top: 20, leading: Self.margin, bottom: 24, trailing: Self.margin))
+                .padding(EdgeInsets(top: vertical.top, leading: margin, bottom: vertical.bottom, trailing: margin))
                 .frame(maxWidth: .infinity)
                 .foregroundStyle(paint.ink)
                 .background(paint.background)
@@ -72,7 +77,7 @@ struct HouseFormView<Story: View>: View {
 
     private func fullPage(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         let calmTop = row.facts?.isCalmAbove == true && row.facts?.isCalmBelow != true && (row.facts?.faces.isEmpty ?? true)
-        return HousePicture(row: row, fixedRatio: max(0.6, row.facts?.aspect ?? 0.75), focus: row.facts?.subject)
+        return HousePicture(row: row, fixedRatio: max(0.6, row.facts?.aspect ?? 0.75), focus: .subject)
             .overlay(alignment: calmTop ? .top : .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
                     HouseTitle(row: row, size: .large, width: content - 32, ink: .white)
@@ -87,7 +92,7 @@ struct HouseFormView<Story: View>: View {
 
     private func fullPhoto(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: nil, focus: .subject)
             HouseTitle(row: row, size: .medium, width: content, ink: paint.ink)
             HouseMeta(row: row, ink: paint.ink)
         }
@@ -96,7 +101,7 @@ struct HouseFormView<Story: View>: View {
     private func framedPhoto(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HouseTitle(row: row, size: .large, width: content, ink: paint.ink)
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: nil, focus: .subject)
                 .padding(.horizontal, 16)
             HouseMeta(row: row, ink: paint.ink)
         }
@@ -105,7 +110,7 @@ struct HouseFormView<Story: View>: View {
 
     private func cinema(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HousePicture(row: row, fixedRatio: 16.0 / 9, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: 16.0 / 9, focus: .subject)
             HouseTitle(row: row, size: .large, width: content, ink: paint.ink)
             HouseMeta(row: row, ink: paint.ink)
         }
@@ -113,7 +118,7 @@ struct HouseFormView<Story: View>: View {
     }
 
     private func tallPoster(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
-        HousePicture(row: row, fixedRatio: max(0.6, row.facts?.aspect ?? 0.65), focus: row.facts?.subject)
+        HousePicture(row: row, fixedRatio: max(0.6, row.facts?.aspect ?? 0.65), focus: .subject)
             .overlay(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
                     HouseTitle(row: row, size: .large, width: content - 32, ink: .white)
@@ -129,7 +134,7 @@ struct HouseFormView<Story: View>: View {
     private func tallColumn(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         let photoWidth = floor(content * 0.46)
         return HStack(alignment: .top, spacing: 14) {
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: nil, focus: .subject)
                 .frame(width: photoWidth)
             VStack(alignment: .leading, spacing: 8) {
                 HouseTitle(row: row, size: .medium, width: content - photoWidth - 14, ink: paint.ink)
@@ -143,10 +148,10 @@ struct HouseFormView<Story: View>: View {
         let small: CGFloat = 92
         return VStack(alignment: .leading, spacing: 14) {
             HousePicture(
-                row: row, fixedRatio: 1.35, focus: row.facts?.subject, comesClose: true
+                row: row, fixedRatio: 1.35, focus: .subject, comesClose: true
             )
             HStack(alignment: .top, spacing: 14) {
-                HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+                HousePicture(row: row, fixedRatio: nil, focus: .subject)
                     .frame(width: small)
                 VStack(alignment: .leading, spacing: 6) {
                     HouseTitle(row: row, size: .medium, width: content - small - 14, ink: paint.ink)
@@ -160,9 +165,9 @@ struct HouseFormView<Story: View>: View {
     private func magnifier(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
-                HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+                HousePicture(row: row, fixedRatio: nil, focus: .subject)
                 if let image = row.mediaSlot.localImage {
-                    FocusedImage(image: image, ratio: 1, focus: row.facts?.subject, comesClose: true)
+                    FocusedImage(image: image, ratio: 1, focus: row.facts?.kept(in: 1, for: .subject), comesClose: true)
                         .frame(width: 104, height: 104)
                         .clipShape(Circle())
                         .overlay(Circle().stroke(.white, lineWidth: 3))
@@ -177,7 +182,7 @@ struct HouseFormView<Story: View>: View {
     }
 
     private func bite(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
-        HousePicture(row: row, fixedRatio: max(0.75, row.facts?.aspect ?? 1.1), focus: row.facts?.subject)
+        HousePicture(row: row, fixedRatio: max(0.75, row.facts?.aspect ?? 1.1), focus: .subject)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 6) {
                     HouseTitle(row: row, size: .large, width: content * 0.8 - 28, ink: .primary)
@@ -194,7 +199,7 @@ struct HouseFormView<Story: View>: View {
     private func stamp(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         let thumb: CGFloat = 112
         return HStack(alignment: .top, spacing: 16) {
-            HousePicture(row: row, fixedRatio: 1, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: 1, focus: .subject)
                 .frame(width: thumb)
             VStack(alignment: .leading, spacing: 6) {
                 HouseTitle(row: row, size: .medium, width: content - thumb - 16, ink: paint.ink)
@@ -224,7 +229,7 @@ struct HouseFormView<Story: View>: View {
 
     private func horizonLead(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HousePicture(row: row, fixedRatio: 1.05, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: 1.05, focus: .subject)
             HouseTitle(row: row, size: .large, width: content, ink: paint.ink)
             HouseMeta(row: row, ink: paint.ink)
         }
@@ -232,7 +237,7 @@ struct HouseFormView<Story: View>: View {
 
     private func horizonSmall(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HousePicture(row: row, fixedRatio: 1.2, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: 1.2, focus: .subject)
             HouseTitle(row: row, size: .small, width: (content - 10) / 2, ink: paint.ink)
             HouseMeta(row: row, ink: paint.ink)
         }
@@ -251,7 +256,7 @@ struct HouseFormView<Story: View>: View {
 
     private func diptychColumn(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: nil, focus: .subject)
             HouseTitle(row: row, size: .medium, width: (content - 6) / 2, ink: paint.ink)
             HouseMeta(row: row, ink: paint.ink)
         }
@@ -279,14 +284,14 @@ struct HouseFormView<Story: View>: View {
     private func photoEssayLead(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HouseMeta(row: row, ink: paint.ink)
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: nil, focus: .subject)
             HouseTitle(row: row, size: .medium, width: content, ink: paint.ink)
         }
     }
 
     private func essayColumn(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: nil, focus: .subject)
             HouseTitle(row: row, size: .small, width: (content - 6) / 2, ink: paint.ink)
             HouseMeta(row: row, ink: paint.ink)
         }
@@ -381,21 +386,23 @@ struct HousePicture: View {
     let row: MainFeedRow
     /// Nil keeps the picture whole in its own proportion.
     let fixedRatio: CGFloat?
-    let focus: UnitRect?
+    var focus: CustomForm.PictureStyle.Focus = .subject
     var comesClose = false
 
     var body: some View {
         let natural = row.facts?.aspect ?? row.card.page?.picture?.aspectRatio ?? 1.5
-        // Writing inside a picture is never cut, whatever the form asks.
-        let ratio = row.facts?.hasText == true ? natural : (fixedRatio ?? natural)
+        // Writing inside a picture, or a picture nobody measured, is never cut, whatever the form asks.
+        let cuts = fixedRatio != nil && row.facts?.hasText == false
+        let ratio = cuts ? (fixedRatio ?? natural) : natural
+        let kept = cuts ? row.facts?.kept(in: ratio, for: focus) : nil
         Rectangle()
             .fill(Color(.secondarySystemFill))
             .aspectRatio(ratio, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay {
                 if let local = row.mediaSlot.localImage {
-                    if fixedRatio != nil || comesClose {
-                        FocusedImage(image: local, ratio: ratio, focus: focus ?? row.facts?.subject, comesClose: comesClose)
+                    if cuts || (comesClose && row.facts?.hasText == false) {
+                        FocusedImage(image: local, ratio: ratio, focus: kept, comesClose: comesClose)
                     } else {
                         Image(uiImage: local.image)
                             .resizable()

@@ -99,7 +99,7 @@ struct TypeFormView<Story: View>: View {
     private func titleAndThumb(_ row: MainFeedRow, _ paint: TypeFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             TypeTitle(row: row, size: .huge, slot: 0, width: content, ink: paint.ink, heavy: true)
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: nil, focus: .subject)
                 .frame(width: content * 0.44)
             TypeMeta(row: row, ink: paint.ink)
         }
@@ -109,7 +109,7 @@ struct TypeFormView<Story: View>: View {
         VStack(alignment: .leading, spacing: 16) {
             TypeTitle(row: row, size: .huge, slot: 0, width: content, ink: paint.ink, heavy: true)
             HStack(alignment: .center, spacing: 12) {
-                HousePicture(row: row, fixedRatio: 1, focus: row.facts?.subject)
+                HousePicture(row: row, fixedRatio: 1, focus: .subject)
                     .frame(width: 48)
                 TypeMeta(row: row, ink: paint.ink)
             }
@@ -119,7 +119,7 @@ struct TypeFormView<Story: View>: View {
 
     private func band(_ row: MainFeedRow, _ paint: TypeFormPaint) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            HousePicture(row: row, fixedRatio: 1, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: 1, focus: .subject)
                 .frame(width: 56)
             VStack(alignment: .leading, spacing: 6) {
                 TypeTitle(row: row, size: .medium, slot: 0, width: content - 68, ink: paint.ink)
@@ -131,7 +131,7 @@ struct TypeFormView<Story: View>: View {
 
     private func episodeCover(_ row: MainFeedRow, _ paint: TypeFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: nil, focus: .subject)
             TypeTitle(row: row, size: .medium, slot: 0, width: content, ink: paint.ink, heavy: true)
             TypeMeta(row: row, ink: paint.ink)
         }
@@ -140,7 +140,7 @@ struct TypeFormView<Story: View>: View {
     private func fallback(_ row: MainFeedRow, _ paint: TypeFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if row.facts != nil || row.card.page?.picture != nil || row.mediaSlot.localImage != nil {
-                HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+                HousePicture(row: row, fixedRatio: nil, focus: .subject)
             }
             TypeTitle(row: row, size: .medium, slot: 0, width: content, ink: paint.ink)
             TypeMeta(row: row, ink: paint.ink)
@@ -163,7 +163,7 @@ struct TypeFormView<Story: View>: View {
 
     private func frontPageLead(_ row: MainFeedRow, _ paint: TypeFormPaint) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HousePicture(row: row, fixedRatio: 1.75, focus: row.facts?.subject)
+            HousePicture(row: row, fixedRatio: 1.75, focus: .subject)
             TypeTitle(row: row, size: .large, slot: 0, width: content, ink: paint.ink, heavy: true)
             TypeMeta(row: row, ink: paint.ink)
         }
@@ -272,7 +272,7 @@ struct TypeFormView<Story: View>: View {
             }
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 target(row, HStack(alignment: .top, spacing: 12) {
-                    HousePicture(row: row, fixedRatio: 1, focus: row.facts?.subject)
+                    HousePicture(row: row, fixedRatio: 1, focus: .subject)
                         .frame(width: 56)
                     VStack(alignment: .leading, spacing: 4) {
                         TypeTitle(row: row, size: .medium, slot: 0, width: content - 68, ink: paint.ink)

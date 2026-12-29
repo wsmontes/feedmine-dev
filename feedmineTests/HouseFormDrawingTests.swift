@@ -58,6 +58,62 @@ final class HouseFormDrawingTests: XCTestCase {
         )
     }
 
+    // MARK: - Cropping and focus
+
+    private func photoWithFace() -> (UIImage, UnitRect) {
+        let face = UnitRect(x: 0.7, y: 0.1, width: 0.15, height: 0.2)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 900)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1200, height: 900))
+            UIColor.systemRed.setFill()
+            context.fill(CGRect(x: 840, y: 90, width: 180, height: 180))
+        }
+        return (image, face)
+    }
+
+    private func hasRed(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage, let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else {
+            return false
+        }
+        let width = cg.width, height = cg.height, rowBytes = cg.bytesPerRow
+        for y in stride(from: 0, to: height, by: 2) {
+            for x in stride(from: 0, to: width, by: 2) {
+                let offset = y * rowBytes + x * 4
+                if bytes[offset] > 200 && bytes[offset + 1] < 100 && bytes[offset + 2] < 100 { return true }
+            }
+        }
+        return false
+    }
+
+    func testAPictureIsNeverCutWhenItsFactsAreMissingOrShowWriting() throws {
+        let form = PageForm(key: "full-photo", count: 1, energy: 0.5, height: 0.5, isPictureLed: true, custom: nil)
+        let image = photoWithFace().0
+        let missing = try row(0, title: "Title", form: form, source: "S", unmeasured: true, image: image)
+        let drawn = try render(HousePicture(row: missing, fixedRatio: 0.5).frame(width: 200))
+        XCTAssertEqual(drawn.size.width / drawn.size.height, 4.0 / 3.0, accuracy: 0.03)
+        let writing = try row(
+            0, title: "Title", form: form, source: "S",
+            facts: PictureFacts(width: 1200, height: 900, textShare: 0.2, faces: [], subject: nil, labels: [],
+                isCalmAbove: false, isCalmBelow: false),
+            image: image
+        )
+        let shown = try render(HousePicture(row: writing, fixedRatio: 0.5).frame(width: 200))
+        XCTAssertEqual(shown.size.width / shown.size.height, 4.0 / 3.0, accuracy: 0.03)
+    }
+
+    func testACutKeepsTheFace() throws {
+        let (image, face) = photoWithFace()
+        let form = PageForm(key: "full-photo", count: 1, energy: 0.5, height: 0.5, isPictureLed: true, custom: nil)
+        let facts = PictureFacts(
+            width: 1200, height: 900, textShare: 0, faces: [face], subject: nil, labels: [],
+            isCalmAbove: false, isCalmBelow: false
+        )
+        let row = try row(0, title: "Title", form: form, source: "S", facts: facts, image: image)
+        let drawn = try render(HousePicture(row: row, fixedRatio: 0.5).frame(width: 200))
+        XCTAssertEqual(drawn.size.width / drawn.size.height, 0.5, accuracy: 0.03)
+        XCTAssertTrue(hasRed(drawn), "the kept cut must show the face, not the middle")
+    }
+
     // MARK: - Stories and drawing
 
     private func card(
@@ -72,7 +128,8 @@ final class HouseFormDrawingTests: XCTestCase {
     }
 
     private func row(
-        _ ordinal: Int, title: String, form: PageForm, source: String, facts stated: PictureFacts? = nil
+        _ ordinal: Int, title: String, form: PageForm, source: String, facts stated: PictureFacts? = nil,
+        unmeasured: Bool = false, image: UIImage? = nil
     ) throws -> MainFeedRow {
         let reference = PublishedMediaRef(
             contentDigest: "d\(ordinal)", recipeVersion: 1, pixelWidth: 1200, pixelHeight: 900, mimeType: "image/jpeg"
@@ -80,14 +137,15 @@ final class HouseFormDrawingTests: XCTestCase {
         let page = CardPage(
             layout: PublishedLayout(pageStart: 0, slot: ordinal, form: form, screensAbove: 0), picture: reference
         )
-        let facts = stated ?? PictureFacts(
+        let facts: PictureFacts? = unmeasured ? nil : (stated ?? PictureFacts(
             width: 1200, height: 900, textShare: 0, faces: [],
             subject: UnitRect(x: 0.2, y: 0.2, width: 0.3, height: 0.3), labels: [],
             isCalmAbove: false, isCalmBelow: false
-        )
+        ))
         return MainFeedPresentation.sessionRow(
             for: try card(ordinal, title: title, source: source, media: "text", page: page),
-            image: nil, audio: nil, facts: facts, seconds: nil
+            image: image.map { RenderImage(cacheKey: "d\(ordinal)", image: $0) },
+            audio: nil, facts: facts, seconds: nil
         )
     }
 
