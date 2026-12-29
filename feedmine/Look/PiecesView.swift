@@ -12,6 +12,10 @@ struct PiecesView<Story: View>: View {
     @ViewBuilder let story: (MainFeedRow, AnyView) -> Story
 
     @Environment(\.dynamicTypeSize) private var textSize
+    @AppStorage("fontSize") private var fontSize = "medium"
+
+    private var titleScale: CGFloat { PageFontSize.title(for: fontSize) }
+    private var bodyScale: CGFloat { PageFontSize.body(for: fontSize) }
 
     var body: some View {
         let paint = PagePaint(form: form, first: rows.first)
@@ -65,7 +69,7 @@ struct PiecesView<Story: View>: View {
     }
 
     private func fits(_ row: MainFeedRow, in width: CGFloat) -> Bool {
-        PageTitle.fits(row.item.title, in: width, textSize: textSize)
+        PageTitle.fits(row.item.title, in: width, textSize: textSize, appScale: titleScale)
     }
 
     private func grid(_ slots: [Int], across columns: Int, _ paint: PagePaint) -> some View {
@@ -211,7 +215,7 @@ struct PiecesView<Story: View>: View {
     private func titleSize(_ slot: Int, _ width: CGFloat) -> CGFloat {
         PageTitle.size(
             of: rows[slot].item.title, form.title?.size ?? .medium, slot: slot, leads: form.lead == true && slot == 0,
-            in: width, textSize: textSize
+            in: width, textSize: textSize, appScale: titleScale
         )
     }
 
@@ -229,7 +233,7 @@ struct PiecesView<Story: View>: View {
     private func day(of row: MainFeedRow) -> some View {
         if let day = form.day(of: row) {
             Text(day)
-                .font(.system(size: CircadianEngine.scaled(14, for: textSize)))
+                .font(.system(size: CircadianEngine.scaled(14 * bodyScale, for: textSize)))
                 .padding(.top, 4)
         }
     }
@@ -331,12 +335,41 @@ struct PagePaint {
 
 // MARK: - Type
 
+/// The app's own text size setting, small, medium or large, as it reaches the pieces of a page.
+enum PageFontSize {
+    /// Titles shrink and grow as the card titles do (14, 17 and 20 at medium's 17).
+    static func title(for fontSize: String) -> CGFloat {
+        switch fontSize {
+        case "small": 0.82
+        case "large": 1.18
+        default: 1
+        }
+    }
+
+    /// Source, duration and day follow the card body (12, 13 and 15).
+    static func body(for fontSize: String) -> CGFloat {
+        switch fontSize {
+        case "small": 0.92
+        case "large": 1.15
+        default: 1
+        }
+    }
+}
+
+enum PageMotion {
+    /// The fade of a picture that arrives, or none when the reader asked for less motion.
+    static func pictureFade(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.25)
+    }
+}
+
 @MainActor
 enum PageTitle {
     struct Measure: Hashable {
         let title: String
         let width: CGFloat
         let textSize: DynamicTypeSize
+        let appScale: CGFloat
         /// Nil for whether it fits at all.
         let start: CGFloat?
     }
@@ -360,7 +393,7 @@ enum PageTitle {
     /// the word fits; past the minimum it takes more lines.
     static func size(
         of title: String, _ size: CustomForm.TitleStyle.Size, slot: Int, leads: Bool, in width: CGFloat,
-        textSize: DynamicTypeSize
+        textSize: DynamicTypeSize, appScale: CGFloat = 1
     ) -> CGFloat {
         let steps: [CGFloat] = [17, 23, 31, 42]
         let wanted: CGFloat
@@ -373,9 +406,9 @@ enum PageTitle {
         }
         let length = title.count
         let share: CGFloat = length > 90 ? 0.68 : length > 60 ? 0.8 : length > 36 ? 0.9 : 1
-        let start = CircadianEngine.scaled(max(15, wanted * share), for: textSize)
-        return keeping(Measure(title: title, width: width, textSize: textSize, start: start)) {
-            let words = words(of: title), smallest = smallest(textSize)
+        let start = CircadianEngine.scaled(max(15, wanted * share) * appScale, for: textSize)
+        return keeping(Measure(title: title, width: width, textSize: textSize, appScale: appScale, start: start)) {
+            let words = words(of: title), smallest = smallest(textSize, appScale: appScale)
             var fitted = start
             // Letters are not drawn in proportion at every size, so the answer is measured again.
             for _ in 0..<4 where fitted > smallest {
@@ -388,14 +421,16 @@ enum PageTitle {
     }
 
     /// Whether no word has to be broken in a column this wide.
-    static func fits(_ title: String, in width: CGFloat, textSize: DynamicTypeSize) -> Bool {
-        keeping(Measure(title: title, width: width, textSize: textSize, start: nil)) {
-            widest(of: words(of: title), at: smallest(textSize)) <= width - 1 ? 1 : 0
+    static func fits(_ title: String, in width: CGFloat, textSize: DynamicTypeSize, appScale: CGFloat = 1) -> Bool {
+        keeping(Measure(title: title, width: width, textSize: textSize, appScale: appScale, start: nil)) {
+            widest(of: words(of: title), at: smallest(textSize, appScale: appScale)) <= width - 1 ? 1 : 0
         } == 1
     }
 
     /// Only for the sake of a word: length alone never takes a title under 15.
-    private static func smallest(_ textSize: DynamicTypeSize) -> CGFloat { CircadianEngine.scaled(13, for: textSize) }
+    private static func smallest(_ textSize: DynamicTypeSize, appScale: CGFloat = 1) -> CGFloat {
+        CircadianEngine.scaled(13 * appScale, for: textSize)
+    }
 
     /// The parts a line may not break, which in Chinese are not what is between spaces.
     static func words(of title: String) -> [String] {
@@ -424,6 +459,7 @@ private struct StoryLine: View {
     let row: MainFeedRow
     let width: CGFloat
     @Environment(\.dynamicTypeSize) private var textSize
+    @AppStorage("fontSize") private var fontSize = "medium"
 
     var body: some View {
         let layout = width < 220
@@ -442,7 +478,7 @@ private struct StoryLine: View {
             }
         }
         .lineLimit(1)
-        .font(.system(size: CircadianEngine.scaled(14, for: textSize)))
+        .font(.system(size: CircadianEngine.scaled(14 * PageFontSize.body(for: fontSize), for: textSize)))
     }
 }
 
@@ -545,7 +581,7 @@ private struct PicturePixels: View {
                 }
             }
             .frame(width: size.width, height: size.height)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: image == nil)
+            .animation(PageMotion.pictureFade(reduceMotion: reduceMotion), value: image == nil)
             .accessibilityHidden(true)
     }
 

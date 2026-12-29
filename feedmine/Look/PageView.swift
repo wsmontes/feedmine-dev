@@ -17,12 +17,28 @@ struct PageView: View, Equatable {
     let page: MainFeedPageRow
     let actions: PageActions
     @Environment(PageSpace.self) private var space
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// Between the cards a page becomes at the accessibility sizes.
+    static let cardStackSpacing: CGFloat = 12
+
+    /// What VoiceOver says of a story: its title, its source, then what plays in it.
+    @MainActor
+    static func accessibleLabel(for row: MainFeedRow) -> String {
+        FeedItemView.spoken(row.item, row.card, day: nil)
+    }
 
     /// The actions only write the screen's state, so an older copy of one does the same.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.page == rhs.page }
 
     var body: some View {
-        if let pieces = page.form?.custom {
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Self.cardStackSpacing) {
+                ForEach(page.rows) { row in
+                    AccessibleStory(row: row, actions: actions)
+                }
+            }
+        } else if let pieces = page.form?.custom {
             PiecesView(form: pieces, rows: page.rows, width: space.width) { row, drawing in
                 PageStory(row: row, drawing: drawing, day: pieces.day(of: row), actions: actions)
             }
@@ -47,6 +63,31 @@ final class PageSpace {
     /// when that is less.
     func threshold(forHeight story: CGFloat) -> Double {
         min(MainFeedRuntime.cardVisibilityThreshold, story > 0 ? 0.5 * height / story : 1)
+    }
+}
+
+/// One story of a page at an accessibility size: a card of the feed, on its own, in the order it was published.
+private struct AccessibleStory: View {
+    let row: MainFeedRow
+    let actions: PageActions
+    @Environment(PageSpace.self) private var space
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        FeedListRow(
+            row: row, onOpen: actions.onOpen, onCopy: actions.onCopy, onPlaybackFailed: actions.onPlaybackFailed,
+            onViewSource: actions.onViewSource, onAddSourceToCollection: actions.onAddSourceToCollection
+        )
+        .equatable()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: PageView.accessibleLabel(for: row)))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { actions.onOpen(row.item) }
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+        .onScrollVisibilityChange(threshold: space.threshold(forHeight: height)) { visible in
+            actions.onStoryShown(row.item.id, visible)
+        }
+        .onDisappear { actions.onStoryShown(row.item.id, false) }
     }
 }
 
