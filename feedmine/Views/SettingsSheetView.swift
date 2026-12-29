@@ -53,7 +53,8 @@ struct SettingsSheetView: View {
                     }
                     NavigationLink {
                         LookEditorView(look: LookSettings.shared.appLook) { look in
-                            if let look { LookSettings.shared.setAppLook(look) }
+                            guard let look else { return }
+                            _ = LookSettings.shared.apply(text: look.text)
                         }
                     } label: {
                         Label("Appearance", systemImage: "rectangle.3.group")

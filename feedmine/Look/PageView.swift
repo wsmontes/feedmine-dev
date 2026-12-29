@@ -31,7 +31,14 @@ struct PageView: View, Equatable {
     /// The actions only write the screen's state, so an older copy of one does the same.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.page == rhs.page }
 
+    private var pageIdentifier: String {
+        if textSize.isAccessibilitySize { return "page-cards" }
+        if let form = page.form { return "page-\(form.key)" }
+        return "page-card"
+    }
+
     var body: some View {
+        Group {
         if textSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: Self.cardStackSpacing) {
                 ForEach(page.rows) { row in
@@ -53,6 +60,8 @@ struct PageView: View, Equatable {
             )
             .equatable()
         }
+        }
+        .accessibilityIdentifier(pageIdentifier)
     }
 }
 

@@ -117,6 +117,10 @@ final class RecipeJourneyTests: XCTestCase {
         invite.tap()
         XCTAssertTrue(invite.waitForNonExistence(timeout: 10), "the invitation is gone after accepting")
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "the magazine shows stories")
+        let magazinePage = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'page-' AND identifier != 'page-card'")
+        ).firstMatch
+        XCTAssertTrue(magazinePage.waitForExistence(timeout: 20), "the accepted look draws magazine pages")
         var seen = Set<String>()
         for _ in 0..<20 {
             for card in cards.allElementsBoundByIndex where card.exists && card.isHittable {
@@ -146,6 +150,10 @@ final class RecipeJourneyTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         if app.buttons["Done"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Done"].firstMatch.tap() }
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(
+            app.descendants(matching: .any)["page-card"].firstMatch.waitForExistence(timeout: 20),
+            "choosing Cards leaves the magazine pages behind"
+        )
     }
 
     private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {

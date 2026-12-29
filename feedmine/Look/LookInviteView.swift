@@ -26,6 +26,7 @@ struct LookInviteView: View {
                             .clipped()
                             .background(Color(.secondarySystemBackground))
                             .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .accessibilityHidden(true)
                     }
                 }
                 HStack(spacing: 10) {

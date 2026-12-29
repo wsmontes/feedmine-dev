@@ -253,6 +253,7 @@ struct FeedmineApp: App {
         if testConfiguration.updatesLook {
             UserDefaults.standard.removeObject(forKey: LookSettings.appLookKey)
             UserDefaults.standard.removeObject(forKey: LookSettings.inviteSeenKey)
+            UserDefaults.standard.removeObject(forKey: LookSettings.invitePendingKey)
             UserDefaults.standard.set(true, forKey: Keys.hasSeenOnboarding)
         }
         // Before anything reads them: the store keeps the preset it was made with, and the page was then asked for

@@ -40,6 +40,39 @@ final class LookSettingsTests: XCTestCase {
         }
     }
 
+    func testAnUpdaterKeepsCardsEvenIfOnboardingIsCleared() {
+        let defaults = UserDefaults(suiteName: "look-updater-\(UUID().uuidString)")!
+        defaults.set(true, forKey: "hasSeenOnboarding")
+        let settings = LookSettings(defaults: defaults)
+        XCTAssertEqual(settings.appLook, .cards)
+        XCTAssertTrue(settings.showsInvite)
+        XCTAssertNotNil(defaults.data(forKey: LookSettings.appLookKey), "the updater's cards are saved at once")
+        defaults.set(false, forKey: "hasSeenOnboarding")
+        let later = LookSettings(defaults: defaults)
+        XCTAssertEqual(later.appLook, .cards, "clearing onboarding does not turn the updater into a new install")
+        XCTAssertTrue(later.showsInvite)
+    }
+
+    func testAReadyLookReplacesTheWholeLookAndAJsonDeletionStaysDeleted() {
+        let defaults = UserDefaults(suiteName: "look-whole-\(UUID().uuidString)")!
+        defaults.set(false, forKey: "hasSeenOnboarding")
+        let settings = LookSettings(defaults: defaults)
+        let calm = LookSettings.ready.first { $0.id == "calm" }!.look
+        settings.setAppLook(calm)
+        XCTAssertFalse(settings.appLook.never.isEmpty)
+        settings.setAppLook(.magazine)
+        XCTAssertEqual(settings.appLook, .magazine)
+        XCTAssertTrue(settings.appLook.never.isEmpty, "Magazine does not keep Calm's bans")
+        settings.setAppLook(calm)
+        XCTAssertNil(settings.apply(text: #"{"base":"magazine"}"#))
+        XCTAssertEqual(settings.appLook.base, .magazine)
+        XCTAssertTrue(settings.appLook.never.isEmpty, "deleting never in JSON does not bring it back")
+        XCTAssertTrue(settings.appLook.rules.isEmpty)
+        XCTAssertTrue(settings.appLook.forms.isEmpty)
+        XCTAssertTrue(settings.appLook.custom.isEmpty)
+        XCTAssertEqual(LookSettings(defaults: defaults).appLook, settings.appLook)
+    }
+
     func testANewInstallRememberingMagazineIsNotAnUpdate() {
         let defaults = UserDefaults(suiteName: "look-new-\(UUID().uuidString)")!
         defaults.set(false, forKey: "hasSeenOnboarding")

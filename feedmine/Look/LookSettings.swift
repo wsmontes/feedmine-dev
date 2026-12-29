@@ -16,6 +16,7 @@ final class LookSettings {
 
     static let appLookKey = "look.app"
     static let inviteSeenKey = "look.inviteSeen"
+    static let invitePendingKey = "look.invitePending"
     private static let onboardingKey = "hasSeenOnboarding"
 
     private let defaults: UserDefaults
@@ -72,14 +73,23 @@ final class LookSettings {
         self.defaults = defaults
         let saved = defaults.data(forKey: Self.appLookKey)
             .flatMap { try? JSONDecoder().decode(FeedLook.self, from: $0) }
-        let decision = Self.first(
-            hasSeenOnboarding: defaults.bool(forKey: Self.onboardingKey), saved: saved
-        )
-        appLook = decision.look
         let seen = defaults.bool(forKey: Self.inviteSeenKey)
-        showsInvite = decision.invites && !seen
-        // A new install keeps the magazine once onboarding is done, so it is never later taken for an update.
-        if saved == nil, !decision.invites { save() }
+        if let saved {
+            appLook = saved
+            showsInvite = defaults.bool(forKey: Self.invitePendingKey) && !seen
+        } else if defaults.bool(forKey: Self.onboardingKey) {
+            // An updater keeps the cards at once, and the invitation has its own pending flag: clearing or
+            // repeating onboarding must not turn the same reader into a new install later.
+            appLook = .cards
+            defaults.set(true, forKey: Self.invitePendingKey)
+            showsInvite = !seen
+            save()
+        } else {
+            appLook = .magazine
+            defaults.set(false, forKey: Self.invitePendingKey)
+            showsInvite = false
+            save()
+        }
     }
 
     /// The reader picked a look on purpose.
@@ -135,6 +145,7 @@ final class LookSettings {
     private func endInvite() {
         showsInvite = false
         defaults.set(true, forKey: Self.inviteSeenKey)
+        defaults.set(false, forKey: Self.invitePendingKey)
         save()
     }
 

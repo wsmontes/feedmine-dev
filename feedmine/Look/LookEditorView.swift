@@ -106,7 +106,9 @@ struct LookPagePreview: View {
 struct LookEditorView: View {
     @Environment(FeedLoader.self) private var loader
     @State private var current: FeedLook
+    @State private var followingApp = false
     @State private var rows: [MainFeedRow] = []
+    private let inherited: FeedLook
     @State private var editingText = false
     @State private var text = ""
     @State private var problems: RecipeProblems?
@@ -115,10 +117,19 @@ struct LookEditorView: View {
 
     init(look: FeedLook?, allowsFollowApp: Bool = false, onApply: @escaping (FeedLook?) -> Void) {
         let appLook = LookSettings.shared.appLook
+        inherited = appLook
         self.allowsFollowApp = allowsFollowApp
         self.onApply = onApply
-        _current = State(initialValue: (look ?? appLook).filled(over: appLook))
+        if allowsFollowApp {
+            _current = State(initialValue: look ?? FeedLook())
+            _followingApp = State(initialValue: look == nil)
+        } else {
+            _current = State(initialValue: look ?? appLook)
+        }
     }
+
+    /// What the reader sees: a feed's own fields over the app's; for the app look, itself.
+    private var effective: FeedLook { current.filled(over: inherited) }
 
     var body: some View {
         Form {
@@ -136,18 +147,22 @@ struct LookEditorView: View {
             }
 
             Section {
-                slider("Image weight") { current.image ?? 0.6 } set: { current.image = $0 }
-                slider("Stories per screen") { current.density ?? 0.5 } set: { current.density = $0 }
-                slider("Boldness") { current.boldness ?? 0.6 } set: { current.boldness = $0 }
-                slider("Variety") { current.variety ?? 0.8 } set: { current.variety = $0 }
-                slider("Opening strength") { current.rhythm.opening ?? 1 } set: { current.rhythm.opening = $0 }
-                slider("Middle strength") { current.rhythm.rest ?? 0.4 } set: { current.rhythm.rest = $0 }
+                slider("Image weight") { effective.image ?? 0.6 } set: { current.image = $0; followingApp = false }
+                slider("Stories per screen") { effective.density ?? 0.5 } set: { current.density = $0; followingApp = false }
+                slider("Boldness") { effective.boldness ?? 0.6 } set: { current.boldness = $0; followingApp = false }
+                slider("Variety") { effective.variety ?? 0.8 } set: { current.variety = $0; followingApp = false }
+                slider("Opening strength") { effective.rhythm.opening ?? 1 } set: {
+                    current.rhythm.opening = $0; followingApp = false
+                }
+                slider("Middle strength") { effective.rhythm.rest ?? 0.4 } set: {
+                    current.rhythm.rest = $0; followingApp = false
+                }
                 Button("Edit JSON") { openText() }
                     .accessibilityIdentifier("look-edit-json")
             }
             .disabled(current.base == .cards)
 
-            let notices = LookSettings.summary(of: current)
+            let notices = LookSettings.summary(of: effective)
             if !notices.isEmpty {
                 Section {
                     ForEach(notices) { notice in
@@ -159,8 +174,11 @@ struct LookEditorView: View {
 
             Section("Preview") {
                 ScrollView {
-                    LookPreview(rows: rows, look: current, maxPages: 6)
-                        .frame(maxWidth: .infinity)
+                    LookPreview(
+                        rows: rows, look: effective, maxPages: 6,
+                        width: min(UIScreen.main.bounds.width - 80, 420)
+                    )
+                    .frame(maxWidth: .infinity)
                 }
                 .frame(height: 360)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
@@ -170,10 +188,19 @@ struct LookEditorView: View {
             if allowsFollowApp {
                 Section {
                     Button("Default") {
-                        onApply(nil)
+                        followingApp = true
+                        current = FeedLook()
                     }
+                    .accessibilityAddTraits(followingApp ? .isSelected : [])
                     .accessibilityIdentifier("look-follow-app")
                 }
+            }
+        }
+        .onDisappear {
+            if allowsFollowApp {
+                onApply(followingApp ? nil : current)
+            } else {
+                onApply(current)
             }
         }
         .navigationTitle("Appearance")
@@ -214,9 +241,11 @@ struct LookEditorView: View {
     }
 
     private func readyButton(_ id: String, _ look: FeedLook) -> some View {
-        Button {
-            current = look.filled(over: LookSettings.shared.appLook)
-            onApply(current)
+        let selected = current == look && !followingApp
+        return Button {
+            // A ready look replaces the whole look; it does not inherit the old rules or bans.
+            followingApp = false
+            current = look
         } label: {
             VStack(spacing: 6) {
                 LookPreview(rows: Array(rows.prefix(12)), look: look, maxPages: 1)
@@ -225,12 +254,15 @@ struct LookEditorView: View {
                     .clipped()
                     .background(Color(.secondarySystemBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
                 Text(readyName(id))
                     .font(.caption)
-                    .fontWeight(current == look ? .bold : .regular)
+                    .fontWeight(selected ? .bold : .regular)
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(Text(readyName(id)))
         .accessibilityIdentifier("look-ready-\(id)")
     }
 
@@ -255,9 +287,9 @@ struct LookEditorView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            Slider(value: Binding(get: get, set: set), in: 0...1, step: 0.05) { editing in
-                if !editing { onApply(current) }
-            }
+            Slider(value: Binding(get: get, set: set), in: 0...1, step: 0.05)
+                .accessibilityLabel(Text(title))
+                .accessibilityValue(Text(get(), format: .percent.precision(.fractionLength(0))))
         }
     }
 
@@ -270,9 +302,9 @@ struct LookEditorView: View {
     private func applyText() {
         do {
             let parsed = try LookSettings.look(fromText: text)
-            current = parsed.filled(over: LookSettings.shared.appLook)
+            current = parsed
+            followingApp = false
             problems = nil
-            onApply(current)
             editingText = false
         } catch let failure as RecipeProblems {
             problems = failure
