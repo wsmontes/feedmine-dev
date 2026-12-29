@@ -14,14 +14,18 @@ struct HouseFormView<Story: View>: View {
     private var content: CGFloat { max(1, min(width, 620) - 2 * Self.margin) }
 
     var body: some View {
-        let paint = PictureFormPaint(key: form.key, first: rows.first)
-        formBody(paint)
-            .frame(width: content, alignment: .leading)
-            .padding(EdgeInsets(top: 20, leading: Self.margin, bottom: 24, trailing: Self.margin))
-            .frame(maxWidth: .infinity)
-            .foregroundStyle(paint.ink)
-            .background(paint.background)
-            .accessibilityElement(children: .contain)
+        if HouseForms.typeLed.contains(where: { $0.key == form.key }) {
+            TypeFormView(form: form, rows: rows, width: width, story: story)
+        } else {
+            let paint = PictureFormPaint(key: form.key, first: rows.first)
+            formBody(paint)
+                .frame(width: content, alignment: .leading)
+                .padding(EdgeInsets(top: 20, leading: Self.margin, bottom: 24, trailing: Self.margin))
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(paint.ink)
+                .background(paint.background)
+                .accessibilityElement(children: .contain)
+        }
     }
 
     private func target(_ row: MainFeedRow, _ content: some View) -> AnyView {
@@ -373,7 +377,7 @@ private struct HouseMeta: View {
 
 /// A picture in its own proportion, or cut to a fixed one around what matters in it. The place is there before the
 /// pixels are, so nothing moves when they arrive.
-private struct HousePicture: View {
+struct HousePicture: View {
     let row: MainFeedRow
     /// Nil keeps the picture whole in its own proportion.
     let fixedRatio: CGFloat?

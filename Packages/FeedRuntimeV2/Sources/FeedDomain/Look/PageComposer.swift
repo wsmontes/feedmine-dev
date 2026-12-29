@@ -270,11 +270,13 @@ private struct PageLayout {
         // Each stretch of twelve screens has its favorites, and a form not seen lately comes back at a peak.
         let stretch = UInt64(screen / 12)
         if (UInt64(Self.hash(form.key)) + stretch + seed % 3) % 3 == 0 { score += 9 }
+        // A form the reader asked for more of is not left to the luck of the stretch.
+        if (look.look.forms[form.key] ?? 0) > 0 { score += 12 }
         if isNew, screen > 8, wanted > 0.8 { score += 14 }
         score += (look.image - 0.6) * 70 * (form.isPictureLed ? 1 : -1)
         score += (look.density - 0.5) * 80 * (form.count >= 3 ? 1 : form.isTall ? -1 : 0)
         // A magazine opens with a page that carries the reader in; a quiet page would be a false start.
-        if past.isEmpty, look.isMagazine, form.energy < 0.6 { score -= 60 }
+        if past.isEmpty, look.isMagazine, form.energy < 0.6, (look.look.forms[form.key] ?? 0) <= 0 { score -= 60 }
         return score
     }
 

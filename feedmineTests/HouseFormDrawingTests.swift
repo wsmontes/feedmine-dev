@@ -11,7 +11,7 @@ final class HouseFormDrawingTests: XCTestCase {
     private let longTitle = "The very long story of a town that decided to move its own river, stone by stone, over eleven winters and one spring, and then kept on going into the hills east"
 
     func testEveryPictureFormDrawsWholeTitlesAtBothWidthsAndThemes() throws {
-        for house in HouseForms.pictureLed {
+        for house in HouseForms.all {
             let form = PageForm(
                 key: house.key, count: house.count, energy: house.energy, height: house.height,
                 isPictureLed: house.isPictureLed, custom: nil
@@ -35,13 +35,23 @@ final class HouseFormDrawingTests: XCTestCase {
                             return (first.distance(to: last) + 1, text.isTruncated)
                         }
                         let length = (title as NSString).length
-                        let whole = drawnTitles.filter { $0.length == length && !$0.truncated }
-                        XCTAssertGreaterThanOrEqual(whole.count, form.count, "\(name): every title is whole")
-                        XCTAssertFalse(drawnTitles.contains { $0.length > 20 && $0.truncated }, "\(name): a title was cut")
+                        if form.key == "headline" {
+                            // Capitular: the first letter is a drop cap and the rest is the title line.
+                            let rest = drawnTitles.filter { $0.length == length - 1 && !$0.truncated }
+                            XCTAssertGreaterThanOrEqual(rest.count, 1, "\(name): the headline is whole")
+                            XCTAssertFalse(drawnTitles.contains { $0.length > 20 && $0.truncated }, "\(name): a title was cut")
+                        } else {
+                            let whole = drawnTitles.filter { $0.length == length && !$0.truncated }
+                            XCTAssertGreaterThanOrEqual(whole.count, form.count, "\(name): every title is whole")
+                            XCTAssertFalse(drawnTitles.contains { $0.length > 20 && $0.truncated }, "\(name): a title was cut")
+                        }
                     }
                 }
             }
-            XCTAssertGreaterThanOrEqual(PictureFormColors.contrast(for: house.key, first: nil), 4.5, house.key)
+            let contrast = HouseForms.typeLed.contains { $0.key == house.key }
+                ? TypeFormColors.contrast(for: house.key, first: nil)
+                : PictureFormColors.contrast(for: house.key, first: nil)
+            XCTAssertGreaterThanOrEqual(contrast, 4.5, house.key)
         }
         XCTAssertGreaterThanOrEqual(
             LookColor.contrast(PictureFormColors.overlayPanel, PictureFormColors.overlayInk), 4.5

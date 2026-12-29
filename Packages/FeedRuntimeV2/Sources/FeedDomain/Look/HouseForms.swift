@@ -30,8 +30,26 @@ public enum HouseForms {
         form("photo-essay", count: 3, energy: 0.65, height: 0.75, picture: true, weight: 94),
     ]
 
+    /// Type-led and episode forms. Their materials are the title, the episode and the cover.
+    public static let typeLed: [HouseForm] = [
+        form("headline", count: 1, energy: 0.6, height: 0.5, picture: false, weight: 65),
+        form("front-page", count: 5, energy: 0.7, height: 0.8, picture: true, weight: 92),
+        form("first-lines", count: 1, energy: 0.4, height: 0.5, picture: false, weight: 70),
+        form("questions", count: 3, energy: 0.7, height: 0.8, picture: false, weight: 92),
+        form("fading-titles", count: 4, energy: 0.7, height: 0.8, picture: false, weight: 92),
+        form("poem", count: 4, energy: 0.4, height: 0.8, picture: false, weight: 88),
+        form("notes", count: 3, energy: 0.2, height: 0.4, picture: false, weight: 67),
+        form("ledger", count: 5, energy: 0.2, height: 0.4, picture: true, weight: 92),
+        form("title-and-thumb", count: 1, energy: 0.4, height: 0.5, picture: false, weight: 62),
+        form("series", count: 3, energy: 0.4, height: 0.8, picture: false, weight: 80),
+        form("voice", count: 1, energy: 0.6, height: 0.5, picture: false, weight: 63),
+        form("band", count: 1, energy: 0.2, height: 0.2, picture: false, weight: 56),
+        form("episode-cover", count: 1, energy: 1, height: 0.75, picture: true, weight: 76),
+        form("fallback", count: 1, energy: 0.2, height: 0.5, picture: false, weight: 20),
+    ]
+
     /// All house forms with a drawing in this build.
-    public static let all: [HouseForm] = pictureLed
+    public static let all: [HouseForm] = pictureLed + typeLed
 
     private static func form(
         _ key: String, count: Int, energy: Double, height: Double, picture: Bool, weight: Double
@@ -47,7 +65,7 @@ public enum HouseForms {
 
     /// Two-picture and three-picture forms with their own drawing; the rest of the material tests are per story.
     private static let cleanForms: Set<String> = [
-        "full-page", "full-photo", "close-up", "magnifier", "bite", "horizon", "photo-essay",
+        "full-page", "full-photo", "close-up", "magnifier", "bite", "horizon", "photo-essay", "front-page",
     ]
 
     /// Whether the story has the material this form needs, on its own.
@@ -89,6 +107,41 @@ public enum HouseForms {
                 && (aspect(story) ?? 2) <= 1.1 && textShare(story) < 0.2
         case "photo-essay":
             return clean(story) && !isVideo(story) && !short(story) && width(story) >= 640
+        case "headline":
+            return titleReady(story) && isText(story) && noOwnPicture(story)
+                && story.title.count > 14 && story.title.count < 90
+        case "front-page":
+            return titleReady(story) && story.title.count < 95
+        case "first-lines":
+            return titleReady(story) && isText(story) && noOwnPicture(story)
+                && (story.text?.count ?? 0) >= 120
+        case "questions":
+            return titleReady(story) && story.title.count < 75
+        case "fading-titles":
+            return titleReady(story) && story.media == "audio" && story.title.count < 62
+        case "poem":
+            return titleReady(story) && isText(story) && noOwnPicture(story) && story.title.count < 26
+        case "notes":
+            return titleReady(story) && isText(story) && noOwnPicture(story)
+        case "ledger":
+            return titleReady(story) && story.title.count < 95
+        case "title-and-thumb":
+            guard titleReady(story), story.picture != nil else { return false }
+            switch story.pictureKind {
+            case .own, .repeated, nil: return false
+            default: return true
+            }
+        case "series":
+            return titleReady(story) && story.media == "audio" && story.pictureKind == .repeated
+        case "voice":
+            return titleReady(story) && story.media == "audio" && story.pictureKind == .repeated
+                && story.title.count > 18 && story.title.count < 76
+        case "band":
+            return titleReady(story) && story.media == "audio" && story.pictureKind != .own
+        case "episode-cover":
+            return titleReady(story) && story.media == "audio" && own(story) && textShare(story) >= 0.03
+        case "fallback":
+            return titleReady(story)
         default:
             return false
         }
@@ -119,11 +172,33 @@ public enum HouseForms {
             }
             return nil
         case "photo-essay":
-            for source in sources(indices, stories: stories) {
-                let own = source.filter { accepts("photo-essay", stories[$0]) }
-                if own.count >= 3 { return Array(own.prefix(3)) }
+            return sameSourcePick(3, from: indices, stories: stories, key: "photo-essay")
+        case "front-page":
+            guard let anchor = indices.first(where: { frontPageAnchor(stories[$0]) }) else { return nil }
+            let rest = indices.filter {
+                $0 != anchor && accepts("front-page", stories[$0])
+                    && stories[$0].source != stories[anchor].source
             }
-            return nil
+            guard let others = spread(4, from: rest, stories: stories) else { return nil }
+            return [anchor] + others
+        case "questions":
+            let ranked = indices.filter { accepts("questions", stories[$0]) }.sorted { left, right in
+                let one = stories[left].title.contains("?"), two = stories[right].title.contains("?")
+                if one != two { return one }
+                return left < right
+            }
+            return spread(3, from: ranked, stories: stories)
+        case "fading-titles":
+            let ranked = indices.filter { accepts("fading-titles", stories[$0]) }
+            return spread(4, from: ranked, stories: stories)
+        case "poem":
+            return sameSourcePick(4, from: indices, stories: stories, key: "poem")
+        case "notes":
+            return spread(3, from: indices.filter { accepts("notes", stories[$0]) }, stories: stories)
+        case "ledger":
+            return spread(5, from: indices.filter { accepts("ledger", stories[$0]) }, stories: stories)
+        case "series":
+            return sameSourcePick(3, from: indices, stories: stories, key: "series")
         default:
             let matching = indices.filter { accepts(key, stories[$0]) }
             guard matching.count >= form.count else { return nil }
@@ -141,6 +216,9 @@ public enum HouseForms {
         case "cinema", "tall-poster": "#000000"
         case "magnifier": "#101a2b"
         case "horizon": "#e3eadb"
+        case "fading-titles": "#7c2419"
+        case "questions": "#5b3f7c"
+        case "ledger": "#e2efe0"
         default: nil
         }
     }
@@ -149,7 +227,7 @@ public enum HouseForms {
     public static func isSober(_ key: String) -> Bool {
         switch key {
         case "full-photo", "framed-photo", "cinema", "tall-poster", "tall-column", "bite", "stamp", "diptych",
-            "photo-essay":
+            "photo-essay", "first-lines", "notes", "episode-cover", "fallback":
             return true
         default:
             return false
@@ -158,7 +236,14 @@ public enum HouseForms {
 
     // MARK: - Material helpers
 
+    private static func titleReady(_ story: StoryFacts) -> Bool {
+        !story.pictureIsUnread && story.title.contains { !$0.isWhitespace }
+    }
     private static func own(_ story: StoryFacts) -> Bool { story.pictureKind == .own }
+    private static func noOwnPicture(_ story: StoryFacts) -> Bool {
+        guard let kind = story.pictureKind else { return false }
+        return kind == .none || kind == .poor
+    }
     private static func clean(_ story: StoryFacts) -> Bool { own(story) && textShare(story) < 0.03 }
     private static func isText(_ story: StoryFacts) -> Bool { story.media == "text" }
     private static func isVideo(_ story: StoryFacts) -> Bool { story.media == "video" }
@@ -177,6 +262,18 @@ public enum HouseForms {
     private static func horizonAnchor(_ story: StoryFacts) -> Bool {
         clean(story) && width(story) >= 850 && noFaces(story)
             && (shows(story, "animal") || shows(story, "landscape"))
+    }
+    private static func frontPageAnchor(_ story: StoryFacts) -> Bool {
+        clean(story) && (aspect(story) ?? 0) > 1 && !short(story)
+    }
+    private static func sameSourcePick(
+        _ count: Int, from indices: [Int], stories: [StoryFacts], key: String
+    ) -> [Int]? {
+        for source in sources(indices, stories: stories) {
+            let own = source.filter { accepts(key, stories[$0]) }
+            if own.count >= count { return Array(own.prefix(count)) }
+        }
+        return nil
     }
 
     private static func sources(_ indices: [Int], stories: [StoryFacts]) -> [[Int]] {
