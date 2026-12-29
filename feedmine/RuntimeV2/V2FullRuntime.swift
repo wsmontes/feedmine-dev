@@ -588,6 +588,9 @@ final class V2FullRuntime {
                 if candidate.sourceKey.catalogIdentity.contains("youtube.com/feeds/") { return "video" }
                 return candidate.mediaRoles.contains(.audio) ? "audio" : "text"
             },
+            sourceInfo: { [sourceFacts] key in
+                sourceFacts.current()?[key.catalogIdentity].map { (name: $0.title, topic: $0.topic) }
+            },
             // YouTube's channel lists stop answering for hours or days at a time.
             reserve: FeedReserve(kind: "video", sourceKeyContains: "youtube.com/feeds/"),
             lanes: { [sourceFacts] plan in

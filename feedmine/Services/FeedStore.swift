@@ -187,7 +187,7 @@ final class FeedStore {
     /// The recipe of the feed that is open, as it was when it opened or was last edited. What the feed learns from the
     /// openings counts from the next time on: the page being read does not change under the reader.
     private(set) var activeRecipe: FeedRecipe? {
-        didSet { activeRecipeDigest = activeRecipe?.digest }
+        didSet { activeRecipeDigest = activeRecipe?.editorialDigest }
     }
     private var activeRecipeDigest: String?
 

@@ -291,7 +291,7 @@ public struct EditorialInputs: Hashable, Sendable {
             algorithmVersion: plan.algorithmVersion,
             sourceSelection: plan.sourceSelection,
             subjectSelection: plan.subjectSelection,
-            presetIdentity: plan.presetIdentity,
+            presetIdentity: plan.presetIdentity + plan.look.revisionSuffix,
             region: plan.region,
             contentType: plan.contentType,
             languages: plan.languages,
@@ -1147,6 +1147,7 @@ public struct FeedPlan: Hashable, Sendable {
     /// page rather than the whole supply.
     public let subjectSelection: SubjectSelection?
     public let presetIdentity: String
+    public let look: FeedLook
     public let region: String
     public let contentType: String
     public let languages: [String]
@@ -1173,6 +1174,7 @@ public struct FeedPlan: Hashable, Sendable {
         sourceSelection: [SourceSelection] = [],
         subjectSelection: SubjectSelection? = nil,
         presetIdentity: String = "",
+        look: FeedLook = .cards,
         region: String = "",
         contentType: String = "",
         languages: [String] = [],
@@ -1197,6 +1199,7 @@ public struct FeedPlan: Hashable, Sendable {
         self.sourceSelection = sourceSelection
         self.subjectSelection = subjectSelection
         self.presetIdentity = presetIdentity
+        self.look = look
         self.region = region
         self.contentType = contentType
         self.languages = languages

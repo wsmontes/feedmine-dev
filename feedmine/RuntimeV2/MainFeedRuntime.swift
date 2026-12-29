@@ -735,7 +735,7 @@ final class MainFeedRuntime: RuntimeBackgroundRefreshing {
         var recipe: RecipeOfFeed?
         if case .recipe(let asked) = preset {
             recipe = RecipeOfFeed(
-                identity: selection.preset.identity(digest: asked.digest),
+                identity: selection.preset.identity(digest: asked.editorialDigest),
                 compiled: await recipes.compiled(asked, registry: loader.sourceRegistry)
             )
         }

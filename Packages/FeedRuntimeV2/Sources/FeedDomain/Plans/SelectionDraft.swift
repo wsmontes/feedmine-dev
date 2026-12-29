@@ -547,7 +547,20 @@ public struct PublishedHistory: Hashable, Sendable {
 // MARK: - Editorial sequence
 
 /// One card of the editorial order, with the occurrence identity a repeat would need.
+public struct PublishedLayout: Hashable, Sendable {
+    public let pageStart: Int
+    public let slot: Int
+    public let form: PageForm
+
+    public init(pageStart: Int, slot: Int, form: PageForm) {
+        self.pageStart = pageStart
+        self.slot = slot
+        self.form = form
+    }
+}
+
 public struct PlannedCard: Hashable, Sendable {
+    public let layout: PublishedLayout?
     public let ordinal: Int
     public let choice: SelectionChoice
     /// True when this card is a new occurrence of content already inside the repetition window.
@@ -558,8 +571,10 @@ public struct PlannedCard: Hashable, Sendable {
         ordinal: Int,
         choice: SelectionChoice,
         isRepeatOccurrence: Bool,
-        previousOccurrenceEdition: EditionID?
+        previousOccurrenceEdition: EditionID?,
+        layout: PublishedLayout? = nil
     ) {
+        self.layout = layout
         self.ordinal = ordinal
         self.choice = choice
         self.isRepeatOccurrence = isRepeatOccurrence
@@ -628,6 +643,7 @@ public struct EditorialSequenceCounts: Hashable, Sendable {
 
 /// The ordered segment plan one draft produces. Publication (PR-06) freezes exactly this order.
 public struct EditorialSequence: Hashable, Sendable {
+    public let isOpening: Bool
     public let context: ContextKey
     public let editorialRevision: EditorialRevision
     public let seed: Data
@@ -643,8 +659,10 @@ public struct EditorialSequence: Hashable, Sendable {
         status: SegmentStatus,
         cards: [PlannedCard],
         counts: EditorialSequenceCounts,
-        relaxations: [RelaxationReason]
+        relaxations: [RelaxationReason],
+        isOpening: Bool = false
     ) {
+        self.isOpening = isOpening
         self.context = context
         self.editorialRevision = editorialRevision
         self.seed = seed

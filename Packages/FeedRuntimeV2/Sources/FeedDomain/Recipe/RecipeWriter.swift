@@ -1,6 +1,27 @@
 import Foundation
 
+extension FeedLook {
+    /// Keep old cards editions valid. Changes to learned weights take effect on the next page.
+    var revisionSuffix: String {
+        var visible = self
+        visible.prefer = [:]
+        guard visible != .cards else { return "" }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(visible) else { return "" }
+        return "|look:" + EditorialSHA256.hex(of: data)
+    }
+}
+
 extension FeedRecipe {
+    /// Keep the full digest as the compilation cache key, including all weights.
+    public var editorialDigest: String {
+        var value = self
+        value.look?.prefer = [:]
+        for i in value.lanes.indices { value.lanes[i].look?.prefer = [:] }
+        return value.digest
+    }
+
     /// The recipe as JSON, always written the same way: the manual's field order, nothing that has no effect.
     public var text: String { RecipeWriter.text(of: self, named: true) }
 

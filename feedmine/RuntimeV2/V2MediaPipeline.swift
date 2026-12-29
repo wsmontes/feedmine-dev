@@ -186,17 +186,34 @@ private struct PictureReadings: Sendable {
         Self.queue.async {
             autoreleasepool {
                 guard enabled() else { return }
-                let digest = id.contentDigest.hex
-                do {
-                    let cached = try store.facts(for: [digest])[digest]
-                    guard cached == nil || (classify && cached?.classificationPending == true),
-                          let bytes = try assets.storedBytes(for: id) else { return }
-                    try store.save(PictureReader().read(bytes, classify: classify), digest: digest)
-                } catch {
-                    // The image can still be drawn whole. A later preparation can try again.
-                    FeedMetrics.event("PictureReadingFailed")
-                }
+                _ = self.readNow(id, classify: classify)
             }
+        }
+    }
+
+    /// Waits for what the serial queue is doing, then reads or returns what is already stored.
+    func read(_ id: AssetVersionID, classify: Bool) async -> PictureFacts? {
+        guard enabled() else { return nil }
+        return await withCheckedContinuation { continuation in
+            Self.queue.async {
+                continuation.resume(returning: self.readNow(id, classify: classify))
+            }
+        }
+    }
+
+    private func readNow(_ id: AssetVersionID, classify: Bool) -> PictureFacts? {
+        let digest = id.contentDigest.hex
+        do {
+            let cached = try store.facts(for: [digest])[digest]
+            if let cached, !(classify && cached.classificationPending == true) { return cached }
+            guard let bytes = try assets.storedBytes(for: id) else { return nil }
+            let facts = try PictureReader().read(bytes, classify: classify)
+            try store.save(facts, digest: digest)
+            return facts
+        } catch {
+            // The image can still be drawn whole. A later preparation can try again.
+            FeedMetrics.event("PictureReadingFailed")
+            return nil
         }
     }
 
@@ -331,6 +348,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         // Counted from here and not from `at`, the start of the composition: fetching the feeds comes in
         // between, and a slow feed would leave its cards no time and the stand-in artwork for good.
         let deadline = clock.now.addingTimeInterval(Self.timeAllowed)
+        let classify = !sequence.isOpening
         FeedMetrics.stopwatch("photos begin")
         defer { FeedMetrics.stopwatch("photos end") }
         return await withTaskGroup(of: (Int, PublishedCardMediaPlan).self) { group in
@@ -338,7 +356,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
                 group.addTask {
                     let revision = card.choice.originRevisionID
                     if let ready = await ahead.take(revision), isStillStored(ready) { return (card.ordinal, ready) }
-                    return (card.ordinal, await plan(revision: revision, deadline: deadline, classify: sequence.cards.count > 5))
+                    return (card.ordinal, await plan(revision: revision, deadline: deadline, classify: classify))
                 }
             }
 
@@ -347,6 +365,35 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
             for await value in group { ordered.append(value) }
             return ordered.sorted { $0.0 < $1.0 }.map(\.1)
         }
+    }
+
+    /// Reads what a page is about to be made of, preparing the missing pictures first. Only the batches
+    /// outside the opening call this, and never longer than the caller's deadline.
+    func readPictures(
+        for ids: [OriginRevisionID], until deadline: ContinuousClock.Instant
+    ) async -> [OriginRevisionID: PictureFacts] {
+        var found: [OriginRevisionID: PictureFacts] = [:]
+        let remaining = deadline - ContinuousClock.now
+        let seconds = Double(remaining.components.seconds)
+            + Double(remaining.components.attoseconds) / 1_000_000_000_000_000_000
+        guard seconds > 0 else { return found }
+        let end = clock.now.addingTimeInterval(seconds)
+        for revision in ids {
+            guard ContinuousClock.now < deadline else { break }
+            let plan = await plan(revision: revision, deadline: end, classify: true)
+            guard ContinuousClock.now < deadline else { continue }
+            var asset: PublishedAssetRequest?
+            for entry in plan.entries {
+                if case .prepared(let prepared) = entry { asset = prepared; break }
+            }
+            guard let asset,
+                  let digest = try? LocalAssetStore.digest(hex: asset.contentDigest),
+                  let recipe = try? MediaRecipeVersion(asset.recipeVersion)
+            else { continue }
+            let id = AssetVersionID(contentDigest: digest, recipeVersion: recipe)
+            if let facts = await readings.read(id, classify: true) { found[revision] = facts }
+        }
+        return found
     }
 
     func prepareAhead(for sequence: EditorialSequence) async {

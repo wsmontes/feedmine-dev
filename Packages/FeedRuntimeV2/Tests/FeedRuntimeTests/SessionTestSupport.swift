@@ -139,6 +139,7 @@ enum SessionFixture {
             )
             let payload = PublishedCardPayload(cardID: cardID, frozen: frozen)
             return PublishedCardRecord(
+                layout: nil,
                 payload: payload,
                 segmentID: try SegmentID(1),
                 payloadDigest: payload.frozenDigest()

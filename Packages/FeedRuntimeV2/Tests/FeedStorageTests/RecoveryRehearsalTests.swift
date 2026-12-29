@@ -292,7 +292,7 @@ final class RecoveryRehearsalTests: RuntimeV2TestCase {
             RuntimeMigrations.knownMigrationIdentifiers.filter {
                 ![
                     "v6_retention_schema", "v7_user_list_membership", "v8_search_indexes", "v9_supply_by_source",
-                    "v10_published_lane", "v11_picture_facts",
+                    "v10_published_lane", "v11_picture_facts", "v12_published_layout",
                 ].contains($0)
             },
             "the fixture really is the shipped set, and it has neither the retention nor the list-membership migration"

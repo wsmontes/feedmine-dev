@@ -258,6 +258,7 @@ public struct FeedPlanResolver: Sendable {
             sourceSelection: SourceSelection.canonicalOrder(plan.sourceSelection),
             subjectSelection: plan.subjectSelection,
             presetIdentity: plan.presetIdentity,
+            look: plan.look,
             region: plan.region,
             contentType: plan.contentType,
             languages: plan.languages.sorted(),

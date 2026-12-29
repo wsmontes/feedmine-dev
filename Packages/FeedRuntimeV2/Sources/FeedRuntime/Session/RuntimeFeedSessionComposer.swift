@@ -17,7 +17,10 @@ public struct FeedCompositionPlan: Sendable {
     /// Per-edition randomness for the plan's declared exploration weight.
     public let seed: Data
 
-    public init(plan: ResolvedFeedPlan, projections: PlanProjections, seed: Data) {
+    public let look: FeedLook
+
+    public init(plan: ResolvedFeedPlan, projections: PlanProjections, seed: Data, look: FeedLook? = nil) {
+        self.look = look ?? plan.plan.look
         self.plan = plan
         self.projections = projections
         self.seed = seed
@@ -85,12 +88,15 @@ public protocol FeedCompositionMediaPreparing: Sendable {
         at: Date
     ) async -> [PublishedCardMediaPlan]
 
+    func readPictures(for ids: [OriginRevisionID], until deadline: ContinuousClock.Instant) async -> [OriginRevisionID: PictureFacts]
+
     /// Gets the same ready for a page nobody asked for yet, so that `prepareMedia` finds it done.
     func prepareAhead(for sequence: EditorialSequence) async
 }
 
 extension FeedCompositionMediaPreparing {
     public func prepareAhead(for sequence: EditorialSequence) async {}
+    public func readPictures(for ids: [OriginRevisionID], until deadline: ContinuousClock.Instant) async -> [OriginRevisionID: PictureFacts] { [:] }
 }
 
 public enum FeedSessionComposerError: Error, Equatable, Sendable {
@@ -323,6 +329,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let eligibility: FeedEligibilitySource?
     private let engine: SelectionEngine
     private let sequencer: EditorialSequencer
+    private let sourceInfo: @Sendable (EditorialSourceKey) -> (name: String, topic: String?)?
     private let kind: @Sendable (SupplyCandidate) -> String
     private let reserve: FeedReserve?
     private let lanes: @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane?
@@ -349,6 +356,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         engine: SelectionEngine = SelectionEngine(),
         sequencer: EditorialSequencer = EditorialSequencer(),
         kind: (@Sendable (SupplyCandidate) -> String)? = nil,
+        sourceInfo: @escaping @Sendable (EditorialSourceKey) -> (name: String, topic: String?)? = { _ in nil },
         reserve: FeedReserve? = nil,
         lanes: @escaping @Sendable (FeedPlan) -> @Sendable (EditorialSourceKey) -> FeedLane? = { _ in { _ in nil } },
         recipe: @escaping @Sendable (FeedPlan) -> (CompiledRecipe, @Sendable (SupplyCandidate) -> Int?)? = { _ in nil },
@@ -364,6 +372,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         self.eligibility = eligibility
         self.engine = engine
         self.sequencer = sequencer
+        self.sourceInfo = sourceInfo
         self.kind = kind ?? SourceRotation.declaredKind
         self.reserve = reserve
         self.lanes = lanes
@@ -549,6 +558,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //    The turns come first: which source speaks next, and with what kind of content.
         let editionID = opened.edition.editionID
         let poolIsEmpty = draft.choices.isEmpty
+        let reach = Self.reach(input, recipe)
+        let composes = Self.composes(input, recipe)
         if let local {
             draft = draft.offering(local.page)
         } else if let recipe {
@@ -567,13 +578,33 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
                 lane: lanes(input.plan.plan)
             ).arrange(
                 draft.choices + reserved,
-                limit: input.plan.budget.cardLimit,
+                limit: reach,
                 moreSourcesMayCome: supplyRemains
             ))
         }
-        let sequence = sequencer.sequence(
-            draft: draft, plan: input.plan, history: past.history, isArranged: recipe != nil
+        let candidates = sequencer.sequence(
+            draft: draft, plan: input.plan, history: past.history, isArranged: recipe != nil, reach: reach
         )
+        let firstPage = reason != .replenishment
+        let sequence: EditorialSequence
+        if composes {
+            let limit = input.plan.budget.cardLimit
+            sequence = try await PageLayoutStep(
+                database: database, repository: repository, media: media, kind: kind, source: sourceInfo
+            ).lay(
+                candidates, in: editionID, start: token.tail.nextAbsoluteOrdinal,
+                limit: firstPage ? min(limit, openingCards ?? 5, 5) : limit,
+                opening: firstPage, look: input.look, recipe: recipe?.recipe
+            )
+        } else if firstPage, !candidates.isOpening {
+            sequence = EditorialSequence(
+                context: candidates.context, editorialRevision: candidates.editorialRevision,
+                seed: candidates.seed, status: candidates.status, cards: candidates.cards,
+                counts: candidates.counts, relaxations: candidates.relaxations, isOpening: true
+            )
+        } else {
+            sequence = candidates
+        }
         // A recipe ends the page where one source would follow itself, and a lane may have stories further down than
         // this composition went. Neither is the end of the feed; a pool of which nothing could be published is.
         let poolRemains = recipe != nil && (poolIsEmpty || !sequence.cards.isEmpty)
@@ -594,7 +625,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //
         //    A new page does not wait for the pictures of the cards below the fold: it opens with the first
         //    ones, and the refill that follows brings the others, chosen here and already being prepared.
-        let parts = reason == .replenishment ? [sequence] : openingCards.map(sequence.parts) ?? [sequence]
+        let parts = composes || reason == .replenishment ? [sequence] : openingCards.map(sequence.parts) ?? [sequence]
         let mediaPlans = await media?.prepareMedia(for: parts[0], at: at) ?? []
         try Task.checkCancellation()
 
@@ -666,7 +697,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         return FeedSessionComposition(
             edition: edition,
             cards: cards,
-            supplyRemains: supplyRemains || poolRemains || parts.count > 1
+            supplyRemains: supplyRemains || poolRemains || parts.count > 1 || candidates.cards.count > sequence.cards.count
         )
     }
 
@@ -967,6 +998,16 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     }
 
     /// The page a recipe makes of a pool.
+    private static func composes(_ input: FeedCompositionPlan, _ recipe: RecipeAtWork?) -> Bool {
+        input.plan.subjectSelection == nil && (recipe?.recipe.composes(over: input.look) ?? input.look.composes)
+    }
+
+    private static func reach(_ input: FeedCompositionPlan, _ recipe: RecipeAtWork?) -> Int {
+        let limit = input.plan.budget.cardLimit
+        guard composes(input, recipe) else { return limit }
+        return max(limit, recipe?.recipe.look?.reach ?? input.look.reach ?? 60)
+    }
+
     private func arrange(
         _ choices: [SelectionChoice], by recipe: RecipeAtWork, for input: FeedCompositionPlan, past: ReaderPast,
         previousSource: EditorialSourceKey?, at now: Date
@@ -977,7 +1018,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         ).arrange(
             // What the sequencer would drop is left out first, or it would leave a hole where one source meets itself.
             sequencer.publishable(choices, plan: input.plan, history: past.history),
-            lane: recipe.lane, limit: input.plan.budget.cardLimit, at: now, previousKinds: past.kinds
+            lane: recipe.lane, limit: Self.reach(input, recipe), at: now, previousKinds: past.kinds
         )
     }
 
@@ -1053,7 +1094,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
                 lastShown: past.lastShown, previousKind: nil, previousSource: nil, kind: kind,
                 reserved: Set(reserved.map(\.candidate.sourceKey)), lane: lanes(input.plan.plan)
             ).arrange(
-                pool + reserved, limit: input.plan.budget.cardLimit, moreSourcesMayCome: true, settlesForOthers: false
+                pool + reserved, limit: Self.reach(input, recipe), moreSourcesMayCome: true, settlesForOthers: false
             )
         }
         // Fewer than this is what the rotation gives when every source here was just shown.
@@ -1126,10 +1167,10 @@ extension EditorialSequence {
                 cards: cards[start..<end].enumerated().map { ordinal, card in
                     PlannedCard(
                         ordinal: ordinal, choice: card.choice, isRepeatOccurrence: card.isRepeatOccurrence,
-                        previousOccurrenceEdition: card.previousOccurrenceEdition
+                        previousOccurrenceEdition: card.previousOccurrenceEdition, layout: card.layout
                     )
                 },
-                counts: counts, relaxations: relaxations
+                counts: counts, relaxations: relaxations, isOpening: start == 0
             )
         }
     }

@@ -100,11 +100,13 @@ public struct CardInsertRecord: Hashable, Sendable {
     /// so they are no part of what the reader sees nor of its digest.
     public let lane: String?
     public let kind: String?
+    public let layout: PublishedLayout?
 
     public init(
         frozen: PublishedCardPayload.Frozen, assetReferences: [PublishedAssetRefRecord], lane: String? = nil,
-        kind: String? = nil
+        kind: String? = nil, layout: PublishedLayout? = nil
     ) {
+        self.layout = layout
         self.frozen = frozen
         self.lane = lane
         self.kind = kind
@@ -273,6 +275,7 @@ public struct SegmentSnapshot: Hashable, Sendable {
 
 /// One published card as it was frozen, with the identity of its storage row.
 public struct PublishedCardRecord: Hashable, Sendable {
+    public let layout: PublishedLayout?
     public let payload: PublishedCardPayload
     public let segmentID: SegmentID
     /// The stored digest of the payload's canonical serialization (ADR-002 D8 R3).
@@ -1201,8 +1204,9 @@ public struct PublicationRepository: Sendable {
                     primary_text, published_at_ms, published_at_kind, observation_at_ms,
                     primary_action_kind, primary_action_reference, interaction_summary,
                     render_contract_version, render_kind, render_media_slot, render_aspect_ratio,
-                    payload_digest, publication_schema_version, lane, kind
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    payload_digest, publication_schema_version, lane, kind,
+                    page_start, page_slot, page_form
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, arguments: [
                 payload.editionID.rawValue,
                 segmentID.rawValue,
@@ -1229,6 +1233,9 @@ public struct PublicationRepository: Sendable {
                 payload.publicationSchemaVersion,
                 card.lane,
                 card.kind,
+                card.layout?.pageStart,
+                card.layout?.slot,
+                try card.layout.map { String(decoding: try JSONEncoder().encode($0.form), as: UTF8.self) },
             ])
             let cardID = try PublicationCardID(db.lastInsertedRowID)
             cardIDs.append(cardID)
@@ -1611,6 +1618,45 @@ public struct PublicationRepository: Sendable {
         return try rows.map { try cardRecord(db, row: $0) }
     }
 
+    private static func layout(_ row: Row) -> PublishedLayout? {
+        guard let start: Int = row["page_start"], let slot: Int = row["page_slot"],
+              let text: String = row["page_form"], start >= 0, slot >= 0,
+              let form = try? JSONDecoder().decode(PageForm.self, from: Data(text.utf8)),
+              form.count > slot, form.count <= 120, form.height > 0,
+              start == (row["absolute_ordinal"] as Int) - slot else { return nil }
+        return PublishedLayout(pageStart: start, slot: slot, form: form)
+    }
+
+    /// Keep the total height, but only materialize the last twenty pages.
+    public func pageHistory(in edition: EditionID) throws -> (pages: [PageRecord], screensRead: Double) {
+        try database.read { db in
+            let height = try Double.fetchOne(db, sql: """
+                SELECT TOTAL(CASE WHEN json_valid(page_form) THEN json_extract(page_form, '$.height') END)
+                FROM published_card WHERE edition_id = ? AND page_slot = 0
+                """, arguments: [edition.rawValue]) ?? 0
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT page_start, page_slot, page_form, absolute_ordinal, source_display_name
+                FROM published_card WHERE edition_id = ? AND page_start IN (
+                    SELECT page_start FROM published_card WHERE edition_id = ? AND page_slot = 0
+                    ORDER BY absolute_ordinal DESC LIMIT 20
+                ) ORDER BY absolute_ordinal
+                """, arguments: [edition.rawValue, edition.rawValue])
+            var pages: [PageRecord] = []
+            var start: Int?
+            for row in rows {
+                guard let item = Self.layout(row) else { continue }
+                if item.slot == 0 {
+                    start = item.pageStart
+                    pages.append(PageRecord(form: item.form, sources: [], topics: []))
+                }
+                if start == item.pageStart, let name: String = row["source_display_name"] {
+                    pages[pages.count - 1].sources.append(name)
+                }
+            }
+            return (pages, height)
+        }
+    }
+
     private static func cardRecord(_ db: Database, row: Row) throws -> PublishedCardRecord {
         guard let cardID = try? PublicationCardID(row["publication_card_id"]),
               let editionID = try? EditionID(row["edition_id"]),
@@ -1724,6 +1770,7 @@ public struct PublicationRepository: Sendable {
             publicationSchemaVersion: row["publication_schema_version"]
         )
         return PublishedCardRecord(
+            layout: layout(row),
             payload: PublishedCardPayload(cardID: cardID, frozen: frozen),
             segmentID: segmentID,
             payloadDigest: row["payload_digest"]

@@ -38,6 +38,28 @@ public struct PictureFactsStore: Sendable {
         }
     }
 
+    /// Read already published photos in one pass, without loading their image bytes.
+    public func pictures(for revisions: [OriginRevisionID]) throws -> [OriginRevisionID: PictureFacts] {
+        guard !revisions.isEmpty else { return [:] }
+        let marks = Array(repeating: "?", count: revisions.count).joined(separator: ",")
+        return try database.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT m.origin_revision_id, f.facts FROM media_preparation m
+                JOIN asset_version a ON a.asset_version_id = m.asset_version_id
+                JOIN picture_facts f ON f.content_digest = a.content_digest
+                WHERE m.state = 'prepared' AND f.version = ? AND m.origin_revision_id IN (\(marks))
+                AND m.role IN ('image','poster','thumbnail')
+                """, arguments: StatementArguments([PictureFacts.version]) + StatementArguments(revisions.map(\.rawValue)))
+            let decoder = JSONDecoder()
+            var result: [OriginRevisionID: PictureFacts] = [:]
+            for row in rows {
+                let json: String = row["facts"]
+                result[try OriginRevisionID(row["origin_revision_id"])] = try? decoder.decode(PictureFacts.self, from: Data(json.utf8))
+            }
+            return result
+        }
+    }
+
     /// Count distinct stories, not alternate sizes, revisions or visits to the same episode.
     public func repeatedPictures(among records: [OriginRecordID]) throws -> Set<OriginRecordID> {
         guard !records.isEmpty else { return [] }

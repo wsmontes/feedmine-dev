@@ -8,6 +8,7 @@ public enum MainFeedPlan {
         /// The preset and the bookmark box, which are what the screen switches on.
         public var scopeKey: String
         public var presetIdentity = ""
+        public var look: FeedLook = .cards
         public var region = ""
         public var contentType = ""
         public var languages: [String] = []
@@ -53,6 +54,7 @@ public enum MainFeedPlan {
             ],
             subjectSelection: inputs.subjectSelection,
             presetIdentity: inputs.presetIdentity,
+            look: inputs.look,
             region: inputs.region,
             contentType: inputs.contentType,
             languages: inputs.languages,

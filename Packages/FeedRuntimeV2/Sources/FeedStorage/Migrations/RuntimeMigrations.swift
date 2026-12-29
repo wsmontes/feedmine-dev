@@ -186,6 +186,13 @@ public enum RuntimeMigrations {
                 CREATE INDEX ix_membership_source_record ON source_membership(source_id, origin_record_id);
                 """)
         },
+        MigrationStep(identifier: "v12_published_layout") { database in
+            try database.execute(sql: """
+                ALTER TABLE published_card ADD COLUMN page_start INTEGER;
+                ALTER TABLE published_card ADD COLUMN page_slot INTEGER;
+                ALTER TABLE published_card ADD COLUMN page_form TEXT;
+                """)
+        },
     ]
 
     // MARK: - v2: identity, acquisition, canonical and the selection projection

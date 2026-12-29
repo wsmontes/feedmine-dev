@@ -27,9 +27,11 @@ public struct EditorialSequencer: Sendable {
         draft: SelectionDraft,
         plan: ResolvedFeedPlan,
         history: PublishedHistory = .empty,
-        isArranged: Bool = false
+        isArranged: Bool = false,
+        reach: Int? = nil
     ) -> EditorialSequence {
         let budget = plan.budget
+        let limit = max(budget.cardLimit, reach ?? 0)
         let repetition = plan.repetitionPolicy
         let asksForUnseen = plan.freshnessDemand == .unseen
         let window = Array(history.occurrences.suffix(repetition.window))
@@ -51,7 +53,7 @@ public struct EditorialSequencer: Sendable {
         var clustersCollapsed = 0
 
         for choice in draft.choices {
-            if cards.count == budget.cardLimit { break }
+            if cards.count == limit { break }
 
             let occurrences = shown.count(of: choice)
             if shown.suppresses(choice, under: plan) {
@@ -80,9 +82,9 @@ public struct EditorialSequencer: Sendable {
         }
 
         var quotaAdmitted = 0
-        if cards.count < budget.cardLimit {
+        if cards.count < limit {
             for choice in deferredByQuota {
-                if cards.count == budget.cardLimit { break }
+                if cards.count == limit { break }
                 // A quota is not a licence to publish two equivalents: the cluster rule that deferred
                 // nothing above applies here too, and admitting a deferred choice consumes its cluster's
                 // allowance like any other admission (ADR-007 D13).
@@ -117,7 +119,7 @@ public struct EditorialSequencer: Sendable {
             seed: draft.seed,
             status: Self.status(
                 published: cards.count,
-                requested: budget.cardLimit,
+                requested: limit,
                 draft: draft,
                 repetitionsSuppressed: repetitionsSuppressed,
                 unseenSuppressed: unseenSuppressed,

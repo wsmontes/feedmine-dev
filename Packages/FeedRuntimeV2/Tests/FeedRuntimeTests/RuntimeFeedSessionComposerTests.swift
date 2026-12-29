@@ -808,6 +808,71 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         return (composer, try view("").plan, box, try view("br"))
     }
 
+    private func pages(_ look: FeedLook, media: MediaCalls? = nil) throws -> (RuntimeFeedSessionComposer, ContextKey) {
+        let (composer, plan, box, _) = try manySources(40, acquisition: OpenCatalogue(), media: media, openingCards: 5)
+        let original = try XCTUnwrap(box.current())
+        box.store(FeedCompositionPlan(plan: plan, projections: original.projections, seed: original.seed, look: look))
+        return (composer, plan.context)
+    }
+
+    func testCardsPublishExactlyWhatTheyDidBefore() async throws {
+        let (composer, context) = try pages(.cards)
+        let opening = try await composer.compose(context: context, reason: .cold, at: clockDate)
+        XCTAssertEqual(opening.cards.count, 5)
+        XCTAssertTrue(opening.cards.allSatisfy { $0.layout == nil })
+        XCTAssertEqual(try repository.cards(in: opening.edition.editionID), opening.cards)
+    }
+
+    func testTheOpeningDoesNotWaitForMorePictures() async throws {
+        let media = MediaCalls()
+        let (composer, context) = try pages(.magazine, media: media)
+        let opening = try await composer.compose(context: context, reason: .cold, at: clockDate)
+        let sizes = await media.sizes
+        XCTAssertEqual(sizes, [opening.cards.count])
+        XCTAssertTrue((1...5).contains(opening.cards.count))
+    }
+
+    func testAPageIsNeverSplitBetweenSegments() async throws {
+        let (composer, context) = try pages(.magazine)
+        for reason in [FeedSessionCompositionReason.cold, .replenishment, .replenishment] {
+            let result = try await composer.compose(context: context, reason: reason, at: clockDate)
+            XCTAssertFalse(result.cards.isEmpty)
+            for card in result.cards {
+                let layout = try XCTUnwrap(card.layout)
+                XCTAssertEqual(layout.pageStart + layout.slot, card.payload.absoluteOrdinal)
+                let members = result.cards.filter { $0.layout?.pageStart == layout.pageStart }
+                XCTAssertEqual(members.compactMap { $0.layout?.slot }, Array(0..<layout.form.count))
+            }
+        }
+    }
+
+    func testRhythmGoesOnAfterRelaunch() async throws {
+        let (composer, plan, box, _) = try manySources(80, acquisition: OpenCatalogue(), openingCards: 5)
+        let original = try XCTUnwrap(box.current())
+        box.store(FeedCompositionPlan(plan: plan, projections: original.projections, seed: original.seed, look: .magazine))
+        var cards = [PublishedCardRecord]()
+        for reason in [FeedSessionCompositionReason.cold, .replenishment, .replenishment, .replenishment] {
+            let result = try await composer.compose(context: plan.context, reason: reason, at: clockDate)
+            cards += result.cards
+        }
+        let id = try XCTUnwrap(cards.last?.payload.editionID)
+        let past = try PublicationRepository(database: database).pageHistory(in: id)
+        let forms = cards.compactMap { $0.layout }.filter { $0.slot == 0 }.map(\.form)
+        XCTAssertGreaterThan(forms.count, 20)
+        XCTAssertEqual(past.pages.map(\.form), Array(forms.suffix(20)))
+        XCTAssertEqual(past.screensRead, forms.reduce(0) { $0 + $1.height }, accuracy: 0.001)
+    }
+
+    func testABadPageFormOpensAsCards() async throws {
+        let (composer, context) = try pages(.magazine)
+        let result = try await composer.compose(context: context, reason: .cold, at: clockDate)
+        XCTAssertNotNil(result.cards.first?.layout)
+        try database.write { try $0.execute(sql: "UPDATE published_card SET page_form = 'bad'") }
+        let cards = try repository.cards(in: result.edition.editionID)
+        XCTAssertEqual(cards.map(\.payloadDigest), result.cards.map(\.payloadDigest))
+        XCTAssertTrue(cards.allSatisfy { $0.layout == nil })
+    }
+
     /// The page opens with the cards that fill the screen, and the refills bring the rest of the same page.
     func testAPageOpensWithItsFirstCardsAndTheRefillsBringTheRestInOrder() async throws {
         let media = MediaCalls()

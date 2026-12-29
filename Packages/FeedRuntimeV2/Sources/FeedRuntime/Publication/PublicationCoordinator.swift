@@ -486,6 +486,7 @@ public struct PublicationCoordinator: Sendable {
                 absoluteOrdinal: token.tail.nextAbsoluteOrdinal + offset,
                 segmentOrdinal: token.tail.nextSegmentOrdinal,
                 editorialRevision: token.editorialRevision,
+                layout: card.layout,
                 lane: card.choice.lane,
                 kind: card.choice.lane == nil ? nil : request.kind?(card.choice.candidate)
             )
@@ -542,6 +543,7 @@ public struct PublicationCoordinator: Sendable {
         absoluteOrdinal: Int,
         segmentOrdinal: Int,
         editorialRevision: EditorialRevision,
+        layout: PublishedLayout?,
         lane: String?,
         kind: String?
     ) async throws -> ComposedCard {
@@ -672,7 +674,7 @@ public struct PublicationCoordinator: Sendable {
             publicationSchemaVersion: edition.publicationSchemaVersion
         )
         return ComposedCard(
-            card: CardInsertRecord(frozen: frozen, assetReferences: assetReferences, lane: lane, kind: kind),
+            card: CardInsertRecord(frozen: frozen, assetReferences: assetReferences, lane: lane, kind: kind, layout: layout),
             assets: committed,
             preparations: preparations
         )
