@@ -485,7 +485,7 @@ final class PageViewTests: XCTestCase {
         return heights
     }
 
-    /// Measured on the views of commit 0f48303a, the last one without pages.
+    /// Measured on the views of commit 0f48303a, the last one without pages, in the evening layout.
     func testCardsHaveTheHeightsTheyHadBeforePages() throws {
         let before: [String: CGFloat] = [
             "card long": 139, "card picture": 320, "card picture away": 340.33, "card podcast": 120.33,
@@ -497,7 +497,12 @@ final class PageViewTests: XCTestCase {
             PageView(page: MainFeedPageRow.pages(of: [row])[0], actions: actions).equatable()
         }
         XCTAssertEqual(Set(now.keys), Set(before.keys))
-        for (name, height) in before { XCTAssertEqual(now[name] ?? 0, height, accuracy: 0.01, name) }
+        // The card's own padding follows the layout of the hour the app opened in; the evening had 18.
+        let shift = CircadianEngine.shared.cardPadding - 18
+        for (name, height) in before {
+            let wanted = name.hasPrefix("card ") ? height + shift : height
+            XCTAssertEqual(now[name] ?? 0, wanted, accuracy: 0.01, name)
+        }
     }
 
     /// Through the view that carries the taps and the menu, which adds nothing to what is drawn.
