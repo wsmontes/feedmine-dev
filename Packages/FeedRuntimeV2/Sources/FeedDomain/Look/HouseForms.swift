@@ -82,8 +82,8 @@ public enum HouseForms {
             default: return false
             }
         case "horizon":
-            return clean(story) && width(story) >= 850 && noFaces(story)
-                && (shows(story, "animal") || shows(story, "landscape"))
+            // Every picture with a short title may join: one of them becomes the landscape lead.
+            return story.picture != nil && story.title.count < 95
         case "diptych":
             return own(story) && !short(story) && !isVideo(story) && width(story) >= 850
                 && (aspect(story) ?? 2) <= 1.1 && textShare(story) < 0.2
@@ -105,8 +105,8 @@ public enum HouseForms {
         guard let form = form(for: key) else { return nil }
         switch key {
         case "horizon":
-            guard let anchor = indices.first(where: { accepts("horizon", stories[$0]) }) else { return nil }
-            let rest = indices.filter { $0 != anchor && stories[$0].picture != nil && stories[$0].title.count < 95 }
+            guard let anchor = indices.first(where: { horizonAnchor(stories[$0]) }) else { return nil }
+            let rest = indices.filter { $0 != anchor && accepts("horizon", stories[$0]) }
             guard let others = spread(2, from: rest, stories: stories) else { return nil }
             return [anchor] + others
         case "diptych":
@@ -173,6 +173,10 @@ public enum HouseForms {
     }
     private static func shows(_ story: StoryFacts, _ subject: String) -> Bool {
         story.shows(subject) == true
+    }
+    private static func horizonAnchor(_ story: StoryFacts) -> Bool {
+        clean(story) && width(story) >= 850 && noFaces(story)
+            && (shows(story, "animal") || shows(story, "landscape"))
     }
 
     private static func sources(_ indices: [Int], stories: [StoryFacts]) -> [[Int]] {

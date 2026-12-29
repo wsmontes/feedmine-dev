@@ -87,6 +87,8 @@ struct LookPagePreview: View {
     var body: some View {
         if let custom = page.form?.custom {
             PiecesView(form: custom, rows: page.rows, width: width) { _, drawing in drawing }
+        } else if let form = page.form, HouseForms.form(for: form.key) != nil {
+            HouseFormView(form: form, rows: page.rows, width: width) { _, drawing in drawing }
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(page.rows) { row in

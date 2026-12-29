@@ -7,8 +7,8 @@ import XCTest
 /// The picture-led forms with their own drawing, at both widths, with short and long titles, in both themes.
 @MainActor
 final class HouseFormDrawingTests: XCTestCase {
-    private let shortTitle = "A title of twenty let"
-    private let longTitle = "The very long story of a town that decided to move its own river, stone by stone, over eleven winters and one spring, and then kept on going into the hills beyond"
+    private let shortTitle = "Twenty letters title"
+    private let longTitle = "The very long story of a town that decided to move its own river, stone by stone, over eleven winters and one spring, and then kept on going into the hills east"
 
     func testEveryPictureFormDrawsWholeTitlesAtBothWidthsAndThemes() throws {
         for house in HouseForms.pictureLed {

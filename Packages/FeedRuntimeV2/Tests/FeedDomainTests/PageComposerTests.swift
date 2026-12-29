@@ -495,8 +495,7 @@ final class PageComposerTests: XCTestCase {
         let pages = LookStories.looks.flatMap { compose(LookStories.arrive(LookStories.mixed, seed: 4, look: $0.look)) }
         XCTAssertTrue(pages.contains { $0.form.key == "faces" })
         for page in pages {
-            if HouseForms.form(for: page.form.key) != nil {
-                XCTAssertNil(page.form.custom, page.form.key)
+            if HouseForms.form(for: page.form.key) != nil, page.form.custom == nil {
                 XCTAssertEqual(page.form.count, page.stories.count)
             } else {
                 let custom = try XCTUnwrap(page.form.custom, page.form.key)
@@ -855,6 +854,26 @@ final class PageComposerTests: XCTestCase {
         XCTAssertEqual(calm.custom?.pictureStyle?.shape, .own)
         XCTAssertEqual(calm.custom?.pictureStyle?.tilt ?? 0, 0)
         XCTAssertEqual(plain.custom?.background, "#ff3300")
+    }
+
+    func testAHouseFormSoberedForGraveNewsUsesASoberCustomForm() {
+        var look = FeedLook(base: .cards, rules: [.init(when: .init(), use: ["horizon"])])
+        look.custom = [:]
+        let factual = PictureFacts(
+            width: 1400, height: 900, textShare: 0, faces: [], subject: nil, labels: ["mountain"]
+        )
+        let other = PictureFacts(width: 1000, height: 800, textShare: 0, faces: [], subject: nil, labels: [])
+        let stories = [
+            story(1, picture: factual, look: look),
+            story(2, title: "Guerra e paz", picture: other, language: "pt", look: look),
+            story(3, picture: other, look: look),
+        ]
+        let pages = compose(stories)
+        let page = try? XCTUnwrap(pages.first { $0.form.key == "horizon" })
+        XCTAssertNotNil(page)
+        XCTAssertNotNil(page?.form.custom, "a festive house form drawn for grave news is a sober form of pieces")
+        XCTAssertEqual(page?.form.isSober, true)
+        XCTAssertEqual(pages.flatMap(\.stories).sorted(), [1, 2, 3])
     }
 
     func testAGraveStoryDoesNotJoinAFestivePage() {

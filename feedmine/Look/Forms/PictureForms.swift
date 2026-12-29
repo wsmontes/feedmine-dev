@@ -154,27 +154,22 @@ struct HouseFormView<Story: View>: View {
     }
 
     private func magnifier(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
-            if let image = row.mediaSlot.localImage {
-                FocusedImage(image: image, ratio: 1, focus: row.facts?.subject, comesClose: true)
-                    .frame(width: 104, height: 104)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(.white, lineWidth: 3))
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
-                    .padding(12)
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 12) {
+            ZStack(alignment: .bottomTrailing) {
+                HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+                if let image = row.mediaSlot.localImage {
+                    FocusedImage(image: image, ratio: 1, focus: row.facts?.subject, comesClose: true)
+                        .frame(width: 104, height: 104)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(.white, lineWidth: 3))
+                        .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+                        .padding(12)
+                        .accessibilityHidden(true)
+                }
             }
+            HouseTitle(row: row, size: .medium, width: content, ink: paint.ink)
+            HouseMeta(row: row, ink: paint.ink)
         }
-        .padding(.bottom, 12)
-        .overlay(alignment: .bottomLeading) {
-            VStack(alignment: .leading, spacing: 6) {
-                HouseTitle(row: row, size: .medium, width: content - 130, ink: paint.ink)
-                HouseMeta(row: row, ink: paint.ink)
-            }
-            .padding(.bottom, 12)
-        }
-        .padding(.bottom, 40)
     }
 
     private func bite(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
@@ -264,9 +259,7 @@ struct HouseFormView<Story: View>: View {
         let stories = Array(rows.prefix(3))
         if let lead = stories.first {
             VStack(alignment: .leading, spacing: 10) {
-                HouseMeta(row: lead, ink: paint.ink)
-                HousePicture(row: lead, fixedRatio: nil, focus: lead.facts?.subject)
-                HouseTitle(row: lead, size: .medium, width: content, ink: paint.ink)
+                target(lead, photoEssayLead(lead, paint))
                 let rest = Array(stories.dropFirst())
                 if !rest.isEmpty {
                     HStack(alignment: .top, spacing: 6) {
@@ -276,6 +269,14 @@ struct HouseFormView<Story: View>: View {
                     }
                 }
             }
+        }
+    }
+
+    private func photoEssayLead(_ row: MainFeedRow, _ paint: PictureFormPaint) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HouseMeta(row: row, ink: paint.ink)
+            HousePicture(row: row, fixedRatio: nil, focus: row.facts?.subject)
+            HouseTitle(row: row, size: .medium, width: content, ink: paint.ink)
         }
     }
 
@@ -338,7 +339,6 @@ private struct HouseTitle: View {
     @AppStorage("fontSize") private var fontSize = "medium"
 
     var body: some View {
-        let style = CustomForm.TitleStyle(place: .below, size: size, align: .left)
         let points = PageTitle.size(
             of: row.item.title, size, slot: 0, leads: false, in: width, textSize: textSize,
             appScale: PageFontSize.title(for: fontSize)
