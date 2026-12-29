@@ -719,6 +719,27 @@ final class PageComposerTests: XCTestCase {
         XCTAssertFalse(StoryCondition(topic: ["science"]).accepts(story(1)))
     }
 
+    /// The opening leaves out the slowest question. Until it is asked, the picture neither shows food nor lacks it.
+    func testWhatWasNotLookedForIsNeitherYesNorNo() {
+        var facts = photo(faces: 1)
+        facts.classificationPending = true
+        let pending = story(1, picture: facts), known = story(1, picture: photo(faces: 1))
+        for subject in ["food", "animal", "landscape", "building", "book", "vehicle"] {
+            let shows = StoryCondition(shows: [subject])
+            XCTAssertFalse(shows.accepts(pending))
+            XCTAssertFalse(StoryCondition(not: shows).accepts(pending), subject)
+            XCTAssertFalse(StoryCondition(not: .init(not: shows)).accepts(pending))
+            XCTAssertFalse(StoryCondition(all: [.init(), .init(not: shows)]).accepts(pending))
+            XCTAssertFalse(StoryCondition(not: .init(any: [shows, .init(media: ["audio"])])).accepts(pending))
+            XCTAssertTrue(StoryCondition(not: shows).accepts(known))
+            // The rest of the condition may settle it.
+            XCTAssertTrue(StoryCondition(any: [.init(not: shows), .init(shows: ["face"])]).accepts(pending))
+            XCTAssertTrue(StoryCondition(not: .init(media: ["audio"], shows: [subject])).accepts(pending))
+        }
+        XCTAssertTrue(StoryCondition(shows: ["food", "face"]).accepts(pending))
+        XCTAssertTrue(StoryCondition(not: .init(shows: ["text"])).accepts(pending), "text was looked for")
+    }
+
     // MARK: - Time
 
     func testAPageTakesUnderTwoMilliseconds() {

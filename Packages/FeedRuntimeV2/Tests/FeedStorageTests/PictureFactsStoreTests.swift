@@ -1,5 +1,5 @@
 import FeedDomain
-import FeedStorage
+@testable import FeedStorage
 import Foundation
 import GRDB
 import XCTest
@@ -35,10 +35,84 @@ final class PictureFactsStoreTests: RuntimeV2TestCase {
         XCTAssertTrue(try store.repeatedPictures(among: records).isEmpty)
     }
 
+    /// The story itself may be older than the twenty: what counts is what the others show.
     func testOnlyTheTwentyLatestStoriesCount() throws {
-        let records = try stories(3)
-        _ = try stories(18, start: 3, sameURL: false)
+        let covered = try stories(3)
+        _ = try stories(17, start: 3, sameURL: false)
+        XCTAssertEqual(try store.repeatedPictures(among: covered), Set(covered), "all three are among the twenty")
+        _ = try stories(1, start: 20, sameURL: false)
+        XCTAssertEqual(try store.repeatedPictures(among: covered), [covered[0]], "two others are, for the oldest only")
+        _ = try stories(1, start: 21, sameURL: false)
+        XCTAssertTrue(try store.repeatedPictures(among: covered).isEmpty)
+    }
+
+    /// Everything a feed brings the first time was observed at the same instant.
+    func testOneFetchOfAProgramWithOneCover() throws {
+        let key = try ensureSource("program")
+        let records = try (0..<300).map { i in
+            let row = try insertSupplyRow(
+                objectKey: "episode-\(i)", sourceIDs: [key], publishedAtClaim: Int64(10_000 - i), observedAt: 20_000,
+                mediaRoles: [.image]
+            )
+            // The covers of before are others: only those of the newest say what the program looks like now.
+            try database.write { db in
+                try db.execute(sql: "UPDATE media_candidate SET resource_url = ? WHERE origin_record_id = ?",
+                               arguments: [i < 100 ? "https://example.test/art" : "https://example.test/\(i)", row.recordID])
+            }
+            return try OriginRecordID(row.recordID)
+        }
+        XCTAssertEqual(try store.repeatedPictures(among: [records[0]]), [records[0]])
+        XCTAssertEqual(try store.repeatedPictures(among: records), Set(records[..<100]))
+    }
+
+    /// Without a date of their own, those of one fetch come in the order the feed gave them.
+    func testStoriesObservedTogetherCountInTheOrderOfTheFeed() throws {
+        let key = try ensureSource("undated")
+        let records = try (0..<60).map { i in
+            let row = try insertSupplyRow(objectKey: "u-\(i)", sourceIDs: [key], observedAt: 5, mediaRoles: [.image])
+            if i < 3 {
+                try database.write { db in
+                    try db.execute(sql: "UPDATE media_candidate SET resource_url = 'https://example.test/art' WHERE origin_record_id = ?",
+                                   arguments: [row.recordID])
+                }
+            }
+            return try OriginRecordID(row.recordID)
+        }
+        XCTAssertEqual(try store.repeatedPictures(among: records), Set(records[..<3]))
+    }
+
+    /// A program's mark beside each photo is not the picture the story is drawn with.
+    func testOnlyThePictureTheStoryIsDrawnWithCounts() throws {
+        let key = try ensureSource("site")
+        let records = try (0..<4).map { i in
+            let row = try insertSupplyRow(
+                objectKey: "s-\(i)", sourceIDs: [key], observedAt: Int64(i), mediaRoles: [.thumbnail, .image]
+            )
+            try database.write { db in
+                try db.execute(sql: """
+                    UPDATE media_candidate SET resource_url = 'https://example.test/mark'
+                    WHERE origin_record_id = ? AND role = 'thumbnail'
+                    """, arguments: [row.recordID])
+            }
+            return try OriginRecordID(row.recordID)
+        }
         XCTAssertTrue(try store.repeatedPictures(among: records).isEmpty)
+        // Of two sizes the wider one is drawn.
+        try database.write { db in
+            try db.execute(sql: "UPDATE media_candidate SET role = 'image', position = 5, pixel_width = 900 WHERE role = 'thumbnail'")
+        }
+        XCTAssertEqual(try store.repeatedPictures(among: records), Set(records))
+    }
+
+    func testRepeatedCoversAreFoundThroughIndexes() throws {
+        let plan = try database.read { db in
+            try Row.fetchAll(
+                db, sql: "EXPLAIN QUERY PLAN " + PictureFactsStore.latestPicturesSQL(count: 2), arguments: [1, 2, 1, 2]
+            ).map { $0["detail"] as String }
+        }
+        for table in ["source_membership", "selection_supply", "s", "sm", "m", "p", "a"] {
+            XCTAssertFalse(plan.contains { $0.hasPrefix("SCAN \(table)") && !$0.contains("INDEX") }, "\(plan)")
+        }
     }
 
     func testDifferentURLsWithEqualBytes() throws {
@@ -62,7 +136,7 @@ final class PictureFactsStoreTests: RuntimeV2TestCase {
         let a = PictureFacts(width: 1200, height: 630, labels: ["cat"])
         try store.save(a, digest: digest)
         XCTAssertEqual(try store.facts(for: [digest, digest, "missing"]), [digest: a])
-        try database.write { try $0.execute(sql: "UPDATE picture_facts SET version = 0") }
+        try database.write { try $0.execute(sql: "UPDATE picture_facts SET version = 1") }
         XCTAssertTrue(try store.facts(for: [digest]).isEmpty)
         try store.save(a, digest: digest)
         XCTAssertEqual(try store.facts(for: [digest]), [digest: a])

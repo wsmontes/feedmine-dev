@@ -1011,6 +1011,13 @@ public struct RetentionCoordinator: Sendable {
                 UPDATE asset_version SET durability_state = 'bytes_removed'
                 WHERE asset_version_id = ? AND durability_state = 'committed'
                 """, arguments: [id])
+            // What was measured of these bytes goes with them.
+            try database.execute(sql: """
+                DELETE FROM picture_facts WHERE content_digest = ? AND NOT EXISTS (
+                    SELECT 1 FROM asset_version a
+                    WHERE a.content_digest = picture_facts.content_digest AND a.durability_state = 'committed'
+                )
+                """, arguments: [row["content_digest"] as String])
             keys.append(MediaAssetKey(
                 contentDigestHex: row["content_digest"],
                 recipeVersion: row["recipe_version"]

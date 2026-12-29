@@ -84,20 +84,43 @@ public struct MediaCandidateRepository: Sendable {
                     ORDER BY position, id
                     """,
                 arguments: [originRevisionID.rawValue]
-            ).compactMap { row in
-                guard let role = MediaRole(rawValue: row["role"]) else { return nil }
-                let position: Int = row["position"]
-                return MediaCandidateSnapshot(
-                    originRevisionID: originRevisionID,
-                    candidateKey: "\(role.rawValue)#\(position)",
-                    role: role,
-                    resourceURL: row["resource_url"],
-                    mediaTypeHint: row["media_type_hint"],
-                    pixelWidth: row["pixel_width"],
-                    pixelHeight: row["pixel_height"],
-                    position: position
-                )
-            }
+            ).compactMap { MediaCandidateSnapshot($0, of: originRevisionID) }
         }
+    }
+}
+
+extension MediaCandidateSnapshot {
+    init?(_ row: Row, of revision: OriginRevisionID) {
+        guard let role = MediaRole(rawValue: row["role"]) else { return nil }
+        let position: Int = row["position"]
+        self.init(
+            originRevisionID: revision, candidateKey: "\(role.rawValue)#\(position)", role: role,
+            resourceURL: row["resource_url"], mediaTypeHint: row["media_type_hint"], pixelWidth: row["pixel_width"],
+            pixelHeight: row["pixel_height"], position: position
+        )
+    }
+
+    /// The widest a card draws, in pixels.
+    public static let drawnWidth = 1200
+    /// The width taken for a picture whose feed does not say it.
+    private static let usualWidth = 640
+
+    /// The one picture a story is drawn with. Prefer a full image, then poster, then thumbnail; among those, the
+    /// widest up to a card's width. Connector position breaks ties.
+    public static func preferredIndex(in candidates: [MediaCandidateSnapshot]) -> Int? {
+        candidates.indices
+            .filter { PublishedMediaPlacement.isRenderable(candidates[$0].role) }
+            .min { candidates[$0].rank < candidates[$1].rank }
+    }
+
+    private var rank: (Int, Int, Int) {
+        let priority = switch role {
+        case .image: 0
+        case .poster: 1
+        case .thumbnail: 2
+        case .waveform: 3
+        case .audio, .video: 4
+        }
+        return (priority, -min(pixelWidth ?? Self.usualWidth, Self.drawnWidth), position)
     }
 }

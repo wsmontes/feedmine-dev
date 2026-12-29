@@ -1330,6 +1330,8 @@ final class RetentionCoordinatorTests: RuntimeV2TestCase {
         try declare(RetentionPolicy(retentionClass: .publishedAssetBytes, maxBytes: 100))
         let pinnedRow = try assetID(digest: pinnedDigest)
         let freeRow = try assetID(digest: freeDigest)
+        let facts = PictureFactsStore(database: database)
+        for digest in [pinnedDigest, freeDigest] { try facts.save(PictureFacts(width: 900, height: 300), digest: digest) }
 
         let report = try await coordinator(
             media: CountingMediaPort(),
@@ -1342,6 +1344,7 @@ final class RetentionCoordinatorTests: RuntimeV2TestCase {
             "the pinned version is charged to no budget, so the newer unreferenced one is collected"
         )
         XCTAssertEqual(try durabilityState(ofAssetID: freeRow), "bytes_removed")
+        XCTAssertEqual(try facts.facts(for: [pinnedDigest, freeDigest]).keys.sorted(), [pinnedDigest], "its measures went too")
         XCTAssertEqual(
             try durabilityState(ofAssetID: pinnedRow),
             "committed",

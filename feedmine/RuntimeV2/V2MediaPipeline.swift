@@ -20,7 +20,7 @@ struct V2MediaPipeline: Sendable {
     private let drawn = DrawnImages()
 
     /// The widest a card draws, in pixels: a cover published at 3000 is never decoded at 3000.
-    static let targetWidth = 1200
+    static let targetWidth = MediaCandidateSnapshot.drawnWidth
     /// What the images of published cards may occupy on the device.
     static let diskBudgetBytes = 256 * 1024 * 1024
 
@@ -173,6 +173,20 @@ private final class DrawnImages: @unchecked Sendable {
     }
 }
 
+/// The pictures the opening read without asking what they show.
+private final class HalfReadPictures: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ids: [AssetVersionID] = []
+
+    func add(_ id: AssetVersionID) { lock.withLock { ids.append(id) } }
+    func take() -> [AssetVersionID] {
+        lock.withLock {
+            defer { ids = [] }
+            return ids
+        }
+    }
+}
+
 /// Only identities wait here, not a second copy of a download queue's worth of images.
 /// Keep the work serial even when two screens prepare their pages at the same time.
 private struct PictureReadings: Sendable {
@@ -180,6 +194,23 @@ private struct PictureReadings: Sendable {
     let store: PictureFactsStore
     let assets: LocalAssetStore
     let enabled: @Sendable () -> Bool
+    private let halfRead = HalfReadPictures()
+
+    init(store: PictureFactsStore, assets: LocalAssetStore, enabled: @escaping @Sendable () -> Bool) {
+        self.store = store
+        self.assets = assets
+        self.enabled = enabled
+    }
+
+    /// Asks of the pictures of the opening what was left for later: until then a rule on food or animals does not
+    /// know them. After what the next cards need.
+    func complete() {
+        guard enabled() else { return }
+        // Asked in the queue, so that an opening still being read is not missed.
+        Self.queue.async {
+            for id in halfRead.take() { offer(id, classify: true) }
+        }
+    }
 
     func offer(_ id: AssetVersionID, classify: Bool) {
         guard enabled() else { return }
@@ -205,10 +236,14 @@ private struct PictureReadings: Sendable {
         let digest = id.contentDigest.hex
         do {
             let cached = try store.facts(for: [digest])[digest]
-            if let cached, !(classify && cached.classificationPending == true) { return cached }
+            if let cached, !(classify && cached.classificationPending == true) {
+                if cached.classificationPending == true { halfRead.add(id) }
+                return cached
+            }
             guard let bytes = try assets.storedBytes(for: id) else { return nil }
             let facts = try PictureReader().read(bytes, classify: classify)
             try store.save(facts, digest: digest)
+            if facts.classificationPending == true { halfRead.add(id) }
             return facts
         } catch {
             // The image can still be drawn whole. A later preparation can try again.
@@ -322,8 +357,6 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     private static let largerPictureByteLimit = 3 * 1024 * 1024
     /// Narrower than this is an icon, not a photo.
     private static let smallestPhotoWidth = 100
-    /// The width taken for a picture whose feed does not say it.
-    private static let usualWidth = 640
 
     fileprivate init(
         readings: PictureReadings,
@@ -350,7 +383,10 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         let deadline = clock.now.addingTimeInterval(Self.timeAllowed)
         let classify = !sequence.isOpening
         FeedMetrics.stopwatch("photos begin")
-        defer { FeedMetrics.stopwatch("photos end") }
+        defer {
+            FeedMetrics.stopwatch("photos end")
+            if classify { readings.complete() }
+        }
         return await withTaskGroup(of: (Int, PublishedCardMediaPlan).self) { group in
             for card in sequence.cards {
                 group.addTask {
@@ -432,7 +468,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
             return PublishedCardMediaPlan(originRevisionID: revision, entries: [])
         }
 
-        let preferred = Self.preferredIndex(in: declared)
+        let preferred = MediaCandidateSnapshot.preferredIndex(in: declared)
         var entries: [PublishedCardMediaPlan.Entry] = []
         entries.reserveCapacity(declared.count)
 
@@ -551,32 +587,5 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
             role: candidate.role,
             declaredAspectRatio: candidate.declaredAspectRatio
         )
-    }
-
-    /// Prefer a full image, then poster, then thumbnail; among those, the widest up to a card's width.
-    /// Connector position breaks ties.
-    private static func preferredIndex(in candidates: [MediaCandidateSnapshot]) -> Int? {
-        candidates.indices
-            .filter { PublishedMediaPlacement.isRenderable(candidates[$0].role) }
-            .min { lhs, rhs in
-                let left = rank(candidates[lhs])
-                let right = rank(candidates[rhs])
-                return left < right
-            }
-    }
-
-    private static func rank(_ candidate: MediaCandidateSnapshot) -> (Int, Int, Int) {
-        let width = min(candidate.pixelWidth ?? usualWidth, V2MediaPipeline.targetWidth)
-        return (priority(candidate.role), -width, candidate.position)
-    }
-
-    private static func priority(_ role: MediaRole) -> Int {
-        switch role {
-        case .image: return 0
-        case .poster: return 1
-        case .thumbnail: return 2
-        case .waveform: return 3
-        case .audio, .video: return 4
-        }
     }
 }

@@ -18,7 +18,7 @@ public struct UnitRect: Hashable, Codable, Sendable {
 /// What the phone found out about a picture. Measured once and kept with it, never written in a recipe.
 public struct PictureFacts: Hashable, Codable, Sendable {
     /// Goes up when the measures change meaning, so that old ones are taken again.
-    public static let version = 1
+    public static let version = 2
 
     public var width: Int
     public var height: Int
@@ -114,13 +114,15 @@ public struct StoryFacts: Hashable, Sendable {
         picture?.aspect.map { $0 < 0.9 ? .tall : $0 > 1.2 ? .wide : .square }
     }
 
-    /// Whether the picture shows `subject`, one of the values of `shows`.
-    func shows(_ subject: String) -> Bool {
+    /// Whether the picture shows `subject`, one of the values of `shows`. Nil while nobody looked for it.
+    func shows(_ subject: String) -> Bool? {
         guard let picture else { return false }
-        return switch subject {
-        case "face": !picture.faces.isEmpty
-        case "text": picture.hasText
-        default: Self.labels[subject].map { !$0.isDisjoint(with: picture.labels) } ?? false
+        switch subject {
+        case "face": return !picture.faces.isEmpty
+        case "text": return picture.hasText
+        default:
+            guard let names = Self.labels[subject] else { return false }
+            return names.isDisjoint(with: picture.labels) ? (picture.classificationPending == true ? nil : false) : true
         }
     }
 
@@ -139,6 +141,7 @@ public struct StoryFacts: Hashable, Sendable {
 }
 
 extension StoryCondition {
+    /// What is not known yet is not accepted, and neither is its contrary.
     public func accepts(_ story: StoryFacts) -> Bool {
         PreparedCondition(self).holds(for: story, called: story.plainNames)
     }
@@ -158,12 +161,55 @@ struct PreparedCondition: Sendable {
         negated = condition.not.map { [Self($0)] } ?? []
     }
 
-    func holds(for story: StoryFacts, called: [String]) -> Bool {
-        (names.isEmpty || called.contains(where: names.contains))
-            && condition.matchesFields(of: story)
-            && all.allSatisfy { $0.holds(for: story, called: called) }
-            && (any.isEmpty || any.contains { $0.holds(for: story, called: called) })
-            && !(negated.first?.holds(for: story, called: called) ?? false)
+    func holds(for story: StoryFacts, called: [String]) -> Bool { answer(for: story, called: called) == true }
+
+    /// Nil when it depends on something of the picture that is not known yet.
+    private func answer(for story: StoryFacts, called: [String]) -> Bool? {
+        guard names.isEmpty || called.contains(where: names.contains), condition.matchesFields(of: story)
+        else { return false }
+        var isKnown = true
+        if !condition.shows.isEmpty {
+            switch Self.isAny(of: condition.shows, where: story.shows) {
+            case false?: return false
+            case nil: isKnown = false
+            case true?: break
+            }
+        }
+        for one in all {
+            switch one.answer(for: story, called: called) {
+            case false?: return false
+            case nil: isKnown = false
+            case true?: break
+            }
+        }
+        if !any.isEmpty {
+            switch Self.isAny(of: any, where: { $0.answer(for: story, called: called) }) {
+            case false?: return false
+            case nil: isKnown = false
+            case true?: break
+            }
+        }
+        if let denied = negated.first {
+            switch denied.answer(for: story, called: called) {
+            case true?: return false
+            case nil: isKnown = false
+            case false?: break
+            }
+        }
+        return isKnown ? true : nil
+    }
+
+    /// One yes is enough, and one unknown is enough to not say no.
+    private static func isAny<Value>(of values: [Value], where answer: (Value) -> Bool?) -> Bool? {
+        var isKnown = true
+        for value in values {
+            switch answer(value) {
+            case true?: return true
+            case nil: isKnown = false
+            case false?: break
+            }
+        }
+        return isKnown ? false : nil
     }
 }
 
@@ -176,7 +222,6 @@ extension StoryCondition {
             && (titleOver.map { story.title.count > $0 } ?? true)
             && (titleUnder.map { story.title.count < $0 } ?? true)
             && (longerThan.map { (story.minutes ?? 0) > $0 } ?? true)
-            && (shows.isEmpty || shows.contains(where: story.shows))
     }
 
     /// A topic holds its subtopics.

@@ -60,42 +60,84 @@ public struct PictureFactsStore: Sendable {
         }
     }
 
-    /// Count distinct stories, not alternate sizes, revisions or visits to the same episode.
+    /// The candidates of the last stories of each source these stories came from, and their own. What one fetch brings
+    /// is observed at once, so the date it says comes first, and then the order of the feed.
+    static func latestPicturesSQL(count: Int) -> String {
+        let marks = databaseQuestionMarks(count: count)
+        return """
+            WITH members AS (
+                SELECT DISTINCT sm.source_id, sm.origin_record_id
+                FROM (SELECT DISTINCT source_id FROM source_membership WHERE origin_record_id IN (\(marks))) t
+                JOIN source_membership sm ON sm.source_id = t.source_id
+            ), recent AS (
+                SELECT e.source_id, s.origin_record_id, s.origin_revision_id,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY e.source_id
+                        ORDER BY COALESCE(s.published_at_claim, s.observed_at) DESC, s.origin_record_id
+                    ) <= 20 AS is_recent
+                FROM members e CROSS JOIN selection_supply s ON s.origin_record_id = e.origin_record_id
+            )
+            SELECT r.source_id, r.origin_record_id, r.is_recent, m.*, a.content_digest
+            FROM recent r CROSS JOIN media_candidate m ON m.origin_revision_id = r.origin_revision_id
+            LEFT JOIN media_preparation p ON p.origin_revision_id = m.origin_revision_id
+                AND p.role = m.role AND p.candidate_key = m.role || '#' || m.position AND p.state = 'prepared'
+            LEFT JOIN asset_version a ON a.asset_version_id = p.asset_version_id
+            WHERE r.is_recent OR r.origin_record_id IN (\(marks))
+            ORDER BY m.position, m.id
+            """
+    }
+
+    /// The stories whose picture is also that of two others among the latest of their source.
     public func repeatedPictures(among records: [OriginRecordID]) throws -> Set<OriginRecordID> {
         guard !records.isEmpty else { return [] }
-        let ids = Set(records.map(\.rawValue))
-        let marks = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        struct Story: Hashable {
+            let source: Int64
+            let record: Int64
+        }
+        struct Pictures {
+            var isRecent = false
+            var candidates: [MediaCandidateSnapshot] = []
+            var digests: [String: String] = [:]
+
+            /// The one it is drawn with, by its address and, when it was read, by its bytes: a cover may be served
+            /// under several addresses.
+            var names: [String] {
+                guard let index = MediaCandidateSnapshot.preferredIndex(in: candidates) else { return [] }
+                let drawn = candidates[index]
+                return ["url:" + drawn.resourceURL] + (digests[drawn.candidateKey].map { ["digest:" + $0] } ?? [])
+            }
+        }
+        let ids = Array(Set(records.map(\.rawValue)))
         return try database.read { db in
-            let rows = try Row.fetchAll(db, sql: """
-                WITH sources AS (
-                    SELECT DISTINCT source_id FROM source_membership WHERE origin_record_id IN (\(marks))
-                ), recent AS (
-                    SELECT sm.source_id, s.origin_record_id, s.origin_revision_id,
-                        ROW_NUMBER() OVER (PARTITION BY sm.source_id ORDER BY s.observed_at DESC, s.origin_record_id DESC) AS n
-                    FROM sources t JOIN source_membership sm ON sm.source_id = t.source_id
-                    JOIN selection_supply s ON s.origin_record_id = sm.origin_record_id
-                )
-                SELECT r.source_id, r.origin_record_id, m.resource_url, a.content_digest
-                FROM recent r JOIN media_candidate m ON m.origin_revision_id = r.origin_revision_id
-                LEFT JOIN media_preparation p ON p.origin_revision_id = m.origin_revision_id
-                    AND p.role = m.role AND p.candidate_key = m.role || '#' || m.position AND p.state = 'prepared'
-                LEFT JOIN asset_version a ON a.asset_version_id = p.asset_version_id
-                WHERE r.n <= 20 AND m.role IN ('image','poster','thumbnail')
-                """, arguments: StatementArguments(ids))
-            var bySource: [Int64: [String: Set<Int64>]] = [:]
-            for row in rows {
-                let source: Int64 = row["source_id"], record: Int64 = row["origin_record_id"]
-                let url: String = row["resource_url"]
-                bySource[source, default: [:]]["url:" + url, default: []].insert(record)
-                if let digest: String = row["content_digest"] {
-                    bySource[source, default: [:]]["digest:" + digest, default: []].insert(record)
-                }
+            var stories: [Story: Pictures] = [:]
+            for row in try Row.fetchAll(
+                db, sql: Self.latestPicturesSQL(count: ids.count), arguments: StatementArguments(ids + ids)
+            ) {
+                guard let candidate = MediaCandidateSnapshot(row, of: try OriginRevisionID(row["origin_revision_id"]))
+                else { continue }
+                let story = Story(source: row["source_id"], record: row["origin_record_id"])
+                stories[story, default: Pictures()].isRecent = row["is_recent"]
+                stories[story]?.candidates.append(candidate)
+                if let digest: String = row["content_digest"] { stories[story]?.digests[candidate.candidateKey] = digest }
             }
-            var repeated = Set<Int64>()
-            for pictures in bySource.values {
-                for group in pictures.values where group.count >= 3 { repeated.formUnion(group) }
+            struct Name: Hashable {
+                let source: Int64
+                let name: String
             }
-            return Set(records.filter { repeated.contains($0.rawValue) })
+            let shown = stories.mapValues(\.names)
+            var showing: [Name: Set<Int64>] = [:]
+            for (story, names) in shown where stories[story]?.isRecent == true {
+                for name in names { showing[Name(source: story.source, name: name), default: []].insert(story.record) }
+            }
+            let asked = Set(ids)
+            return try shown.reduce(into: []) { repeated, entry in
+                let (story, names) = entry
+                guard asked.contains(story.record) else { return }
+                let others = names.reduce(into: Set<Int64>()) {
+                    $0.formUnion(showing[Name(source: story.source, name: $1)] ?? [])
+                }.subtracting([story.record])
+                if others.count >= 2 { repeated.insert(try OriginRecordID(story.record)) }
+            }
         }
     }
 }
