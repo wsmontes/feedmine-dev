@@ -12,6 +12,10 @@ struct PageLayoutStep {
 
     /// All that a page waits for pictures, whatever is in the way of them.
     static let patience: Duration = .milliseconds(300)
+    /// The same right after an opening, when the reader has five stories to look at and hardly any picture is known.
+    static let patienceAfterOpening: Duration = .seconds(1)
+    /// All that the opening waits, with its pictures already here, for them to be measured.
+    static let patienceOfOpening: Duration = .milliseconds(150)
     /// How many cards a lane may be ahead of its turns, or behind them, when a batch ends. It counts twice in the last
     /// hundred cards, where they begin and where they end, and the turns themselves are a card or two off the share.
     static let slack = 1
@@ -77,9 +81,10 @@ struct PageLayoutStep {
     ///   - waiting: the stories in order of arrival, as far ahead as a page may look.
     ///   - batch: the same sequencing at the size of a batch, which is what the segment says of itself.
     ///   - opening: the first page is made of its first stories alone, those whose pictures were got ready.
+    ///   - patience: how long it may wait for the pictures of the others.
     func lay(
         _ waiting: EditorialSequence, batch: EditorialSequence, in edition: EditionID, start: Int, limit: Int,
-        opening: Bool, look: FeedLook, recipe: CompiledRecipe?, lead: Lead
+        opening: Bool, patience: Duration = Self.patience, look: FeedLook, recipe: CompiledRecipe?, lead: Lead
     ) async throws -> Laid {
         let past = try repository.pageHistory(in: edition)
         let cards = opening ? Array(waiting.cards.prefix(limit)) : waiting.cards
@@ -87,17 +92,13 @@ struct PageLayoutStep {
         let store = PictureFactsStore(database: database)
         var pictures = (try? store.pictures(for: choices.map(\.originRevisionID))) ?? .init()
         let repeats = (try? store.repeatedPictures(among: choices.map(\.originRecordID))) ?? []
-        func isUnread(_ choice: SelectionChoice) -> Bool {
-            pictures.facts[choice.originRevisionID] == nil && !pictures.without.contains(choice.originRevisionID)
-                && choice.candidate.mediaRoles.contains(where: PublishedMediaPlacement.isRenderable)
-        }
         if !opening, let media {
-            let missing = choices.filter {
-                isUnread($0) || pictures.facts[$0.originRevisionID]?.classificationPending == true
-            }.map(\.originRevisionID)
+            let missing = await Self.missing(in: pictures, among: choices, limit: limit, media: media)
             if !missing.isEmpty {
-                let deadline = ContinuousClock.now + Self.patience
+                let deadline = ContinuousClock.now + patience
                 let read = await Self.value(before: deadline) { await media.readPictures(for: missing, until: deadline) }
+                // An answer a moment too late is still written down, picture by picture.
+                pictures = (try? store.pictures(for: choices.map(\.originRevisionID))) ?? pictures
                 pictures.facts.merge(read ?? [:]) { _, new in new }
             }
         }
@@ -115,8 +116,10 @@ struct PageLayoutStep {
                 id: Int64(index), source: info?.name ?? item.sourceKey.catalogIdentity, topic: info?.topic,
                 media: kind(item), title: item.headline ?? "",
                 text: summary.trimmingCharacters(in: .whitespacesAndNewlines),
+                // A minute begun counts, so that what is longer than twenty minutes is never twenty.
+                minutes: item.durationSeconds.map { ($0 - 1) / 60 + 1 },
                 date: item.sortDateIsFallback ? nil : item.sortDate, picture: pictures.facts[item.originRevisionID],
-                pictureIsUnread: isUnread(choice), pictureIsRepeated: repeats.contains(item.originRecordID),
+                pictureIsUnread: Self.isUnread(choice, in: pictures), pictureIsRepeated: repeats.contains(item.originRecordID),
                 look: choice.lane.flatMap { laneLooks[$0] } ?? top
             )
         }
@@ -148,8 +151,34 @@ struct PageLayoutStep {
         )
     }
 
+    private static func isUnread(_ choice: SelectionChoice, in pictures: PictureFactsStore.Known) -> Bool {
+        pictures.facts[choice.originRevisionID] == nil && !pictures.without.contains(choice.originRevisionID)
+            && choice.candidate.mediaRoles.contains(where: PublishedMediaPlacement.isRenderable)
+    }
+
+    /// The stories with something still to know of their pictures, the nearest first: a batch of them where the reader
+    /// pays for each, or all that the pages look at.
+    private static func missing(
+        in pictures: PictureFactsStore.Known, among choices: [SelectionChoice], limit: Int,
+        media: any FeedCompositionMediaPreparing
+    ) async -> [OriginRevisionID] {
+        let near = await media.getsPicturesAhead() ? choices[...] : choices.prefix(limit)
+        return near.filter {
+            isUnread($0, in: pictures) || pictures.facts[$0.originRevisionID]?.classificationPending == true
+        }.map(\.originRevisionID)
+    }
+
+    /// Asks for the pictures of the cards that will follow, before anybody waits for them.
+    func startReading(_ choices: [SelectionChoice], limit: Int) async {
+        guard let media else { return }
+        let store = PictureFactsStore(database: database)
+        let known = (try? store.pictures(for: choices.map(\.originRevisionID))) ?? .init()
+        let missing = await Self.missing(in: known, among: choices, limit: limit, media: media)
+        if !missing.isEmpty, !Task.isCancelled { await media.startReading(missing) }
+    }
+
     /// What `work` brings, or nil when the time is over or nobody waits for it any more. It goes on by itself then.
-    private static func value<Value: Sendable>(
+    static func value<Value: Sendable>(
         before deadline: ContinuousClock.Instant, _ work: @escaping @Sendable () async -> Value
     ) async -> Value? {
         let (arrival, arrived) = AsyncStream.makeStream(of: Value.self)

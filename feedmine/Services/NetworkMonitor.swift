@@ -1,6 +1,30 @@
 import Network
 import SwiftUI
 
+/// What a path says of its price.
+protocol PricedPath {
+    var isConstrained: Bool { get }
+    var isExpensive: Bool { get }
+}
+
+extension NWPath: PricedPath {}
+
+/// What the network costs the reader now, for whoever is not on the main thread.
+final class NetworkPrice: @unchecked Sendable {
+    static let current = NetworkPrice()
+
+    private let lock = NSLock()
+    /// Nobody knows before the first path.
+    private var isFree = false
+
+    func update(_ path: any PricedPath) {
+        lock.withLock { isFree = !path.isConstrained && !path.isExpensive }
+    }
+
+    /// Whether what may never be seen is worth a download: not in Low Data Mode, nor where each byte is paid for.
+    var allowsGettingAhead: Bool { lock.withLock { isFree } }
+}
+
 @MainActor
 @Observable
 final class NetworkMonitor {
@@ -46,6 +70,7 @@ final class NetworkMonitor {
         guard monitor == nil else { return }
         let m = NWPathMonitor()
         m.pathUpdateHandler = { [weak self] path in
+            NetworkPrice.current.update(path)
             Task { @MainActor in
                 guard let self else { return }
                 let connected = path.status == .satisfied

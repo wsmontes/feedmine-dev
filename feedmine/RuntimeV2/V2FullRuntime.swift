@@ -501,7 +501,11 @@ final class V2FullRuntime {
             transport: transport,
             rootDirectory: assetRoot,
             clock: clock,
-            readsPictures: { [sourceFacts] in sourceFacts.readsPictures() }
+            readsPictures: { [sourceFacts] in sourceFacts.readsPictures() },
+            // Nor is a short battery for pictures that may never be seen.
+            getsPicturesAhead: {
+                NetworkPrice.current.allowsGettingAhead && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
         )
         self.media = media
         self.coordinator = PublicationCoordinator(

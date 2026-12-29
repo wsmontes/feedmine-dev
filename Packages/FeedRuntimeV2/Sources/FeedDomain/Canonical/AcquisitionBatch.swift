@@ -251,6 +251,8 @@ public struct MediaCandidateClaim: Hashable, Sendable {
     public let mediaTypeHint: String?
     public let pixelWidth: Int?
     public let pixelHeight: Int?
+    /// How long a sound or a film lasts. Nil when the feed does not say, never zero.
+    public let durationSeconds: Int?
     public let position: Int
 
     public init(
@@ -259,6 +261,7 @@ public struct MediaCandidateClaim: Hashable, Sendable {
         mediaTypeHint: String? = nil,
         pixelWidth: Int? = nil,
         pixelHeight: Int? = nil,
+        durationSeconds: Int? = nil,
         position: Int = 0
     ) throws {
         guard !resourceURL.isEmpty else { throw AdmissionContractError.emptyMediaResourceURL }
@@ -268,6 +271,7 @@ public struct MediaCandidateClaim: Hashable, Sendable {
         self.mediaTypeHint = mediaTypeHint
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
+        self.durationSeconds = durationSeconds
         self.position = position
     }
 }

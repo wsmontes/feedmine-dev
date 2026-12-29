@@ -169,7 +169,7 @@ public struct SelectionSupplyRepository: Sendable {
 
             let memberships = try Self.memberships(recordIDs: recordIDs, in: database)
             let providers = try Self.primaryProviders(revisionIDs: revisionIDs, in: database)
-            let mediaRoles = try Self.mediaRoles(revisionIDs: revisionIDs, in: database)
+            let media = try Self.media(revisionIDs: revisionIDs, in: database)
 
             var candidates: [SupplyCandidate] = []
             for record in records {
@@ -193,7 +193,8 @@ public struct SelectionSupplyRepository: Sendable {
                         payloadDigestHex: record.row["payload_digest_hex"],
                         sourceKey: sourceKey,
                         providerKey: providers[record.revisionID],
-                        mediaRoles: mediaRoles[record.revisionID] ?? [],
+                        mediaRoles: media[record.revisionID]?.roles ?? [],
+                        durationSeconds: media[record.revisionID]?.seconds,
                         headline: record.row["headline"],
                         filterText: Self.filterText(
                             headline: record.row["headline"],
@@ -523,19 +524,25 @@ public struct SelectionSupplyRepository: Sendable {
         return result
     }
 
-    static func mediaRoles(revisionIDs: [Int64], in database: Database) throws -> [Int64: [MediaRole]] {
+    static func media(
+        revisionIDs: [Int64], in database: Database
+    ) throws -> [Int64: (roles: [MediaRole], seconds: Int?)] {
         guard !revisionIDs.isEmpty else { return [:] }
         let placeholders = Array(repeating: "?", count: revisionIDs.count).joined(separator: ", ")
         let rows = try Row.fetchAll(database, sql: """
-            SELECT DISTINCT origin_revision_id, role FROM media_candidate
+            SELECT origin_revision_id, role, MAX(duration_seconds) AS seconds FROM media_candidate
             WHERE origin_revision_id IN (\(placeholders))
+            GROUP BY origin_revision_id, role
             ORDER BY origin_revision_id, role
             """, arguments: StatementArguments(revisionIDs))
-        var result: [Int64: [MediaRole]] = [:]
+        var result: [Int64: (roles: [MediaRole], seconds: Int?)] = [:]
         for row in rows {
             let revisionID: Int64 = row["origin_revision_id"]
             guard let role = MediaRole(rawValue: row["role"]) else { continue }
-            result[revisionID, default: []].append(role)
+            var own = result[revisionID] ?? ([], nil)
+            own.roles.append(role)
+            own.seconds = [own.seconds, row["seconds"]].compactMap(\.self).max()
+            result[revisionID] = own
         }
         return result
     }

@@ -110,8 +110,10 @@ final class PictureFactsStoreTests: RuntimeV2TestCase {
                 db, sql: "EXPLAIN QUERY PLAN " + PictureFactsStore.latestPicturesSQL(count: 2), arguments: [1, 2, 1, 2]
             ).map { $0["detail"] as String }
         }
-        for table in ["source_membership", "selection_supply", "s", "sm", "m", "p", "a"] {
-            XCTAssertFalse(plan.contains { $0.hasPrefix("SCAN \(table)") && !$0.contains("INDEX") }, "\(plan)")
+        for table in ["source_membership", "sm", "s", "m", "p", "a", "l"] {
+            // To go through a whole index is to read every row too.
+            XCTAssertFalse(plan.contains { $0.hasPrefix("SCAN \(table)") }, "\(plan)")
+            XCTAssertTrue(plan.contains { $0.hasPrefix("SEARCH \(table) ") }, "\(table): \(plan)")
         }
     }
 

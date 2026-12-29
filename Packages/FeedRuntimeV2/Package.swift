@@ -112,6 +112,8 @@ let package = Package(
                 "FeedRuntime",
                 "FeedDomain",
                 "FeedStorage",
+                // One test goes from the text of a feed to a page made of it. A test-only edge.
+                "FeedConnectorSyndication",
                 // Selection fixtures write supply rows directly, so the test target names GRDB
                 // explicitly instead of relying on a transitive import through FeedStorage.
                 .product(name: "GRDB", package: "GRDB.swift"),

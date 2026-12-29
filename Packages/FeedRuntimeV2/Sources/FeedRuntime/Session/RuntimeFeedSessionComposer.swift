@@ -90,6 +90,16 @@ public protocol FeedCompositionMediaPreparing: Sendable {
 
     func readPictures(for ids: [OriginRevisionID], until deadline: ContinuousClock.Instant) async -> [OriginRevisionID: PictureFacts]
 
+    /// Waits until what `prepareMedia` got for an opening is measured. It gets nothing, and what is not measured by
+    /// then waits for the pictures of the next cards.
+    func finishReading(until deadline: ContinuousClock.Instant) async
+
+    /// Begins to get and measure these, the nearest first, and does not wait for them.
+    func startReading(_ ids: [OriginRevisionID]) async
+
+    /// Whether a picture that may never be shown is worth getting now.
+    func getsPicturesAhead() async -> Bool
+
     /// Gets the same ready for a page nobody asked for yet, so that `prepareMedia` finds it done.
     func prepareAhead(for sequence: EditorialSequence) async
 }
@@ -97,6 +107,9 @@ public protocol FeedCompositionMediaPreparing: Sendable {
 extension FeedCompositionMediaPreparing {
     public func prepareAhead(for sequence: EditorialSequence) async {}
     public func readPictures(for ids: [OriginRevisionID], until deadline: ContinuousClock.Instant) async -> [OriginRevisionID: PictureFacts] { [:] }
+    public func finishReading(until deadline: ContinuousClock.Instant) async {}
+    public func startReading(_ ids: [OriginRevisionID]) async {}
+    public func getsPicturesAhead() async -> Bool { true }
 }
 
 public enum FeedSessionComposerError: Error, Equatable, Sendable {
@@ -195,12 +208,22 @@ private actor CompositionLedger {
     private var searches: [String: [Int: LaneSearch]] = [:]
     private var leads: [String: PageLayoutStep.Lead] = [:]
     private var openings: [String: EditionID] = [:]
+    private var pictures: Task<Void, Never>?
 
     func record(context: String, lead: PageLayoutStep.Lead) { leads[context] = lead }
     func lead(context: String) -> PageLayoutStep.Lead? { leads[context] }
     /// The edition whose opening left stories for the cards that follow it, until those are out.
     func record(context: String, openingWithMore edition: EditionID?) { openings[context] = edition }
     func openingWithMore(context: String) -> EditionID? { openings[context] }
+
+    /// The pictures of the cards after the last opening are being asked for.
+    func record(pictures task: Task<Void, Never>) { pictures = task }
+    func picturesAsked() async { await pictures?.value }
+    /// Another page opens: those of the one before are not wanted.
+    func dropPictures() {
+        pictures?.cancel()
+        pictures = nil
+    }
 
     func record(context: String, supplyGeneration: UInt64, editionID: EditionID) {
         generation[context] = supplyGeneration
@@ -620,24 +643,44 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let firstPage = reason != .replenishment
         let sequence: EditorialSequence
         var lead: PageLayoutStep.Lead?
+        let pages = PageLayoutStep(
+            database: database, repository: repository, media: media, kind: kind, source: sourceInfo
+        )
+        /// The pictures of an opening, got before its pages are made.
+        var pictures: [PublishedCardMediaPlan]?
         if composes {
             let limit = input.plan.budget.cardLimit
+            let size = firstPage ? min(limit, openingCards ?? 5, 5) : limit
+            let batch = sequencer.sequence(
+                draft: draft, plan: input.plan, history: past.history, isArranged: recipe != nil
+            )
             let before: PageLayoutStep.Lead
             if let known = await ledger.lead(context: view) {
                 before = known
             } else {
                 before = recipe.map { PageLayoutStep.lead(of: $0.recipe, published: past.lanes) } ?? [:]
             }
-            let laid = try await PageLayoutStep(
-                database: database, repository: repository, media: media, kind: kind, source: sourceInfo
-            ).lay(
-                candidates,
-                batch: sequencer.sequence(
-                    draft: draft, plan: input.plan, history: past.history, isArranged: recipe != nil
-                ),
-                in: editionID, start: token.tail.nextAbsoluteOrdinal,
-                limit: firstPage ? min(limit, openingCards ?? 5, 5) : limit,
-                opening: firstPage, look: input.look, recipe: recipe?.recipe, lead: before
+            if firstPage {
+                await ledger.dropPictures()
+                if let media {
+                    pictures = await media.prepareMedia(for: EditorialSequence(
+                        context: candidates.context, editorialRevision: candidates.editorialRevision,
+                        seed: candidates.seed, status: batch.status, cards: Array(candidates.cards.prefix(size)),
+                        counts: batch.counts, relaxations: batch.relaxations, isOpening: true
+                    ), at: at)
+                    try Task.checkCancellation()
+                    let deadline = ContinuousClock.now + PageLayoutStep.patienceOfOpening
+                    _ = await PageLayoutStep.value(before: deadline) { await media.finishReading(until: deadline) }
+                }
+            } else if isAfterOpening {
+                // What was asked for then goes first, or it would take the place of what is asked now.
+                await ledger.picturesAsked()
+            }
+            let laid = try await pages.lay(
+                candidates, batch: batch, in: editionID, start: token.tail.nextAbsoluteOrdinal, limit: size,
+                opening: firstPage,
+                patience: isAfterOpening ? PageLayoutStep.patienceAfterOpening : PageLayoutStep.patience,
+                look: input.look, recipe: recipe?.recipe, lead: before
             )
             (sequence, lead) = (laid.sequence, laid.lead)
         } else if firstPage, !candidates.isOpening {
@@ -670,7 +713,13 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         //    A new page does not wait for the pictures of the cards below the fold: it opens with the first
         //    ones, and the refill that follows brings the others, chosen here and already being prepared.
         let parts = composes || reason == .replenishment ? [sequence] : openingCards.map(sequence.parts) ?? [sequence]
-        let mediaPlans = await media?.prepareMedia(for: parts[0], at: at) ?? []
+        let mediaPlans: [PublishedCardMediaPlan]
+        if let pictures {
+            let shown = Set(sequence.cards.map(\.choice.originRevisionID))
+            mediaPlans = pictures.filter { shown.contains($0.originRevisionID) }
+        } else {
+            mediaPlans = await media?.prepareMedia(for: parts[0], at: at) ?? []
+        }
         try Task.checkCancellation()
 
         // 7. Append. `nothingToPublish` is not a failure: an edition whose supply is short publishes
@@ -693,6 +742,15 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
             throw FeedSessionComposerError.alreadyInFlight(edition)
         case .failed(let failure):
             throw FeedSessionComposerError.publicationFailed(failure.description)
+        }
+
+        if composes, firstPage, media != nil {
+            let shown = Set(sequence.cards.map(\.choice.originRecordID))
+            let next = candidates.cards.map(\.choice).filter { !shown.contains($0.originRecordID) }
+            if !next.isEmpty {
+                let limit = input.plan.budget.cardLimit
+                await ledger.record(pictures: Task { await pages.startReading(next, limit: limit) })
+            }
         }
 
         // 8. Read back what is now durable: the edition row after the commit and the cards this

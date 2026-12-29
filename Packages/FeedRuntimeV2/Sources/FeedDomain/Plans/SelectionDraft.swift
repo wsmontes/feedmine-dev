@@ -174,6 +174,8 @@ public struct SupplyCandidate: Hashable, Sendable {
     public let providerKey: ProviderStableKey?
     /// Distinct media roles the revision declares, sorted (plan §6 canonical group).
     public let mediaRoles: [MediaRole]
+    /// How long its sound or film lasts, when the feed says so.
+    public let durationSeconds: Int?
     /// The declared headline alone, for a rule that reads titles and not summaries.
     public let headline: String?
     /// Headline plus summary, the text a keyword filter or preference matches (never the body).
@@ -192,6 +194,7 @@ public struct SupplyCandidate: Hashable, Sendable {
         sourceKey: EditorialSourceKey,
         providerKey: ProviderStableKey?,
         mediaRoles: [MediaRole],
+        durationSeconds: Int? = nil,
         headline: String? = nil,
         filterText: String,
         observedAt: Date,
@@ -206,6 +209,7 @@ public struct SupplyCandidate: Hashable, Sendable {
         self.sourceKey = sourceKey
         self.providerKey = providerKey
         self.mediaRoles = mediaRoles.sorted { $0.rawValue < $1.rawValue }
+        self.durationSeconds = durationSeconds
         self.headline = headline
         self.filterText = filterText
         self.observedAt = observedAt

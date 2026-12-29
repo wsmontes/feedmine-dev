@@ -168,6 +168,9 @@ struct PreparedCondition: Sendable {
 
     func holds(for story: StoryFacts, called: [String]) -> Bool { answer(for: story, called: called) == true }
 
+    /// Whether it holds, or still may when the picture is known.
+    func mayHold(for story: StoryFacts, called: [String]) -> Bool { answer(for: story, called: called) != false }
+
     /// Nil when it depends on something of the picture that is not known yet.
     private func answer(for story: StoryFacts, called: [String]) -> Bool? {
         guard names.isEmpty || called.contains(where: names.contains), condition.matchesFields(of: story)

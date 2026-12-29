@@ -74,4 +74,21 @@ final class PictureErrandsTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
         await slow.release(6...7)
     }
+
+    /// The cards of a page get their own pictures, and an opening wants no others before it.
+    func testWhatSomebodyElseGetsIsNotAskedFor() async throws {
+        let pictures = Pictures(), errands = PictureErrands(together: 2)
+        await errands.start(try ids(1...8)) { await pictures.read($0) }
+        try await Task.sleep(for: .milliseconds(50))
+        await errands.leave(try ids(1...4))
+        await pictures.release(1...8)
+        try await Task.sleep(for: .milliseconds(50))
+        var started = await pictures.started
+        XCTAssertEqual(started, [1, 2, 5, 6])
+        await errands.leaveAll()
+        await pictures.release(1...8)
+        try await Task.sleep(for: .milliseconds(50))
+        started = await pictures.started
+        XCTAssertEqual(started, [1, 2, 5, 6])
+    }
 }

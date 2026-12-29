@@ -195,7 +195,8 @@ public enum RuntimeMigrations {
         },
 
         // Which picture a story is drawn with, known before it is published. No digest: it was looked at, and it is
-        // an icon. And how far down the edition each page starts, so that nobody adds up the ones above it.
+        // an icon. How far down the edition each page starts, so that nobody adds up the ones above it. And how long
+        // a sound or a film lasts, for the feeds that say so.
         MigrationStep(identifier: "v13_story_picture") { database in
             try database.execute(sql: """
                 CREATE TABLE story_picture (
@@ -203,6 +204,8 @@ public enum RuntimeMigrations {
                     content_digest TEXT
                 );
                 ALTER TABLE published_card ADD COLUMN page_screens REAL;
+                ALTER TABLE media_candidate ADD COLUMN duration_seconds INTEGER
+                    CHECK (duration_seconds IS NULL OR duration_seconds > 0);
                 """)
         },
     ]

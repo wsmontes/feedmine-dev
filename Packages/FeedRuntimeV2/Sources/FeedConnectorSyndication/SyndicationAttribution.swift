@@ -81,6 +81,8 @@ public enum SyndicationAttribution {
 
     static func mediaCandidates(_ item: RSSFeedItem, channelCover: String? = nil) -> [MediaCandidateClaim] {
         var candidates: [MediaCandidateClaim] = []
+        // Said of the episode, wherever its sound is declared.
+        let length = item.iTunes?.iTunesDuration.flatMap { Int(exactly: $0.rounded()) }
         if let enclosure = item.enclosure?.attributes {
             append(
                 role: mediaRole(mediaType: enclosure.type, medium: nil),
@@ -88,10 +90,11 @@ public enum SyndicationAttribution {
                 mediaTypeHint: enclosure.type,
                 pixelWidth: nil,
                 pixelHeight: nil,
+                seconds: length,
                 to: &candidates
             )
         }
-        append(contentsOf: item.media, to: &candidates)
+        append(contentsOf: item.media, lasting: length, to: &candidates)
         if let href = item.iTunes?.iTunesImage?.attributes?.href {
             append(role: .poster, url: href, mediaTypeHint: nil, pixelWidth: nil, pixelHeight: nil, to: &candidates)
         }
@@ -207,6 +210,7 @@ public enum SyndicationAttribution {
 
     private static func append(
         contentsOf media: MediaNamespace?,
+        lasting length: Int? = nil,
         to candidates: inout [MediaCandidateClaim]
     ) {
         guard let media else { return }
@@ -217,6 +221,7 @@ public enum SyndicationAttribution {
                 mediaTypeHint: content.attributes?.type,
                 pixelWidth: positive(content.attributes?.width),
                 pixelHeight: positive(content.attributes?.height),
+                seconds: positive(content.attributes?.duration) ?? length,
                 to: &candidates
             )
         }
@@ -241,11 +246,21 @@ public enum SyndicationAttribution {
         mediaTypeHint: String?,
         pixelWidth: Int?,
         pixelHeight: Int?,
+        seconds: Int? = nil,
         to candidates: inout [MediaCandidateClaim]
     ) {
         guard let role, let url, !url.isEmpty else { return }
         if [.image, .poster, .thumbnail].contains(role), isAvatarOrIcon(url) { return }
-        if candidates.contains(where: { $0.role == role && $0.resourceURL == url }) { return }
+        let seconds = [.audio, .video].contains(role) ? positive(seconds) : nil
+        if let same = candidates.firstIndex(where: { $0.role == role && $0.resourceURL == url }) {
+            // The same sound declared again may be the one that says how long it is.
+            let known = candidates[same]
+            if known.durationSeconds == nil, let seconds, let longer = try? MediaCandidateClaim(
+                role: role, resourceURL: url, mediaTypeHint: known.mediaTypeHint, pixelWidth: known.pixelWidth,
+                pixelHeight: known.pixelHeight, durationSeconds: seconds, position: known.position
+            ) { candidates[same] = longer }
+            return
+        }
         let position = candidates.reduce(0) { $0 + ($1.role == role ? 1 : 0) }
         guard let candidate = try? MediaCandidateClaim(
             role: role,
@@ -253,6 +268,7 @@ public enum SyndicationAttribution {
             mediaTypeHint: mediaTypeHint,
             pixelWidth: pixelWidth,
             pixelHeight: pixelHeight,
+            durationSeconds: seconds,
             position: position
         ) else { return }
         candidates.append(candidate)

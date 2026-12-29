@@ -1736,16 +1736,23 @@ final class PicturesOfPagesTests: XCTestCase {
         private(set) var asked: [String] = []
         private let pictures: [String: Data]
         private let delay: Duration
+        /// How many of the first answers are failures.
+        private var failures: Int
 
-        init(_ pictures: [String: Data], delay: Duration = .zero) {
+        init(_ pictures: [String: Data], delay: Duration = .zero, failures: Int = 0) {
             self.pictures = pictures
             self.delay = delay
+            self.failures = failures
         }
 
         func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let url = try XCTUnwrap(request.url)
             asked.append(url.lastPathComponent)
             if delay > .zero { try await Task.sleep(for: delay) }
+            if failures > 0 {
+                failures -= 1
+                throw URLError(.networkConnectionLost)
+            }
             let body = pictures[url.lastPathComponent]
             let response = try XCTUnwrap(HTTPURLResponse(
                 url: url, statusCode: body == nil ? 404 : 200, httpVersion: "HTTP/1.1",
@@ -1804,14 +1811,16 @@ final class PicturesOfPagesTests: XCTestCase {
         }
     }
 
-    private func pipeline(_ site: Site, reads: Bool = true) -> V2MediaPipeline {
+    private func pipeline(
+        _ site: Site, reads: Bool = true, ahead: @escaping @Sendable () -> Bool = { true }
+    ) -> V2MediaPipeline {
         V2MediaPipeline(
             database: database, transport: site, rootDirectory: directory.appending(path: "media"),
-            clock: SystemEditorialClock(), readsPictures: { reads }
+            clock: SystemEditorialClock(), readsPictures: { reads }, getsPicturesAhead: ahead
         )
     }
 
-    private func sequence(_ stories: [OriginRevisionID]) throws -> EditorialSequence {
+    private func sequence(_ stories: [OriginRevisionID], isOpening: Bool = false) throws -> EditorialSequence {
         EditorialSequence(
             context: try MainFeedPlan.plan(MainFeedPlan.Inputs(scopeKey: "test")).context,
             editorialRevision: try EditorialRevision(
@@ -1844,7 +1853,7 @@ final class PicturesOfPagesTests: XCTestCase {
             counts: EditorialSequenceCounts(
                 clustersCollapsed: 0, repetitionsSuppressed: 0, unseenSuppressed: 0, quotaDeferred: 0, quotaAdmitted: 0
             ),
-            relaxations: []
+            relaxations: [], isOpening: isOpening
         )
     }
 
@@ -1894,6 +1903,77 @@ final class PicturesOfPagesTests: XCTestCase {
         _ = await media.preparer.prepareMedia(for: try sequence(stories), at: .now)
         let asked = await site.asked
         XCTAssertEqual(asked.count, 7)
+    }
+
+    /// The page did not wait, and its own cards want pictures that are on their way or still in the queue.
+    func testThePicturesOfThePageItselfAreAskedForOnce() async throws {
+        let names = (0..<12).map { "own\($0)" }
+        let site = Site(
+            Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, picture(600 + CGFloat($0) * 10, .green)) }),
+            delay: .milliseconds(200)
+        )
+        let media = pipeline(site)
+        let stories = try names.map(story)
+        _ = await media.preparer.readPictures(for: stories, until: .now + .milliseconds(60))
+        // From the end of the queue, too.
+        let plans = await media.preparer.prepareMedia(for: try sequence(stories.reversed()), at: .now)
+        XCTAssertEqual(plans.count { if case .prepared? = $0.entries.first { true } else { false } }, 12)
+        try await Task.sleep(for: .milliseconds(500))
+        let asked = await site.asked
+        XCTAssertEqual(asked.sorted(), names.sorted())
+    }
+
+    /// A site that fails once may answer the next time.
+    func testAFailureIsNotRemembered() async throws {
+        let site = Site(["photo": picture(900, .red)], failures: 1)
+        let media = pipeline(site)
+        let photo = try story("photo")
+        let first = await media.preparer.readPictures(for: [photo], until: .now + .seconds(20))
+        XCTAssertTrue(first.isEmpty)
+        let second = await media.preparer.readPictures(for: [photo], until: .now + .seconds(20))
+        XCTAssertEqual(second[photo]?.width, 900)
+        let asked = await site.asked
+        XCTAssertEqual(asked.count, 2)
+    }
+
+    /// The opening gets its own pictures and no other, and they are measured when its pages are made.
+    func testTheOpeningGetsOnlyItsOwnPictures() async throws {
+        let names = (0..<12).map { "first\($0)" }
+        let site = Site(
+            Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, picture(600 + CGFloat($0) * 10, .green)) }),
+            delay: .milliseconds(100)
+        )
+        let media = pipeline(site)
+        let stories = try names.map(story)
+        // Another feed left these in the queue.
+        await media.preparer.startReading(Array(stories[5...]))
+        let opening = Array(stories[..<5])
+        _ = await media.preparer.prepareMedia(for: try sequence(opening, isOpening: true), at: .now)
+        await media.preparer.finishReading(until: .now + .seconds(20))
+        XCTAssertEqual(try PictureFactsStore(database: database).pictures(for: opening).facts.count, 5)
+        try await Task.sleep(for: .milliseconds(300))
+        let asked = await site.asked
+        XCTAssertEqual(Set(asked), Set(names[..<9]), "the four on their way, and none after them")
+        XCTAssertEqual(asked.count, 9)
+    }
+
+    private struct Path: PricedPath {
+        var isConstrained = false
+        var isExpensive = false
+    }
+
+    func testPicturesAheadDependOnWhatTheNetworkCosts() async throws {
+        let price = NetworkPrice()
+        let media = pipeline(Site([:]), ahead: { price.allowsGettingAhead })
+        var allowed = await media.preparer.getsPicturesAhead()
+        XCTAssertFalse(allowed, "nobody knows yet")
+        for (path, expected) in [
+            (Path(), true), (Path(isConstrained: true), false), (Path(isExpensive: true), false), (Path(), true),
+        ] {
+            price.update(path)
+            allowed = await media.preparer.getsPicturesAhead()
+            XCTAssertEqual(allowed, expected, "\(path)")
+        }
     }
 
     /// Cards have nothing to choose, so nothing is downloaded, measured or written down for them.

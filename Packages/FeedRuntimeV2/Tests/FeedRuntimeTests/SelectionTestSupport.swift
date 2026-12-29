@@ -206,6 +206,15 @@ class SelectionTestCase: XCTestCase {
                 interactionOffers: []
             )
         }
+        return try admit(observations, batchID: identifier, into: runtime)
+    }
+
+    /// Admits what a connector made, as it made it.
+    @discardableResult
+    func admit(
+        _ observations: [AcquisitionObservation], batchID identifier: String, into runtime: SelectionRuntime? = nil
+    ) throws -> AdmissionReceipt {
+        let runtime: SelectionRuntime = runtime ?? primary
         let snapshot = try XCTUnwrap(
             try runtime.targetStore.snapshot(for: runtime.targetID, in: runtime.database)
         )

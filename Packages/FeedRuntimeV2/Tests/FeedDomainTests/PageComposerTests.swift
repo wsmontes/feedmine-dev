@@ -758,6 +758,32 @@ final class PageComposerTests: XCTestCase {
         XCTAssertEqual(Set(compose(many).map(\.form.key)), ["card"])
     }
 
+    /// Nobody can say yet that such a rule has no stories.
+    func testARuleThatWaitsForPicturesIsNotWithoutStories() {
+        func unmet(_ rule: FeedLook.Rule, isUnread: Bool) -> [[Int]] {
+            var look = FeedLook.magazine
+            look.rules = [rule]
+            return compose((1...30).map {
+                StoryFacts(
+                    id: $0, source: "s\($0)", media: "text", title: "A title", pictureIsUnread: isUnread, look: look
+                )
+            }).map(\.unmetRules)
+        }
+        let rules: [FeedLook.Rule] = [
+            .init(when: .init(shows: ["food"]), use: ["quiet-photo"]),
+            .init(when: .init(picture: ["own"]), use: ["mural"]),
+            // The stories are these, and the form needs a picture.
+            .init(when: .init(media: ["text"]), use: ["quiet-photo"]),
+        ]
+        for rule in rules {
+            XCTAssertTrue(unmet(rule, isUnread: true).allSatisfy(\.isEmpty), "\(rule)")
+            XCTAssertTrue(unmet(rule, isUnread: false).allSatisfy { $0 == [0] }, "\(rule)")
+        }
+        // No picture will make these audio.
+        let sound = FeedLook.Rule(when: .init(media: ["audio"], shows: ["food"]), use: ["quiet-photo"])
+        XCTAssertTrue(unmet(sound, isUnread: true).allSatisfy { $0 == [0] })
+    }
+
     /// The lanes say how many, the pages say which.
     func testThePagesTakeWhatEachLaneMayGive() {
         let stories = (1...60).map { story($0, picture: $0 % 3 == 0 ? photo() : nil) }

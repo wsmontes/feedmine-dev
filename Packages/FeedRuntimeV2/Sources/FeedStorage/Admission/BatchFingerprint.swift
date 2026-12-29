@@ -119,6 +119,10 @@ enum BatchFingerprint {
         data.append(CanonicalEncoding.optionalNumber(candidate.pixelWidth.map { UInt64($0) }))
         data.append(CanonicalEncoding.optionalNumber(candidate.pixelHeight.map { UInt64($0) }))
         data.append(CanonicalEncoding.number(UInt64(candidate.position)))
+        // Only when said, so that a page of before this was read is still the same page.
+        if let seconds = candidate.durationSeconds {
+            data.append(CanonicalEncoding.number(UInt64(max(0, seconds))))
+        }
         return data
     }
 

@@ -637,8 +637,8 @@ extension AdmissionEngine {
             try database.execute(sql: """
                 INSERT INTO media_candidate (
                     origin_record_id, origin_revision_id, role, resource_url, media_type_hint,
-                    pixel_width, pixel_height, position, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+                    pixel_width, pixel_height, duration_seconds, position, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
                 """, arguments: [
                 recordID,
                 revisionID,
@@ -647,6 +647,7 @@ extension AdmissionEngine {
                 candidate.mediaTypeHint,
                 candidate.pixelWidth,
                 candidate.pixelHeight,
+                candidate.durationSeconds,
                 candidate.position,
                 createdAt,
             ])

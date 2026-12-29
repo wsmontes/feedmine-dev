@@ -242,13 +242,23 @@ struct PageMaterial {
         return Candidate(look: look, choice: card, stories: [head], asked: 0)
     }
 
-    /// The rules, by their place in the look, that a page could still be made for, however far the stories are.
+    /// The rules, by their place in the look, that a page could still be made for, however far the stories are. Those of
+    /// stories whose picture nobody measured count, published or not: such a rule only did not know them in time.
     mutating func rulesWithMaterial(of look: Int) -> Set<Int> {
         if let last = queue.last { read(through: last) }
         let prepared = looks[look]
-        return Set(pools(of: look, in: queue[...]).flatMap(\.asked).compactMap { story in
+        var rules = Set(pools(of: look, in: queue[...]).flatMap(\.asked).compactMap { story in
             readings[story].rule.map { prepared.rules[$0].index }
         })
+        for (story, reading) in zip(stories, readings) where reading.look == look && story.pictureIsUnread {
+            let called = story.plainNames
+            // The first rule that holds takes the story, and those before it may still.
+            for rule in prepared.rules.prefix((reading.rule ?? prepared.rules.count) + 1)
+            where !rules.contains(rule.index) && rule.when.mayHold(for: story, called: called) {
+                rules.insert(rule.index)
+            }
+        }
+        return rules
     }
 
     /// The rules, by their place in the look, that this page is for.

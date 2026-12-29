@@ -29,7 +29,8 @@ struct V2MediaPipeline: Sendable {
         transport: any HTTPTransport,
         rootDirectory: URL,
         clock: any EditorialClock,
-        readsPictures: @escaping @Sendable () -> Bool = { false }
+        readsPictures: @escaping @Sendable () -> Bool = { false },
+        getsPicturesAhead: @escaping @Sendable () -> Bool = { true }
     ) {
         let assets = LocalAssetStore(rootDirectory: rootDirectory)
         let cache = DecodedImageCache(
@@ -94,7 +95,8 @@ struct V2MediaPipeline: Sendable {
             publication: PublicationRepository(database: database),
             preparation: preparation,
             assets: assets,
-            clock: clock
+            clock: clock,
+            getsAhead: getsPicturesAhead
         )
     }
 
@@ -173,10 +175,24 @@ private final class DrawnImages: @unchecked Sendable {
     }
 }
 
-/// The pictures the opening read without asking what they show.
+/// The pictures the opening read without asking what they show, or did not read in time.
 private final class HalfReadPictures: @unchecked Sendable {
     private let lock = NSLock()
     private var ids: [AssetVersionID] = []
+    private var openings = 0
+    private var isOver = true
+
+    /// Another opening waits for its pictures.
+    func begin() {
+        lock.withLock {
+            openings += 1
+            isOver = false
+        }
+    }
+    var opening: Int { lock.withLock { openings } }
+    /// Unless another began meanwhile.
+    func end(_ opening: Int) { lock.withLock { if opening == openings { isOver = true } } }
+    var isOpeningOver: Bool { lock.withLock { isOver } }
 
     func add(_ id: AssetVersionID) { lock.withLock { ids.append(id) } }
     func take() -> [AssetVersionID] {
@@ -212,6 +228,23 @@ private struct PictureReadings: Sendable {
         }
     }
 
+    func beginOpening() { if enabled() { halfRead.begin() } }
+
+    /// Waits for the pictures of the opening. After `deadline` those not read yet are left to `complete`, for the next
+    /// cards are the ones that wait.
+    func finishOpening(until deadline: ContinuousClock.Instant) async {
+        guard enabled() else { return }
+        let opening = halfRead.opening
+        let clock = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            halfRead.end(opening)
+        }
+        // The reader looks at an empty screen meanwhile.
+        await withCheckedContinuation { done in Self.queue.async(qos: .userInitiated) { done.resume() } }
+        clock.cancel()
+        halfRead.end(opening)
+    }
+
     /// - Parameter story: whose picture it is. The next pages find what is measured here by it.
     func offer(_ id: AssetVersionID, of story: OriginRevisionID? = nil, classify: Bool) {
         guard enabled() else { return }
@@ -219,6 +252,7 @@ private struct PictureReadings: Sendable {
             autoreleasepool {
                 guard enabled() else { return }
                 if let story { try? store.link(story, to: id.contentDigest.hex) }
+                if !classify, halfRead.isOpeningOver { return halfRead.add(id) }
                 _ = self.readNow(id, classify: classify)
             }
         }
@@ -321,38 +355,101 @@ private struct V2MediaWorkLimiter: MediaWorkLimiter {
 
 /// The pictures got ready for cards no page has asked for yet, each until one does.
 private actor PicturesAhead {
-    private var plans: [OriginRevisionID: Task<PublishedCardMediaPlan, Never>] = [:]
+    private struct Entry {
+        let number: Int
+        let task: Task<PublishedCardMediaPlan, Never>
+        /// Once it is here.
+        var plan: PublishedCardMediaPlan?
+    }
+
+    private var entries: [OriginRevisionID: Entry] = [:]
     private var order: [OriginRevisionID] = []
+    private var last = 0
     /// The first cards of each filter, twice over.
     static let ofEachFilter = 40
     /// All that two batches of a feed of pages look at.
     static let ofThePages = 120
 
     private let limit: Int
+    private let isStillStored: @Sendable (PublishedCardMediaPlan) -> Bool
 
-    init(limit: Int) { self.limit = limit }
+    init(limit: Int, isStillStored: @escaping @Sendable (PublishedCardMediaPlan) -> Bool) {
+        self.limit = limit
+        self.isStillStored = isStillStored
+    }
 
+    /// The one on its way or already here, or another when that one is of no use any more: a site that failed once
+    /// is asked again.
     @discardableResult
     func start(
         _ revision: OriginRevisionID, _ work: @escaping @Sendable () async -> PublishedCardMediaPlan
     ) -> Task<PublishedCardMediaPlan, Never> {
-        if let plan = plans[revision] { return plan }
-        let plan = Task(priority: .utility, operation: work)
-        plans[revision] = plan
+        if let known = known(revision) { return known }
+        let task = begin(revision, priority: .utility, work)
         order.append(revision)
-        while order.count > limit { plans.removeValue(forKey: order.removeFirst())?.cancel() }
+        while order.count > limit { entries.removeValue(forKey: order.removeFirst())?.task.cancel() }
+        return task
+    }
+
+    /// For a card of the page itself: joins what is on its way, or gets it. Whoever wants the same picture meanwhile
+    /// finds it here, and nobody after that.
+    func get(
+        _ revision: OriginRevisionID, _ work: @escaping @Sendable () async -> PublishedCardMediaPlan
+    ) async -> PublishedCardMediaPlan {
+        order.removeAll { $0 == revision }
+        if let known = known(revision) {
+            let plan = await known.value
+            if isStillStored(plan) || Task.isCancelled {
+                entries[revision] = nil
+                return plan
+            }
+        }
+        // One that another card began after the failure is joined, and not doubted again.
+        if let known = known(revision) { return await known.value }
+        let task = begin(revision, priority: nil, work)
+        let plan = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        entries[revision] = nil
         return plan
     }
 
     /// Waits for one still on its way.
     func take(_ revision: OriginRevisionID) async -> PublishedCardMediaPlan? {
-        guard let task = plans.removeValue(forKey: revision) else { return nil }
+        guard let entry = entries.removeValue(forKey: revision) else { return nil }
         order.removeAll { $0 == revision }
-        return await task.value
+        return await entry.task.value
     }
 
     func settle() async {
-        for task in Array(plans.values) { _ = await task.value }
+        for entry in Array(entries.values) { _ = await entry.task.value }
+    }
+
+    private func known(_ revision: OriginRevisionID) -> Task<PublishedCardMediaPlan, Never>? {
+        guard let entry = entries[revision] else { return nil }
+        if let plan = entry.plan, !isStillStored(plan) {
+            entries[revision] = nil
+            order.removeAll { $0 == revision }
+            return nil
+        }
+        return entry.task
+    }
+
+    private func begin(
+        _ revision: OriginRevisionID, priority: TaskPriority?,
+        _ work: @escaping @Sendable () async -> PublishedCardMediaPlan
+    ) -> Task<PublishedCardMediaPlan, Never> {
+        last += 1
+        let number = last
+        let task = Task(priority: priority) {
+            let plan = await work()
+            finished(revision, number, with: plan)
+            return plan
+        }
+        entries[revision] = Entry(number: number, task: task)
+        return task
+    }
+
+    private func finished(_ revision: OriginRevisionID, _ number: Int, with plan: PublishedCardMediaPlan) {
+        if entries[revision]?.number == number { entries[revision]?.plan = plan }
     }
 }
 
@@ -367,12 +464,13 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     private let preparation: MediaPreparation
     private let assets: LocalAssetStore
     private let clock: any EditorialClock
-    private let ahead = PicturesAhead(limit: PicturesAhead.ofEachFilter)
-    /// Those the pages looked at to choose among them.
-    private let nearby = PicturesAhead(limit: PicturesAhead.ofThePages)
+    private let ahead: PicturesAhead
+    /// Those the pages looked at to choose among them, and those of the cards being got ready.
+    private let nearby: PicturesAhead
     /// Fewer than the downloads allowed at once, so that the cards of the page itself never wait behind these.
     private let errands = PictureErrands(together: 4)
     private let readings: PictureReadings
+    private let getsAhead: @Sendable () -> Bool
 
     /// How long one page may wait for its pictures.
     private static let timeAllowed: TimeInterval = 6
@@ -387,8 +485,13 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         publication: PublicationRepository,
         preparation: MediaPreparation,
         assets: LocalAssetStore,
-        clock: any EditorialClock
+        clock: any EditorialClock,
+        getsAhead: @escaping @Sendable () -> Bool
     ) {
+        let isStillStored: @Sendable (PublishedCardMediaPlan) -> Bool = { Self.isStillStored($0, in: assets) }
+        ahead = PicturesAhead(limit: PicturesAhead.ofEachFilter, isStillStored: isStillStored)
+        nearby = PicturesAhead(limit: PicturesAhead.ofThePages, isStillStored: isStillStored)
+        self.getsAhead = getsAhead
         self.readings = readings
         self.candidates = candidates
         self.publication = publication
@@ -405,6 +508,12 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
         // between, and a slow feed would leave its cards no time and the stand-in artwork for good.
         let deadline = clock.now.addingTimeInterval(Self.timeAllowed)
         let classify = !sequence.isOpening
+        if sequence.isOpening {
+            await errands.leaveAll()
+            readings.beginOpening()
+        } else {
+            await errands.leave(sequence.cards.map(\.choice.originRevisionID))
+        }
         FeedMetrics.stopwatch("photos begin")
         defer {
             FeedMetrics.stopwatch("photos end")
@@ -414,9 +523,12 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
             for card in sequence.cards {
                 group.addTask {
                     let revision = card.choice.originRevisionID
-                    if let ready = await ahead.take(revision), isStillStored(ready) { return (card.ordinal, ready) }
-                    if let ready = await nearby.take(revision), isStillStored(ready) { return (card.ordinal, ready) }
-                    return (card.ordinal, await plan(revision: revision, deadline: deadline, classify: classify))
+                    if let ready = await ahead.take(revision), Self.isStillStored(ready, in: assets) {
+                        return (card.ordinal, ready)
+                    }
+                    return (card.ordinal, await nearby.get(revision) {
+                        await plan(revision: revision, deadline: deadline, classify: classify)
+                    })
                 }
             }
 
@@ -434,21 +546,34 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     ) async -> [OriginRevisionID: PictureFacts] {
         guard readings.enabled() else { return [:] }
         // The answer still has to get there.
-        return await errands.read(ids, until: deadline - .milliseconds(20)) { revision in
-            guard readings.enabled() else { return nil }
-            let end = clock.now.addingTimeInterval(Self.timeAllowed)
-            // The very picture the card is published with, if it is.
-            let ready = await nearby.start(revision) {
-                await plan(revision: revision, deadline: end, classify: true)
-            }.value
-            guard let asset = ready.entries.lazy.compactMap({ entry -> PublishedAssetRequest? in
-                if case .prepared(let asset) = entry { asset } else { nil }
-            }).first,
-                let digest = try? LocalAssetStore.digest(hex: asset.contentDigest),
-                let recipe = try? MediaRecipeVersion(asset.recipeVersion)
-            else { return nil }
-            return await readings.read(AssetVersionID(contentDigest: digest, recipeVersion: recipe), classify: true)
-        }
+        return await errands.read(ids, until: deadline - .milliseconds(20)) { await read($0) }
+    }
+
+    func startReading(_ ids: [OriginRevisionID]) async {
+        guard readings.enabled() else { return }
+        await errands.start(ids) { await read($0) }
+    }
+
+    func finishReading(until deadline: ContinuousClock.Instant) async {
+        await readings.finishOpening(until: deadline)
+    }
+
+    func getsPicturesAhead() async -> Bool { getsAhead() }
+
+    private func read(_ revision: OriginRevisionID) async -> PictureFacts? {
+        guard readings.enabled() else { return nil }
+        let end = clock.now.addingTimeInterval(Self.timeAllowed)
+        // The very picture the card is published with, if it is.
+        let ready = await nearby.start(revision) {
+            await plan(revision: revision, deadline: end, classify: true)
+        }.value
+        guard let asset = ready.entries.lazy.compactMap({ entry -> PublishedAssetRequest? in
+            if case .prepared(let asset) = entry { asset } else { nil }
+        }).first,
+            let digest = try? LocalAssetStore.digest(hex: asset.contentDigest),
+            let recipe = try? MediaRecipeVersion(asset.recipeVersion)
+        else { return nil }
+        return await readings.read(AssetVersionID(contentDigest: digest, recipeVersion: recipe), classify: true)
     }
 
     func prepareAhead(for sequence: EditorialSequence) async {
@@ -461,7 +586,7 @@ struct V2MediaPreparer: FeedCompositionMediaPreparing {
     }
 
     /// A picture nobody showed may be cleared before its card comes.
-    private func isStillStored(_ plan: PublishedCardMediaPlan) -> Bool {
+    private static func isStillStored(_ plan: PublishedCardMediaPlan, in assets: LocalAssetStore) -> Bool {
         plan.entries.allSatisfy { entry in
             switch entry {
             case .noMedia: return true
