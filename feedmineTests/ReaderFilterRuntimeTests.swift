@@ -880,6 +880,14 @@ final class ReaderFilterRuntimeTests: XCTestCase {
         XCTAssertEqual(open.plan.editorialRevision, page.editorialRevision)
     }
 
+    func testUndeterminedLanguageIsNotALanguageOfTheRecipe() {
+        let unknown = source("https://example.test/missing", language: "und")
+        let stated = source("https://example.test/known", language: "pt-BR")
+        let converted = RecipeCatalogue.sources([unknown, stated], withStyles: false)
+        XCTAssertNil(converted[0].language)
+        XCTAssertEqual(converted[1].language, "pt")
+    }
+
     /// A feed of the Composer against what it was before recipes: how much of the theme there is among the sources the
     /// old engine chose, and how much in a hundred cards of the recipe.
     func testAConvertedFeedStillLeansTheSameWay() async throws {

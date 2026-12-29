@@ -358,7 +358,9 @@ struct FeedmineApp: App {
                 )
             }
         } else if url.isFileURL {
-            if url.pathExtension.lowercased() == "opml" || url.pathExtension.lowercased() == "xml" {
+            if ["feedmine", "json"].contains(url.pathExtension.lowercased()) {
+                loader.incomingRecipe = RecipeEntry(.file(url))
+            } else if url.pathExtension.lowercased() == "opml" || url.pathExtension.lowercased() == "xml" {
                 Task {
                     NotificationCenter.default.post(
                         name: .feedImportCompleted, object: nil, userInfo: ["message": await loader.importFile(url)]

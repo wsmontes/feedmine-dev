@@ -50,6 +50,7 @@ fi
 echo "== building $VERSION ($BUILD) from $SHORT =="
 rm -rf "$ARCHIVE" .build/tf-export
 if xcodebuild archive -project feedmine.xcodeproj -scheme feedmine -configuration Release \
+  -derivedDataPath .build/jump-dd COMPILER_INDEX_STORE_ENABLE=NO \
   -destination "generic/platform=iOS" -archivePath "$ARCHIVE" -allowProvisioningUpdates > /tmp/tf-archive.log 2>&1; then
   :
 else

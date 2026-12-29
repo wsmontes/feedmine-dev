@@ -440,6 +440,7 @@ struct FeedScreen: View {
         }
         .sheet(isPresented: $showCollections) { CollectionManagementView() }
         .sheet(isPresented: $showExport) { ExportView() }
+        .modifier(RecipeSheet())
         .fullScreenCover(isPresented: $showCuratedOnboarding) {
             CuratedOnboardingView(
                 isFirstRun: false,
@@ -651,6 +652,7 @@ struct FeedScreen: View {
                             } label: {
                                 Label("Create Curated Feed", systemImage: "wand.and.stars")
                             }
+                            RecipeActions()
                             if loader.activePreset.isCuratedFeed {
                                 Button {
                                     showCuratedInspector = true

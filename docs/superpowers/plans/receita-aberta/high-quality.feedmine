@@ -1,0 +1,365 @@
+{
+  "format": "feedmine.recipe",
+  "version": 1,
+  "name": "High Quality",
+  "lanes": [
+    {
+      "name": "gem",
+      "share": 16.67,
+      "from": {
+        "tags": [
+          "gem:arts",
+          "gem:books",
+          "gem:film",
+          "gem:food",
+          "gem:games",
+          "gem:history",
+          "gem:humour",
+          "gem:ideas",
+          "gem:music",
+          "gem:nature",
+          "gem:news",
+          "gem:outdoors",
+          "gem:people",
+          "gem:science",
+          "gem:stories",
+          "gem:technology"
+        ]
+      }
+    },
+    {
+      "name": "arts",
+      "share": 4.35,
+      "from": {
+        "tags": [
+          "showcase:arts"
+        ]
+      }
+    },
+    {
+      "name": "books",
+      "share": 4.35,
+      "from": {
+        "tags": [
+          "showcase:books"
+        ]
+      }
+    },
+    {
+      "name": "film",
+      "share": 2.94,
+      "from": {
+        "tags": [
+          "showcase:film"
+        ]
+      }
+    },
+    {
+      "name": "food",
+      "share": 2.94,
+      "from": {
+        "tags": [
+          "showcase:food"
+        ]
+      }
+    },
+    {
+      "name": "games",
+      "share": 1.16,
+      "from": {
+        "tags": [
+          "showcase:games"
+        ]
+      }
+    },
+    {
+      "name": "history",
+      "share": 5.88,
+      "from": {
+        "tags": [
+          "showcase:history"
+        ]
+      }
+    },
+    {
+      "name": "humour",
+      "share": 2.94,
+      "from": {
+        "tags": [
+          "showcase:humour"
+        ]
+      }
+    },
+    {
+      "name": "ideas",
+      "share": 5.88,
+      "from": {
+        "tags": [
+          "showcase:ideas"
+        ]
+      }
+    },
+    {
+      "name": "money",
+      "share": 2.04,
+      "from": {
+        "tags": [
+          "showcase:money"
+        ]
+      }
+    },
+    {
+      "name": "music",
+      "share": 2.94,
+      "from": {
+        "tags": [
+          "showcase:music"
+        ]
+      }
+    },
+    {
+      "name": "nature",
+      "share": 2.94,
+      "from": {
+        "tags": [
+          "showcase:nature"
+        ]
+      }
+    },
+    {
+      "name": "news",
+      "share": 9.09,
+      "from": {
+        "tags": [
+          "showcase:news"
+        ]
+      }
+    },
+    {
+      "name": "outdoors",
+      "share": 2.94,
+      "from": {
+        "tags": [
+          "showcase:outdoors"
+        ]
+      }
+    },
+    {
+      "name": "people",
+      "share": 2.94,
+      "from": {
+        "tags": [
+          "showcase:people"
+        ]
+      }
+    },
+    {
+      "name": "science",
+      "share": 5.88,
+      "from": {
+        "tags": [
+          "showcase:science"
+        ]
+      }
+    },
+    {
+      "name": "sport",
+      "share": 2.04,
+      "from": {
+        "tags": [
+          "showcase:sport"
+        ]
+      }
+    },
+    {
+      "name": "stories",
+      "share": 5.88,
+      "from": {
+        "tags": [
+          "showcase:stories"
+        ]
+      }
+    },
+    {
+      "name": "technology",
+      "share": 2.94,
+      "from": {
+        "tags": [
+          "showcase:technology"
+        ]
+      }
+    },
+    {
+      "name": "narrow",
+      "share": 1.67,
+      "from": {
+        "minQuality": 85,
+        "any": [
+          {
+            "media": [
+              "video"
+            ]
+          },
+          {
+            "tags": [
+              "christianity",
+              "christian",
+              "sermons",
+              "church",
+              "bible",
+              "faith",
+              "bible study",
+              "bible teaching",
+              "catholic",
+              "theology",
+              "worship",
+              "gospel",
+              "prayer",
+              "ministry",
+              "discipleship",
+              "baptist",
+              "prophecy",
+              "devotional",
+              "devotionals",
+              "spirituality"
+            ]
+          },
+          {
+            "tags": [
+              "spiritual growth",
+              "islam",
+              "torah",
+              "teachings",
+              "spiritism",
+              "astrology",
+              "tarot",
+              "manifestation",
+              "healing",
+              "entrepreneurship",
+              "leadership",
+              "personal growth",
+              "personal development",
+              "self-improvement",
+              "self-help",
+              "mindset",
+              "motivation",
+              "success",
+              "productivity",
+              "coaching"
+            ]
+          },
+          {
+            "tags": [
+              "career",
+              "career advice",
+              "professional development",
+              "marketing",
+              "sales",
+              "management",
+              "real estate",
+              "investing",
+              "investment",
+              "investments",
+              "stock market",
+              "market analysis",
+              "markets",
+              "personal finance",
+              "wealth",
+              "cryptocurrency",
+              "bitcoin",
+              "conspiracy theories",
+              "conspiracy",
+              "paranormal"
+            ]
+          },
+          {
+            "tags": [
+              "ufos",
+              "supernatural",
+              "true crime",
+              "murder",
+              "murder cases",
+              "serial killers",
+              "cold cases",
+              "criminal cases",
+              "unsolved mysteries",
+              "celebrity news",
+              "celebrity gossip",
+              "celebrities",
+              "celebrity",
+              "gossip",
+              "reality tv",
+              "soap operas",
+              "local news",
+              "regional news",
+              "weather",
+              "government"
+            ]
+          },
+          {
+            "tags": [
+              "university news",
+              "press releases",
+              "transfers",
+              "transfer news",
+              "premier league",
+              "bundesliga",
+              "football podcast",
+              "match analysis",
+              "nfl",
+              "nba",
+              "nhl",
+              "mlb",
+              "afl",
+              "australian rules football",
+              "fantasy football",
+              "wrestling",
+              "betting",
+              "gambling",
+              "relationships",
+              "dating"
+            ]
+          },
+          {
+            "tags": [
+              "parenting",
+              "motherhood",
+              "children s stories",
+              "kids",
+              "nursery rhymes",
+              "language learning",
+              "english learning",
+              "vocabulary",
+              "listening practice",
+              "immigration",
+              "expat life",
+              "medical education",
+              "human resources",
+              "insurance",
+              "law",
+              "conservative",
+              "daily briefing",
+              "breaking news",
+              "dj mixes",
+              "sleep"
+            ]
+          },
+          {
+            "tags": [
+              "japanese radio",
+              "talk radio",
+              "radio program"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "other",
+      "share": 12.5,
+      "from": {
+        "minQuality": 85
+      }
+    }
+  ]
+}

@@ -81,6 +81,7 @@ def on_simulator(name, *only):
     answer = run_logged(name, [
         "xcodebuild", "test-without-building", "-xctestrun", str(plan),
         "-destination", f"platform=iOS Simulator,name={SIMULATOR}", "-resultBundlePath", str(result),
+        "-derivedDataPath", str(PRODUCTS), "COMPILER_INDEX_STORE_ENABLE=NO",
         *(f"-only-testing:{one}" for one in only),
     ])
     subprocess.run(["rm", "-rf", str(result)], check=True)
@@ -110,7 +111,13 @@ def run(suites):
         if "app" in needed:
             results["app"] = reading(*on_simulator("app", "feedmineTests"))
         if "journeys" in needed:
-            results["journeys"] = reading(*on_simulator("journeys", "feedmineUITests/FunctionalJourneyTests"))
+            log, journey_exit = on_simulator(
+                "journeys", "feedmineUITests/FunctionalJourneyTests", "feedmineUITests/RecipeJourneyTests"
+            )
+            results["journeys"] = reading(log, journey_exit)
+            if not re.search(r"Test Case .*RecipeJourneyTests.*testRecipeRoundTrip.* passed", log):
+                print("RecipeJourneyTests.testRecipeRoundTrip did not pass")
+                results["journeys"]["exit"] = journey_exit or 1
 
     def package():
         if "package" in suites:

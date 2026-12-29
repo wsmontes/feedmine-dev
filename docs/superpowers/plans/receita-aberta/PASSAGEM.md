@@ -26,46 +26,50 @@ Decisões dele, que não se reabrem:
 
 Onde plano e registro divergem, vale o registro ("Ruling").
 
-## Estado
+## Estado após os commits no GitHub em 26/12/2026
 
-| Tarefa | Estado |
+O repositório local estava em `bf23c495` quando a continuação foi enviada diretamente para `origin/feat/1.0.1`.
+Antes de editar, confira a branch e as mudanças locais. Se a árvore estiver limpa e não houver divergência, atualize
+com `git pull --ff-only origin feat/1.0.1`. Preserve o trabalho local se houver divergência. O registro fora do Git
+ainda termina na passagem anterior. Não reaplique o arquivo `receita-10.patch`, já incluído em `ce59524c`.
+
+| Tarefa | O que já está na branch |
 |---|---|
-| 1 a 9, 12a (misturar, no pacote), 11a (ler texto colado e escrever o pedido à IA) | prontas e revisadas |
-| 10, o feed corre pela receita | código em `64f38fe1`, **sem revisão e sem medição** |
-| 11, telas de receber, prévia e edição do JSON | não começou |
-| 12b, telas "Criar com IA" e "Misturar" | não começou |
-| 13, jornada, traduções, medições | não começou |
-| Revisão geral, testes de lançamento, TestFlight | não começou |
+| 1 a 9, 12a e 11a | Código e revisão da rodada anterior |
+| 10 | `64f38fe1` e correção da fila em `ce59524c`. Saiu o `XCTExpectFailure`. O limite continua em 25 pontos. |
+| 11 | `95f25f66` inclui arquivo, colagem, prévia local, seleção das fontes, editor e salvamento separado. |
+| 12b | `86d097d4` inclui Criar com IA e Misturar. A largura de cada faixa vem da compilação isolada. |
+| 13 | `6fa6861b` exige a jornada de 100 cards na bateria. `6d774ea1` inclui os 65 textos no catálogo. `8aa1d7e6` traz a simulação do High Quality. |
 
-Últimos testes: app 866, sem falha inesperada, mas uma falha está marcada como esperada (abaixo). Pacote 799, sem falha, em
-`7efed645`. A bateria de lançamento e as jornadas não rodaram com este código.
+A verificação de tipos com módulos locais do Xcode incluiu `INSTRUMENTATION`, o trecho `-recipe`, as telas e os testes novos.
+Passaram as verificações do schema (15), de idiomas (2), do script de lançamento (3) e das dependências do pacote.
+Ainda faltam o build completo, a execução dos testes Swift e as medições em aparelho. Os números 866 e 799 da rodada anterior são históricos.
 
-## Decidido em 26/12/2026: manter a mistura
+## Manter a mistura
 
-Ao converter um feed "Comida, inglês", o tema passou de 50,8% (motor antigo) para 100% dos cards. O dono do produto decidiu
-**manter a mistura**: o feed convertido fica perto dos 51% de Comida que tinha. O limite de 25 pontos continua valendo para os três feeds;
-hoje Tecnologia (13,5) e Cultura e Natureza (12,5) já estão dentro.
+O dono do produto decidiu manter Comida em inglês perto dos 50,8% do feed antigo. A fila esgotava as fontes preferidas
+antes de consultar as demais. Agora intercala grupos, dando à busca 64% da força aplicada na composição da página.
+As fontes dedicadas e pessoais mantêm prioridade. Não se alteram as partes das faixas nem se inclui a origem no arquivo.
 
-- Corrigir e tirar o `XCTExpectFailure` de `testAConvertedFeedStillLeansTheSameWay`. Não mudar o limite.
-- Causa provável, a confirmar: a fila pergunta primeiro às fontes de maior preferência, e nada mais entra até o tema acabar.
-- A solução não pode contrariar o schema: `prefer` nunca exclui nada nem muda a parte de uma faixa, e o arquivo não ganha marca de "convertido".
-- Os cards da medição são simulados: conferir também com matérias reais.
+Com o catálogo local e matérias simuladas, dez amostras de 100 cards deram 52% de Comida, 81–82% de Tecnologia e 93–98% de Cultura e Natureza.
+Confirmar no teste Swift e com conteúdo real. A reserva do Bench tinha 221 matérias, nenhuma de Comida.
+A [comparação do High Quality](HIGH-QUALITY.md) também é uma simulação.
 
 ## O que fazer, em ordem
 
-1. **Terminar a 10.** Corrigir a mistura (acima). Seguir "What remains" em `task-10-report.md`: compilar com `INSTRUMENTATION` (o atalho `-recipe` nunca foi
-   compilado), conferir 100 cards (cada faixa a até 5 pontos da parte pedida), medir compilação, composição e abertura no 14 Plus.
-   Depois revisar tudo desde `7efed645`.
-2. **11.** `RecipeInbox` e `RecipeRequest` já existem no pacote (`FeedDomain/Recipe`), não em `feedmine/Recipes` como diz o plano.
-   API em `task-11a-report.md`. As mensagens do pacote são em inglês: traduzir na tela a partir de `kind`.
-3. **12b.** Passar `breadth` = número de fontes de cada faixa **compilada sozinha**; sem isso uma faixa ampla engole as do outro feed.
-4. **13.** Incluir `RecipeJourneyTests` na suíte `journeys` de `scripts/release_tests.py`. Textos novos a traduzir: listados nos
-   relatórios 6, 11 e 12. O teste com três IAs reais é do dono do produto e não segura o TestFlight.
-5. **Revisão geral**, com as pendências "minor (deferred)" do registro.
-6. **TestFlight:**
-   1. Tudo commitado; `scripts/release_tests.py run` (mínimos: pacote 550, app 700, jornadas 20). Depois disso só o número do build pode mudar.
-   2. Subir `CFBundleVersion` em `feedmine/Info.plist` (hoje 74). Se a 1.0.1 já tiver sido aprovada, a versão também sobe.
-   3. Commit, push, `scripts/release-testflight.sh`, que recusa árvore suja e cria a tag; enviar a tag.
+1. **Terminar a 10.** Seguir as medições em `task-10-report.md`. Compilar Release com `INSTRUMENTATION` e conferir
+   100 cards no FeedMine Bench. Cada faixa deve ficar a até 5 pontos da parte pedida, com oferta suficiente.
+   Medir compilação, composição e abertura fria no iPhone 14 Plus. Cinco aberturas por cenário, conforme o plano.
+2. **Conferir a 11.** Testar Arquivos, colagem, edição, modo offline, endereço recusado, importação duplicada, avisos e reabertura.
+   Verificar a prévia nas faixas que combinam fontes inteiras e regras por matéria. Os títulos dos erros usam `kind`, os detalhes técnicos continuam em inglês.
+3. **Conferir a 12b.** Percorrer os dois fluxos com VoiceOver e texto no máximo. Conferir a seleção de duas a cinco receitas e o retorno da IA.
+4. **Concluir a 13.** Rodar a jornada, comparar os 300 cards reais e anotar as medições. O teste com três IAs reais é do dono do produto e não segura o TestFlight.
+5. **Revisão geral** desde `7efed645`, incluindo as pendências menores do registro local.
+6. **TestFlight**
+   1. Confirmar o estado da 1.0.1 na Apple sem alterar a submissão. Se já aprovada, ajustar a versão antes dos testes.
+   2. Com tudo commitado, rodar `scripts/release_tests.py run` com mínimos de 550 no pacote, 700 no app e 20 nas jornadas.
+   3. Só depois subir `CFBundleVersion` em `feedmine/Info.plist` (hoje 74). Só o número do build pode mudar depois da bateria.
+   4. Commit, push, `scripts/release-testflight.sh`, confirmar envio e enviar a tag criada.
 
 ## Limites
 
@@ -79,7 +83,7 @@ hoje Tecnologia (13,5) e Cultura e Natureza (12,5) já estão dentro.
 
 ## Riscos conhecidos
 
-- **Disco:** cerca de 1,6 GB livres. Medir antes de gerar o build. `git lfs prune` liberaria 1,3 GB, mas é cache dele: perguntar antes.
+- **Disco**. Restavam cerca de 155 MB. O dono autorizou `git lfs prune --verify-remote`. A autenticação local do GitHub falhou e a limpeza não foi feita. Só remover objetos confirmados no servidor. Medir o espaço antes do build.
 - **Duas falhas sem nome** em uma rodada do pacote, enquanto outro arquivo era editado; não voltaram. Se voltarem, anotar os nomes.
 - `FeedComposerPreviewTests` falha quando roda sozinha e passa com a bateria inteira; parece anterior a este trabalho, não confirmado.
 - Um feed de receita fica com a página pendente até a receita compilar: olhar a abertura fria no aparelho.

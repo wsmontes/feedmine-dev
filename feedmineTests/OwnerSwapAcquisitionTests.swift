@@ -1691,12 +1691,36 @@ final class OwnerSwapAcquisitionTests: XCTestCase {
         let then = first[1...40].count { preferred.contains($0.catalogKey) }
         XCTAssertGreaterThanOrEqual(then, 20, "then mostly the preferred, 13 % of the others")
         XCTAssertLessThan(then, 40, "a preference never keeps the others waiting until its own run out")
+        XCTAssertEqual(Set(first.map(\.catalogKey)), Set(sources.map(\.id)))
 
         let hour: Int64 = 3_600_000, now = 100 * hour
         let later = await line(recipe, sources, asked: [whale.id: now - 7 * hour], now: now)
         XCTAssertEqual(later.first?.catalogKey, whale.id, "it comes round again before the hundreds that were never asked")
         let atOnce = await line(recipe, sources, asked: [whale.id: now - hour / 2], now: now)
         XCTAssertEqual(atOnce.last?.catalogKey, whale.id)
+    }
+
+    func testDiscoveryChangesTheQueueWithoutLosingAnySources() async {
+        let sources = (0..<600).map { topical("p\($0)", $0 < 100 ? "nature-animals" : "sports") }
+        let preferred = Set(sources.prefix(100).map(\.id))
+        var recipe = FeedRecipe(
+            name: "Mix", lanes: [.init(name: "All", share: 1)],
+            prefer: ["topic:nature-animals": 1], discovery: 0
+        )
+        let focused = await line(recipe, sources)
+        recipe.discovery = 1
+        let open = await line(recipe, sources)
+        recipe.prefer = ["topic:nature-animals": -1]
+        let less = await line(recipe, sources)
+        func early(_ queue: [V2AcquisitionSourceDescriptor]) -> Int {
+            queue.prefix(60).count { preferred.contains($0.catalogKey) }
+        }
+        XCTAssertGreaterThan(early(focused), early(open))
+        XCTAssertGreaterThan(early(open), early(less))
+        for queue in [focused, open, less] {
+            XCTAssertEqual(queue.count, sources.count)
+            XCTAssertEqual(Set(queue.map(\.catalogKey)), Set(sources.map(\.id)))
+        }
     }
 
     func testEveryLaneIsAskedAmongTheFirstSources() async {
