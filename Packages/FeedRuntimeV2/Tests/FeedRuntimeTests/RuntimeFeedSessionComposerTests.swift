@@ -820,13 +820,6 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         private var got: [OriginRevisionID] = []
         private var laid: [EditorialSequence] = []
         private var isOpeningOver = false
-        /// Of the queue alone.
-        private var busyUntil = Date.distantPast
-        private var cardsOut: [Int] = []
-        /// How many cards are out.
-        var published: @Sendable () -> Int = { 0 }
-        /// The same when each picture was asked for.
-        var cardsOutWhenAsked: [Int] { lock.withLock { cardsOut } }
 
         init(
             _ store: PictureFactsStore, site: Duration = .milliseconds(100), reading: TimeInterval = 0.055,
@@ -841,20 +834,13 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         var prepared: [EditorialSequence] { lock.withLock { laid } }
 
         private func get(_ id: OriginRevisionID) async {
-            let out = published()
-            lock.withLock {
-                got.append(id)
-                cardsOut.append(out)
-            }
+            lock.withLock { got.append(id) }
             try? await Task.sleep(for: site)
         }
 
         /// A good photo of its own for every story.
         private func measure(_ id: OriginRevisionID) -> PictureFacts {
-            // Counted from the end of the one before, so that a sleep that ends late is not paid by all the others.
-            let now = Date()
-            busyUntil = (now.timeIntervalSince(busyUntil) < 0.03 ? busyUntil : now).addingTimeInterval(reading)
-            Thread.sleep(until: busyUntil)
+            Thread.sleep(forTimeInterval: reading)
             let facts = PictureFacts(width: 1600, height: 900), digest = "d\(id.rawValue)"
             try? store.save(facts, digest: digest)
             try? store.link(id, to: digest)
@@ -910,28 +896,114 @@ final class RuntimeFeedSessionComposerTests: SelectionTestCase {
         func getsPicturesAhead() async -> Bool { allowsAhead }
     }
 
+    /// The same pictures by a clock that moves only when somebody waits for them: each arrives 100 ms after it is asked
+    /// for, four at once, and takes 55 ms to be measured, one at a time.
+    private actor PicturesByTheClock: FeedCompositionMediaPreparing {
+        final class Clock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var instant = ContinuousClock.now
+            var now: ContinuousClock.Instant { lock.withLock { instant } }
+            func move(to later: ContinuousClock.Instant) { lock.withLock { instant = max(instant, later) } }
+            /// Whoever sleeps by it only wakes up when it is cancelled: the pictures always answer in time.
+            var time: PageTime { PageTime(now: { self.now }, sleep: { _ in try? await Task.sleep(for: .seconds(60)) }) }
+        }
+
+        private static let site: Duration = .milliseconds(100), reading: Duration = .milliseconds(55)
+        nonisolated let clock = Clock()
+        private let store: PictureFactsStore
+        private let cardsOut: @Sendable () -> Int
+        private var queue: [OriginRevisionID] = []
+        private var coming: [(id: OriginRevisionID, at: ContinuousClock.Instant)] = []
+        private var readerIsFree: ContinuousClock.Instant
+        /// With how many cards were out by then.
+        private(set) var asked: [(id: OriginRevisionID, cardsOut: Int)] = []
+
+        init(_ store: PictureFactsStore, cardsOut: @escaping @Sendable () -> Int) {
+            (self.store, self.cardsOut) = (store, cardsOut)
+            readerIsFree = clock.now
+        }
+
+        private func ask(_ id: OriginRevisionID, at instant: ContinuousClock.Instant) {
+            asked.append((id, cardsOut()))
+            coming.append((id, instant + Self.site))
+        }
+
+        private func askNext(at instant: ContinuousClock.Instant) {
+            while coming.count < 4, !queue.isEmpty { ask(queue.removeFirst(), at: instant) }
+        }
+
+        /// Lets the time pass until all is measured, or until `deadline`.
+        private func measure(until deadline: ContinuousClock.Instant) -> [OriginRevisionID: PictureFacts] {
+            var measured: [OriginRevisionID: PictureFacts] = [:]
+            while let next = coming.first {
+                let end = max(readerIsFree, next.at) + Self.reading
+                guard end <= deadline else {
+                    clock.move(to: deadline)
+                    break
+                }
+                coming.removeFirst()
+                (readerIsFree, measured[next.id]) = (end, PictureFacts(width: 1600, height: 900))
+                clock.move(to: end)
+                try? store.save(PictureFacts(width: 1600, height: 900), digest: "d\(next.id.rawValue)")
+                try? store.link(next.id, to: "d\(next.id.rawValue)")
+                askNext(at: end)
+            }
+            return measured
+        }
+
+        func prepareMedia(for sequence: EditorialSequence, at: Date) async -> [PublishedCardMediaPlan] {
+            let ids = sequence.cards.map(\.choice.originRevisionID)
+            queue.removeAll { sequence.isOpening || ids.contains($0) }
+            let begun = Set(asked.map(\.id)), start = clock.now
+            for id in ids where !begun.contains(id) { ask(id, at: start) }
+            clock.move(to: start + Self.site)
+            return []
+        }
+
+        func finishReading(until deadline: ContinuousClock.Instant) async {
+            _ = measure(until: deadline)
+            // The one being measured ends, and the others are left.
+            if let next = coming.first, next.at <= deadline { readerIsFree = max(readerIsFree, next.at) + Self.reading }
+            coming = []
+        }
+
+        func startReading(_ ids: [OriginRevisionID]) async {
+            queue = ids
+            askNext(at: clock.now)
+        }
+
+        func readPictures(
+            for ids: [OriginRevisionID], until deadline: ContinuousClock.Instant
+        ) async -> [OriginRevisionID: PictureFacts] {
+            let onTheWay = Set(coming.map(\.id))
+            queue = ids.filter { !onTheWay.contains($0) }
+            askNext(at: clock.now)
+            return measure(until: deadline - .milliseconds(20))
+        }
+    }
+
     /// The reader opens the app for the first time, and what they see is already a magazine.
     func testTheFirstScreensAreAMagazine() async throws {
-        let media = PicturesOnTheWay(PictureFactsStore(database: database))
-        let (composer, plan, _, _) = try manySources(
-            40, acquisition: OpenCatalogue(), media: media, openingCards: 5, roles: [.image], look: .magazine
-        )
-        media.published = { [database] in
+        let media = PicturesByTheClock(PictureFactsStore(database: database)) { [database] in
             (try? database.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM published_card") }) ?? 0
         }
-        let started = ContinuousClock.now
+        var (composer, plan, _, _) = try manySources(
+            40, acquisition: OpenCatalogue(), media: media, openingCards: 5, roles: [.image], look: .magazine
+        )
+        composer.time = media.clock.time
+        let started = media.clock.now
         let opening = try await composer.compose(context: plan.context, reason: .cold, at: clockDate).cards
-        let opened = ContinuousClock.now
+        let opened = media.clock.now
         XCTAssertEqual(opening.count, 5)
         XCTAssertTrue(opening.contains { $0.layout?.form.key != "card" && $0.layout?.form.isPictureLed == true })
-        XCTAssertLessThan(opened - started, .milliseconds(700))
+        XCTAssertEqual(opened - started, .milliseconds(100 + 150), "its pictures, and a moment")
         let refill = try await composer.compose(context: plan.context, reason: .replenishment, at: clockDate).cards
-        XCTAssertLessThan(ContinuousClock.now - opened, .milliseconds(2_000))
         let forms = (opening + refill).compactMap { $0.layout?.form.key }
         XCTAssertEqual(forms.count, 29)
         XCTAssertGreaterThanOrEqual(forms.count { $0 != "card" }, 15, "\(forms)")
-        XCTAssertEqual(Set(media.asked).count, media.asked.count, "no picture twice")
-        XCTAssertEqual(media.cardsOutWhenAsked.count { $0 == 0 }, 5, "never a sixth picture before the opening is out")
+        let asked = await media.asked
+        XCTAssertEqual(Set(asked.map(\.id)).count, asked.count, "no picture twice")
+        XCTAssertEqual(asked.count { $0.cardsOut == 0 }, 5, "never a sixth picture before the opening is out")
     }
 
     /// Those that follow are on their way while the reader looks at the first ones, before anybody asks for them.

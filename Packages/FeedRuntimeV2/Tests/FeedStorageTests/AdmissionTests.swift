@@ -754,6 +754,56 @@ final class AdmissionTests: RuntimeV2TestCase {
 
     // MARK: - Identity conflicts
 
+    /// The app did not read how long an episode lasts before, and the same page is not another one for that.
+    func testAPageStoredWithoutDurationsIsTheSamePageWithThem() throws {
+        try registerTarget()
+        func page(_ seconds: Int?) throws -> AcquisitionBatch {
+            try batch(id: "batch-1", expectedCheckpoint: 0, observations: [observation(object: "episode", media: [
+                try MediaCandidateClaim(role: .audio, resourceURL: "https://example.test/a.mp3", durationSeconds: seconds),
+            ])])
+        }
+        try admitRequiringSuccess(try page(nil))
+        XCTAssertEqual(admit(try page(1_800)), .duplicate(batchID: "batch-1"))
+    }
+
+    /// The page changed, and the episodes stored before say how long they are. Nothing else of them moves.
+    func testAStoredEpisodeGetsTheDurationItLacked() throws {
+        try registerTarget()
+        func episode(
+            _ name: String, _ address: String, _ seconds: Int?,
+            _ precedence: PrecedenceInstruction = .makeCurrent(expectedRevision: nil)
+        ) throws -> AcquisitionObservation {
+            try observation(object: name, precedence: precedence, media: [try MediaCandidateClaim(
+                role: .audio, resourceURL: "https://example.test/\(address).mp3",
+                mediaTypeHint: seconds == nil ? "audio/mpeg" : "audio/other", durationSeconds: seconds
+            )])
+        }
+        try admitRequiringSuccess(try batch(id: "batch-1", expectedCheckpoint: 0, observations: [
+            episode("lacks", "lacks", nil), episode("moved", "before", nil), episode("knows", "knows", 60),
+        ]))
+        func rows(_ sql: String) throws -> [Row] { try database.read { try Row.fetchAll($0, sql: sql) } }
+        let everythingElse = """
+            SELECT m.id, m.origin_record_id, m.origin_revision_id, m.role, m.resource_url, m.media_type_hint, m.pixel_width,
+                m.pixel_height, m.position, m.created_at, r.payload_digest, s.origin_revision_id AS supplied
+            FROM media_candidate m JOIN origin_revision r ON r.id = m.origin_revision_id
+            JOIN selection_supply s ON s.origin_record_id = m.origin_record_id WHERE m.id <= 3 ORDER BY m.id
+            """
+        let before = try rows(everythingElse)
+        try admitRequiringSuccess(try batch(id: "batch-2", expectedCheckpoint: 1, observations: [
+            // As the connector says of what did not change.
+            episode("lacks", "lacks", 1_800, .duplicate), episode("moved", "after", 1_800), episode("knows", "knows", 90),
+            episode("new", "new", 30),
+        ]))
+        XCTAssertEqual(before.count, 3)
+        XCTAssertEqual(try rows(everythingElse), before)
+        XCTAssertEqual(
+            try rows("SELECT duration_seconds FROM media_candidate ORDER BY id").map { $0[0] as Int? }, [1_800, nil, 60, 30]
+        )
+        // Saying nothing takes nothing away.
+        try admitRequiringSuccess(try batch(id: "batch-3", expectedCheckpoint: 2, observations: [episode("lacks", "lacks", nil)]))
+        XCTAssertEqual(try rows("SELECT duration_seconds FROM media_candidate ORDER BY id").first?[0] as Int?, 1_800)
+    }
+
     func testVersionCollisionIsAuditedNotOverwritten() throws {
         try registerTarget()
         let original = try observation(

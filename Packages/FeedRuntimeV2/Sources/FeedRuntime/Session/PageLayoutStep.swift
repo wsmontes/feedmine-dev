@@ -2,6 +2,15 @@ import FeedDomain
 import FeedStorage
 import Foundation
 
+/// The time a page counts its waits by. The real one, but for a test that must come out the same on any machine.
+struct PageTime: Sendable {
+    var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    /// Ends then, or when it is cancelled.
+    var sleep: @Sendable (ContinuousClock.Instant) async -> Void = {
+        try? await Task.sleep(until: $0, clock: .continuous)
+    }
+}
+
 /// Turns the stories chosen into pages. What does not come out stays where it was, for the next ones.
 struct PageLayoutStep {
     let database: RuntimeDatabase
@@ -9,6 +18,7 @@ struct PageLayoutStep {
     let media: (any FeedCompositionMediaPreparing)?
     let kind: @Sendable (SupplyCandidate) -> String
     let source: @Sendable (EditorialSourceKey) -> (name: String, topic: String?)?
+    var time = PageTime()
 
     /// All that a page waits for pictures, whatever is in the way of them.
     static let patience: Duration = .milliseconds(300)
@@ -95,8 +105,8 @@ struct PageLayoutStep {
         if !opening, let media {
             let missing = await Self.missing(in: pictures, among: choices, limit: limit, media: media)
             if !missing.isEmpty {
-                let deadline = ContinuousClock.now + patience
-                let read = await Self.value(before: deadline) { await media.readPictures(for: missing, until: deadline) }
+                let deadline = time.now() + patience
+                let read = await value(before: deadline) { await media.readPictures(for: missing, until: deadline) }
                 // An answer a moment too late is still written down, picture by picture.
                 pictures = (try? store.pictures(for: choices.map(\.originRevisionID))) ?? pictures
                 pictures.facts.merge(read ?? [:]) { _, new in new }
@@ -178,7 +188,7 @@ struct PageLayoutStep {
     }
 
     /// What `work` brings, or nil when the time is over or nobody waits for it any more. It goes on by itself then.
-    static func value<Value: Sendable>(
+    func value<Value: Sendable>(
         before deadline: ContinuousClock.Instant, _ work: @escaping @Sendable () async -> Value
     ) async -> Value? {
         let (arrival, arrived) = AsyncStream.makeStream(of: Value.self)
@@ -187,7 +197,7 @@ struct PageLayoutStep {
             arrived.finish()
         }
         let end = Task {
-            try? await Task.sleep(until: deadline, clock: .continuous)
+            await time.sleep(deadline)
             arrived.finish()
         }
         defer { end.cancel() }

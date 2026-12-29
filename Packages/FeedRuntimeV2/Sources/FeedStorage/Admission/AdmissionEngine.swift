@@ -638,7 +638,12 @@ extension AdmissionEngine {
                 INSERT INTO media_candidate (
                     origin_record_id, origin_revision_id, role, resource_url, media_type_hint,
                     pixel_width, pixel_height, duration_seconds, position, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                -- An episode stored before durations were read gets the one it lacks, and nothing else.
+                ON CONFLICT (origin_revision_id, role, position) DO UPDATE
+                SET duration_seconds = excluded.duration_seconds
+                WHERE duration_seconds IS NULL AND excluded.duration_seconds IS NOT NULL
+                    AND resource_url = excluded.resource_url
                 """, arguments: [
                 recordID,
                 revisionID,

@@ -21,7 +21,8 @@ enum BatchFingerprint {
     /// checkpoint.
     ///
     /// Every field is length-prefixed or presence-prefixed, so two different bodies can never encode
-    /// to the same bytes. Two fields are deliberately absent, for one reason: they are local stamps
+    /// to the same bytes, but for the duration of a medium (`mediaBytes`). Two more fields
+    /// are deliberately absent, for one reason: they are local stamps
     /// the *runtime* moves, so folding them in would make a retry that re-stamps the same content look
     /// like a different body — and a retry must be a replay, not a conflict (ADR-006 D2).
     /// `observedAt` is the first (ADR-003 D17): observation metadata. The **expected checkpoint
@@ -112,6 +113,8 @@ enum BatchFingerprint {
         return data
     }
 
+    /// The duration is left out, as in the id the connector gives the batch: a page stored before durations were read,
+    /// and sent again, would be a conflict and not the same page.
     private static func mediaBytes(_ candidate: MediaCandidateClaim) -> Data {
         var data = CanonicalEncoding.string(candidate.role.rawValue)
         data.append(CanonicalEncoding.string(candidate.resourceURL))
@@ -119,10 +122,6 @@ enum BatchFingerprint {
         data.append(CanonicalEncoding.optionalNumber(candidate.pixelWidth.map { UInt64($0) }))
         data.append(CanonicalEncoding.optionalNumber(candidate.pixelHeight.map { UInt64($0) }))
         data.append(CanonicalEncoding.number(UInt64(candidate.position)))
-        // Only when said, so that a page of before this was read is still the same page.
-        if let seconds = candidate.durationSeconds {
-            data.append(CanonicalEncoding.number(UInt64(max(0, seconds))))
-        }
         return data
     }
 

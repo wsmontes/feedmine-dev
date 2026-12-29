@@ -373,6 +373,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
     private let errand = SupplyErrand()
     /// How many cards a new page opens with; the others follow. `nil` publishes the page whole.
     private let openingCards: Int?
+    var time = PageTime()
     /// Where a composition reports itself. `nil` in a composition with no diagnostics.
     private let observe: (@Sendable (FeedCompositionEvent) -> Void)?
 
@@ -644,7 +645,7 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
         let sequence: EditorialSequence
         var lead: PageLayoutStep.Lead?
         let pages = PageLayoutStep(
-            database: database, repository: repository, media: media, kind: kind, source: sourceInfo
+            database: database, repository: repository, media: media, kind: kind, source: sourceInfo, time: time
         )
         /// The pictures of an opening, got before its pages are made.
         var pictures: [PublishedCardMediaPlan]?
@@ -669,8 +670,8 @@ public struct RuntimeFeedSessionComposer: FeedSessionComposer {
                         counts: batch.counts, relaxations: batch.relaxations, isOpening: true
                     ), at: at)
                     try Task.checkCancellation()
-                    let deadline = ContinuousClock.now + PageLayoutStep.patienceOfOpening
-                    _ = await PageLayoutStep.value(before: deadline) { await media.finishReading(until: deadline) }
+                    let deadline = time.now() + PageLayoutStep.patienceOfOpening
+                    _ = await pages.value(before: deadline) { await media.finishReading(until: deadline) }
                 }
             } else if isAfterOpening {
                 // What was asked for then goes first, or it would take the place of what is asked now.
